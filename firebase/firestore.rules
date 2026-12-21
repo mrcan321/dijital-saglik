@@ -1,0 +1,141 @@
+rules_version = '2';
+
+// Temel ilke: bir telefonun kurallarını yalnızca o telefonun yöneticisi yazar.
+// Denetlenen telefon kendi durumunu, sürelerini ve isteklerini yazar, kurallarına dokunamaz.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function changedOnly(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+
+    // Eşleşme kodu. Denetlenecek telefon üretir, yönetici elle girer. Kodlar listelenemez.
+    match /pairings/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && code.matches('^[A-HJ-NP-Z2-9]{8}$')
+        && request.resource.data.keys().hasOnly(['deviceUid', 'deviceName', 'createdAt'])
+        && request.resource.data.deviceUid == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow delete: if signedIn() && resource.data.deviceUid == request.auth.uid;
+    }
+
+    match /devices/{deviceId} {
+      function isDevice() {
+        return signedIn() && request.auth.uid == deviceId;
+      }
+
+      function isManager() {
+        return signedIn() && resource.data.managerUid == request.auth.uid;
+      }
+
+      // Alt belgeler için: yönetici bilgisi üst belgede durur.
+      function managesThis() {
+        return signedIn()
+          && get(/databases/$(database)/documents/devices/$(deviceId)).data.managerUid == request.auth.uid;
+      }
+
+      function pairingIsValid(code) {
+        let pairing = get(/databases/$(database)/documents/pairings/$(code)).data;
+        return pairing.deviceUid == deviceId
+          && request.time < pairing.createdAt + duration.value(10, 'm');
+      }
+
+      allow read: if isDevice() || isManager();
+
+      allow create: if isDevice()
+        && request.resource.data.keys().hasOnly(
+             ['name', 'managerUid', 'managerName', 'protection', 'lastSeenAt', 'appVersion', 'usageAccess', 'releaseRequestedAt'])
+        && request.resource.data.managerUid == null;
+
+      allow update: if deviceReports() || managerClaims() || managerRequestsRelease() || managerForgets();
+
+      // Telefon kendi durumunu bildirir. Çıkış isteğini yalnızca temizleyebilir.
+      function deviceReports() {
+        return isDevice()
+          && changedOnly(['name', 'protection', 'lastSeenAt', 'appVersion', 'usageAccess', 'releaseRequestedAt'])
+          && request.resource.data.protection in ['setup', 'active', 'released']
+          && request.resource.data.get('releaseRequestedAt', null) in [null, resource.data.get('releaseRequestedAt', null)];
+      }
+
+      // Kodla eşleşme. Kimse kendi telefonunun yöneticisi olamaz. Yöneticisi olan bir telefon
+      // ancak ADB çıkışıyla serbest kaldıktan sonra başkasına geçebilir.
+      function managerClaims() {
+        return signedIn()
+          && request.auth.uid != deviceId
+          && (resource.data.managerUid == null || resource.data.protection == 'released')
+          && changedOnly(['managerUid', 'managerName', 'pairingCode', 'pairedAt', 'protection', 'releaseRequestedAt'])
+          && request.resource.data.managerUid == request.auth.uid
+          && request.resource.data.protection == 'setup'
+          && request.resource.data.releaseRequestedAt == null
+          && request.resource.data.pairedAt == request.time
+          && pairingIsValid(request.resource.data.pairingCode);
+      }
+
+      function managerRequestsRelease() {
+        return isManager()
+          && changedOnly(['releaseRequestedAt'])
+          && request.resource.data.releaseRequestedAt == request.time;
+      }
+
+      // Serbest kalmış telefonu listeden çıkarma. Koruma sürerken telefon yöneticisiz kalamaz.
+      function managerForgets() {
+        return isManager()
+          && resource.data.protection == 'released'
+          && changedOnly(['managerUid', 'managerName'])
+          && request.resource.data.managerUid == null;
+      }
+
+      match /state/policy {
+        allow read: if isDevice() || managesThis();
+        allow create, update: if managesThis()
+          && request.resource.data.keys().hasOnly(['json', 'updatedAt'])
+          && request.resource.data.json is string
+          && request.resource.data.json.size() < 500000
+          && request.resource.data.updatedAt == request.time;
+      }
+
+      match /state/apps {
+        allow read: if isDevice() || managesThis();
+        allow create, update: if isDevice();
+      }
+
+      match /usage/{day} {
+        allow read: if isDevice() || managesThis();
+        allow create, update: if isDevice();
+      }
+
+      match /requests/{requestId} {
+        allow read: if isDevice() || managesThis();
+
+        allow create: if isDevice()
+          && request.resource.data.kind in ['EXTRA_TIME', 'RULE_PROPOSAL', 'APP_APPROVAL']
+          && request.resource.data.status == 'PENDING'
+          && request.resource.data.get('grantedMinutes', null) == null
+          && request.resource.data.get('decidedAt', null) == null;
+
+        // Telefon yalnızca "5 dakika kendiliğinden açıldı" ve "gün geçti" bilgisini yazabilir.
+        allow update: if isDevice()
+          && resource.data.status == 'PENDING'
+          && changedOnly(['autoGrantedAt', 'status'])
+          && request.resource.data.status in ['PENDING', 'EXPIRED'];
+
+        allow update: if managesThis()
+          && resource.data.status == 'PENDING'
+          && changedOnly(['status', 'grantedMinutes', 'decidedAt'])
+          && request.resource.data.status in ['APPROVED', 'DENIED']
+          && request.resource.data.decidedAt == request.time;
+      }
+
+      // Yöneticinin bilmesi gereken olaylar (ADB çıkışı gibi). Sonradan değiştirilemez, silinemez.
+      match /events/{eventId} {
+        allow read: if isDevice() || managesThis();
+        allow create: if isDevice();
+      }
+    }
+  }
+}
