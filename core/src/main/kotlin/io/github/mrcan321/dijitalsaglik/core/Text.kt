@@ -1,0 +1,49 @@
+package io.github.mrcan321.dijitalsaglik.core
+
+/** 95 -> "1 sa 35 dk" */
+fun formatMinutes(minutes: Int): String {
+    val h = minutes / 60
+    val m = minutes % 60
+    return when {
+        h == 0 -> "$m dk"
+        m == 0 -> "$h sa"
+        else -> "$h sa $m dk"
+    }
+}
+
+/** Kullanılan süre için: tamamlanmamış dakikayı saymaz. */
+fun formatUsed(millis: Long): String =
+    if (millis in 1 until MILLIS_PER_MINUTE) "1 dk'dan az" else formatMinutes((millis / MILLIS_PER_MINUTE).toInt())
+
+/** Kalan süre için: son dakikayı "0 dk" diye göstermez. */
+fun formatRemaining(millis: Long): String = when {
+    millis <= 0 -> "doldu"
+    millis < MILLIS_PER_MINUTE -> "1 dk'dan az"
+    else -> formatMinutes((millis / MILLIS_PER_MINUTE).toInt())
+}
+
+/** 1380 -> "23.00" */
+fun formatClock(minuteOfDay: Int): String = "%02d.%02d".format(minuteOfDay / 60, minuteOfDay % 60)
+
+private val SHORT_DAYS = listOf("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
+
+fun shortDayName(isoDay: Int): String = SHORT_DAYS[isoDay - 1]
+
+fun formatDays(days: Set<Int>): String = when (days) {
+    (1..7).toSet() -> "her gün"
+    (1..5).toSet() -> "hafta içi"
+    setOf(6, 7) -> "hafta sonu"
+    emptySet<Int>() -> "hiçbir gün"
+    else -> days.sorted().joinToString(" ") { shortDayName(it) }
+}
+
+fun formatLimit(limit: WeekLimit?): String {
+    if (limit == null || limit.isUnlimited) return "sınırsız"
+    fun one(v: Int?) = if (v == null) "sınırsız" else if (v == 0) "kapalı" else formatMinutes(v)
+    val byValue = limit.minutes.withIndex().groupBy({ it.value }, { it.index + 1 })
+    if (byValue.size == 1) return "her gün ${one(limit.minutes.first())}"
+    return byValue.entries.joinToString(", ") { (value, days) -> "${formatDays(days.toSet())} ${one(value)}" }
+}
+
+fun formatWindow(window: TimeWindow): String =
+    "${formatDays(window.days)} ${formatClock(window.startMinute)}-${formatClock(window.endMinute)}"

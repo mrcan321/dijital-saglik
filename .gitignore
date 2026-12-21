@@ -1,0 +1,23 @@
+# Derleme
+.gradle/
+build/
+.kotlin/
+local.properties
+*.apk
+*.aab
+
+# Gizli bilgiler: asla repoya girmemeli
+google-services.json
+keystore.properties
+*.jks
+*.keystore
+*.p12
+.firebaserc
+service-account*.json
+
+# Araçlar
+.idea/
+*.iml
+node_modules/
+*-debug.log
+.firebase/
