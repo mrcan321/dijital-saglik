@@ -52,5 +52,15 @@
             android:name=".ReleaseReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP" />
+
+        <!--
+            Acil çıkışın ilk adımı. Ayrı süreçte çalışır; ana uygulama açılırken çökse bile kilitleri açabilir.
+            "dpm remove-active-admin" tek başına kilitli uygulamaları AÇMAZ (Android 15'te denendi).
+        -->
+        <receiver
+            android:name=".RescueReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:process=":kurtarma" />
     </application>
 </manifest>

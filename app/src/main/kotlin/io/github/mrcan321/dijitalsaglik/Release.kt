@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import io.github.mrcan321.dijitalsaglik.cloud.EventType
+import io.github.mrcan321.dijitalsaglik.device.Protection
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
@@ -33,6 +34,22 @@ class ReleaseReceiver : BroadcastReceiver() {
                 pending.finish()
             }
         }
+    }
+}
+
+/**
+ * Uygulama bozulduğunda kilitleri açan en kısa yol:
+ *
+ *     adb shell am broadcast -n io.github.mrcan321.dijitalsaglik/.RescueReceiver
+ *
+ * Ayrı bir süreçte çalışır ve yalnızca [Protection] kullanır: kayıt dosyası, Firebase ve arayüz bozuk olsa da
+ * çalışmalıdır. Buraya başka bağımlılık ekleme. Yöneticiye haberi, yetkinin kalktığını fark eden ana süreç verir.
+ */
+class RescueReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val protection = Protection(context)
+        protection.release()
+        resultData = if (protection.isDeviceOwner) "HATA: Device Owner kaldirilamadi" else "Kilitler ve kisitlamalar kaldirildi"
     }
 }
 

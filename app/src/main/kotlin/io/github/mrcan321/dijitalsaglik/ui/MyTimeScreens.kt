@@ -161,7 +161,7 @@ private fun LazyListScope.supervised(evaluation: Evaluation, state: LocalState, 
     item { TotalCard(evaluation) }
     evaluation.activeWindows.forEach { (window, until) ->
         item(key = "etkin-${window.id}") {
-            Section("${window.name} kilidi açık", highlight = true) { Text("Saat ${clock(until)} olunca açılır.") }
+            Section("${window.name} kilidi sürüyor", highlight = true) { Text("Saat ${clock(until)} olunca açılır.") }
         }
     }
     item {

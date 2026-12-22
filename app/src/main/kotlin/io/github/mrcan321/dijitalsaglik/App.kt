@@ -28,6 +28,8 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Kurtarma süreci (RescueReceiver) uygulamanın hiçbir parçasını başlatmamalı.
+        if (getProcessName() != packageName) return
         // Burada oluşan bir hata ADB çıkışını da çalışmaz hale getirirdi; o yüzden hiçbir şey dışarı sızmaz.
         try {
             notifier.createChannels()

@@ -3,6 +3,7 @@ package io.github.mrcan321.dijitalsaglik.device
 import android.os.PowerManager
 import android.util.Log
 import io.github.mrcan321.dijitalsaglik.App
+import io.github.mrcan321.dijitalsaglik.GuardService
 import io.github.mrcan321.dijitalsaglik.LocalState
 import io.github.mrcan321.dijitalsaglik.TAG
 import io.github.mrcan321.dijitalsaglik.cloud.DeviceDoc
@@ -314,8 +315,13 @@ class Supervisor(private val app: App) {
         Log.w(TAG, "Device Owner yetkisi kalkmış")
         app.store.update { it.copy(released = true) }
         _evaluation.value = null
-        app.scope.launch { runCatching { app.cloud.reportEvent(EventType.PROTECTION_LOST, protection = "released") } }
         app.notifier.updateStatus("Koruma kaldırıldı")
+        app.scope.launch {
+            runCatching {
+                withTimeoutOrNull(REPORT_TIMEOUT_MILLIS) { app.cloud.reportEvent(EventType.PROTECTION_LOST, protection = "released") }
+            }
+            GuardService.startIfNeeded(app)
+        }
     }
 
     private fun notifyDecision(request: SupervisionRequest) {
@@ -336,7 +342,7 @@ class Supervisor(private val app: App) {
         val window = evaluation.activeWindows.firstOrNull { it.window.wholePhone }
         val limit = evaluation.totalLimitMillis
         return when {
-            window != null -> "${window.window.name} kilidi açık"
+            window != null -> "${window.window.name} kilidi sürüyor"
             limit == null -> "Kurallar işliyor"
             limit <= evaluation.totalUsedMillis -> "Bugünkü ekran süresi doldu"
             else -> "Bugün kalan: ${formatRemaining(limit - evaluation.totalUsedMillis)}"
@@ -350,6 +356,7 @@ class Supervisor(private val app: App) {
         const val TICK_SCREEN_ON_MILLIS = 10_000L
         const val TICK_SCREEN_OFF_MILLIS = 60_000L
         const val IDLE_MILLIS = 60_000L
+        const val REPORT_TIMEOUT_MILLIS = 30_000L
         const val UPLOAD_EVERY_MILLIS = 5 * 60_000L
     }
 }

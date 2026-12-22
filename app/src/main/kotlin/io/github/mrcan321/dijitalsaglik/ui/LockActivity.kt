@@ -121,7 +121,7 @@ class LockActivity : ComponentActivity() {
 }
 
 fun reasonTitle(reason: BlockReason): String = when (reason) {
-    is BlockReason.Window -> "${reason.name} kilidi açık"
+    is BlockReason.Window -> "${reason.name} kilidi sürüyor"
     is BlockReason.TotalLimit -> "Bugünkü ekran süren doldu"
     else -> reasonText(reason)
 }

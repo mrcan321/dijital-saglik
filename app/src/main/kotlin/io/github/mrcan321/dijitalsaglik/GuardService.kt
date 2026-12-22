@@ -41,6 +41,7 @@ class GuardService : Service() {
             app.notifier.status("Başlıyor"),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
+        app.notifier.onServiceState(running = true)
         if (BuildConfig.CAN_BE_SUPERVISED) startSupervising()
         startManaging()
     }
@@ -103,6 +104,7 @@ class GuardService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        app.notifier.onServiceState(running = false)
         if (BuildConfig.CAN_BE_SUPERVISED) {
             unregisterReceiver(screenReceiver)
             unregisterReceiver(packageReceiver)
@@ -118,7 +120,8 @@ class GuardService : Service() {
         fun startIfNeeded(context: Context) {
             val app = context.app
             val state = app.store.value
-            val supervised = BuildConfig.CAN_BE_SUPERVISED && app.protection.isDeviceOwner
+            // Yetki kalkmış ama bu henüz işlenmemişse de servis gerekir: yöneticiye haber verecek olan odur.
+            val supervised = BuildConfig.CAN_BE_SUPERVISED && (app.protection.isDeviceOwner || state.isSupervised)
             val managing = state.isManager && state.instantNotifications
             if (!supervised && !managing) {
                 context.stopService(Intent(context, GuardService::class.java))

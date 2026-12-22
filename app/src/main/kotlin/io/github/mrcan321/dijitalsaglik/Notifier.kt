@@ -10,6 +10,8 @@ import io.github.mrcan321.dijitalsaglik.ui.MainActivity
 
 class Notifier(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
+    private var serviceRunning = false
+    private var shownStatus: String? = null
 
     fun createChannels() {
         manager.createNotificationChannels(
@@ -28,7 +30,19 @@ class Notifier(private val context: Context) {
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
 
-    fun updateStatus(text: String) = manager.notify(STATUS_ID, status(text))
+    /** Kalıcı bildirimin metni. Servis çalışmıyorken veya metin aynıyken bir şey yapmaz. */
+    @Synchronized
+    fun updateStatus(text: String) {
+        if (!serviceRunning || text == shownStatus) return
+        shownStatus = text
+        manager.notify(STATUS_ID, status(text))
+    }
+
+    @Synchronized
+    fun onServiceState(running: Boolean) {
+        serviceRunning = running
+        shownStatus = null
+    }
 
     /** Yöneticiye: denetlenen telefondan gelen istek. */
     fun request(deviceId: String, requestId: String, title: String, text: String) =

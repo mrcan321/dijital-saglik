@@ -24,7 +24,7 @@ Kullanım: $0 <komut>
   guncelle [apk]  Yeni sürümü ayarları silmeden yükler.
   durum        Yetkinin ve kilitli uygulamaların durumunu gösterir.
   cikis        Normal çıkış: yöneticiye haber verir, bütün kısıtlamaları kaldırır.
-  acil-cikis   Uygulama bozulduysa: yetkiyi doğrudan sistemden kaldırır.
+  acil-cikis   Uygulama bozulduysa: kilitleri ayrı bir süreçten açar, yetkiyi kaldırır.
 YARDIM
 }
 
@@ -72,10 +72,27 @@ durum() {
 cikis() {
     "$ADB" shell am broadcast --receiver-foreground -n "$PAKET/.ReleaseReceiver"
     durum
+    if yetkili_mi; then
+        echo "Normal çıkış tamamlanmadı, uygulama bozuk olabilir. Şunu çalıştır: $0 acil-cikis" >&2
+        exit 1
+    fi
 }
 
+# Sıra önemli: "dpm remove-active-admin" kilitli uygulamaları açmaz ve ondan sonra açacak yetki kalmaz.
 acil_cikis() {
-    "$ADB" shell dpm remove-active-admin "$YONETICI"
+    "$ADB" shell am broadcast --receiver-foreground -n "$PAKET/.RescueReceiver" || true
+    if yetkili_mi; then
+        local kalan; kalan=$(kilitliler)
+        if [[ -n $kalan && ${1:-} != --zorla ]]; then
+            echo "Kurtarma cevap vermedi ve şu uygulamalar hâlâ kilitli:"
+            echo "$kalan" | sed 's/^/  /'
+            echo "Yetki şimdi kaldırılırsa bunlar kilitli kalır. Önce çalışan bir sürüm yükleyip yeniden dene:"
+            echo "  $0 guncelle calisan-surum.apk && $0 acil-cikis"
+            echo "Yine de yetkiyi kaldırmak için: $0 acil-cikis --zorla"
+            exit 1
+        fi
+        "$ADB" shell dpm remove-active-admin "$YONETICI"
+    fi
     durum
 }
 
@@ -85,6 +102,6 @@ case ${1:-} in
     guncelle) "$ADB" install -r -t "$(apk_yolu "${2:-}")" ;;
     durum) durum ;;
     cikis) cikis ;;
-    acil-cikis) acil_cikis ;;
+    acil-cikis) acil_cikis "${2:-}" ;;
     *) kullanim; [[ -z ${1:-} ]] || exit 1 ;;
 esac

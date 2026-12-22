@@ -74,18 +74,23 @@ class Protection(private val context: Context) {
      */
     fun release() {
         if (!isDeviceOwner) return
-        step("kilitleri açma") {
-            val suspended = context.packageManager.getInstalledPackages(0).map { it.packageName }.filter(::isSuspended)
-            setSuspended(suspended, false)
-        }
+        openAll()
         RESTRICTIONS.forEach { step("kısıtlama $it") { dpm.clearUserRestriction(admin, it) } }
         step("kaldırma engeli") { dpm.setUninstallBlocked(admin, context.packageName, false) }
         step("zorla durdurma engeli") { dpm.setUserControlDisabledPackages(admin, emptyList()) }
         step("destek mesajı") { dpm.setShortSupportMessage(admin, null) }
+        // Bu sırada başka bir hesap yeniden kilitlemiş olabilir. Yetki bırakıldıktan sonra kilitli kalan
+        // uygulamayı ADB dahil hiçbir şey açamaz, o yüzden son anda bir kez daha bakılır.
+        openAll()
         step("Device Owner") {
             @Suppress("DEPRECATION")
             dpm.clearDeviceOwnerApp(context.packageName)
         }
+    }
+
+    private fun openAll() = step("kilitleri açma") {
+        val suspended = context.packageManager.getInstalledPackages(0).map { it.packageName }.filter(::isSuspended)
+        setSuspended(suspended, false)
     }
 
     private inline fun step(name: String, action: () -> Unit) {

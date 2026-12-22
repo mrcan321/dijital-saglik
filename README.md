@@ -1,1 +1,127 @@
 # dijital-saglik
+
+Aile içi kullanım için Android dijital sağlık uygulaması. Bir kişinin ekran süresi kurallarını, başka biri kendi telefonundan belirler. İki yetişkin birbirini de yönetebilir. Root gerekmez.
+
+Uygulama gizli çalışmaz. Denetlenen kişi uygulamayı, kurallarını ve kalan sürelerini görür, kurulumu kendi telefonunda onaylar. Yönetici uygulama bazında süreleri ve yüklü uygulamaları görür; mesajları, konumu veya ekranı görmez.
+
+## Ne yapar
+
+- Uygulama, grup ve toplam ekran süresi için günlük sınır. Haftanın her günü ayrı ayarlanır.
+- Gece, ders veya iş saati için saat kilidi. Tüm telefona veya seçilen gruplara uygulanır.
+- Süre dolunca uygulama tamamen kilitlenir. Arama, SMS, harita, banka ve yöneticinin seçtikleri açık kalır.
+- Yeni yüklenen uygulama, yönetici onaylayana kadar kilitlidir.
+- Ek süre isteği: kişi süreyi ve sebebini yazar, ne kadar verileceğine yönetici karar verir. Cevap gelmezse günde bir kez 5 dakika açılır, saat kilidi sürerken açılmaz.
+- Denetlenen kişi kural değişikliği önerebilir.
+- Yöneticiye uyarı: ADB ile çıkış yapıldı, kullanım erişimi kapatıldı, telefondan haber alınamıyor.
+
+Kararların gerekçeleri ve bilinen sınırlar: [docs/tasarim.md](docs/tasarim.md)
+
+## Gerekenler
+
+- Denetlenecek telefonda ve yönetici telefonunda Android 15 veya üstü
+- JDK 17 veya 21, Android SDK (platform 36), `adb`
+- Ücretsiz bir Firebase projesi. Kart bağlamak gerekmez.
+
+## 1. Firebase projesi
+
+1. [Firebase konsolunda](https://console.firebase.google.com) yeni proje aç, ücretsiz Spark planında bırak.
+2. **Authentication > Sign-in method** bölümünde **Anonymous** girişi aç.
+3. **Firestore Database** oluştur. Üretim (production) modunu ve yakın bir bölgeyi seç.
+4. Projeye Android uygulaması ekle. Paket adı: `io.github.mrcan321.dijitalsaglik`
+5. İndirilen `google-services.json` dosyasını `app/` klasörüne koy. Bu dosya `.gitignore` içindedir, repoya girmez.
+6. Güvenlik kurallarını yükle. Bu adım atlanırsa hiçbir telefon veri yazamaz.
+
+```bash
+cd firebase && npm ci
+```
+
+```bash
+npx firebase login --no-localhost
+```
+
+```bash
+npx firebase deploy --only firestore:rules --project PROJE_KIMLIGI
+```
+
+## 2. Derleme
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+İki APK çıkar:
+
+| APK | Kime | Nasıl kurulur |
+|---|---|---|
+| `app/build/outputs/apk/denetlenen/debug/app-denetlenen-debug.apk` | Denetlenen telefon. Aynı kişi yönetici de olabilir. | Yalnızca ADB ile |
+| `app/build/outputs/apk/yonetici/debug/app-yonetici-debug.apk` | Yalnızca yönetici olan telefon | Dosyaya dokunarak veya ADB ile |
+
+**İmza anahtarını sakla.** Android, güncellemeyi yalnızca aynı anahtarla imzalanmışsa kabul eder. Varsayılan anahtar `~/.android/debug.keystore` dosyasıdır; kaybolursa güncellemek için önce ADB çıkışı yapıp baştan kurmak gerekir. Kendi anahtarını kullanmak için proje köküne `keystore.properties` koy (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`).
+
+## 3. Denetlenecek telefona kurulum
+
+Telefonu sıfırlamak gerekmez, ama kurulum anında telefonda hesap olmamalıdır.
+
+1. **Ayarlar > Hesaplar** bölümünden bütün hesapları (Google, Samsung, WhatsApp vb.) geçici olarak kaldır.
+2. Geliştirici seçeneklerinden USB hata ayıklamayı aç, telefonu bağla.
+3. Kalan hesap var mı bak:
+
+```bash
+./araclar/telefon.sh hesaplar
+```
+
+4. Kur:
+
+```bash
+./araclar/telefon.sh kur
+```
+
+5. Telefonda çıkan ekranda kodu oluştur, yöneticinin telefonunda **Yönettiklerim > Telefon ekle** ekranına yaz.
+6. Hesapları geri ekle.
+
+Koruma eşleşmeden sonra başlar. O ana kadar hiçbir kısıtlama uygulanmaz.
+
+WSL telefonu USB'den göremezse Windows'taki `adb.exe` kullanılabilir:
+
+```bash
+ADB=adb.exe ./araclar/telefon.sh kur
+```
+
+Yeni sürüm yüklemek için `./araclar/telefon.sh guncelle`, durumu görmek için `./araclar/telefon.sh durum`.
+
+## ADB çıkış kapısı
+
+**Normal çıkış.** Yöneticiye haber verir, bütün kilitleri ve kısıtlamaları kaldırır. İnternet yoksa da çalışır, bildirim sonra gider.
+
+```bash
+./araclar/telefon.sh cikis
+```
+
+Betik olmadan aynısı:
+
+```bash
+adb shell am broadcast --receiver-foreground -n io.github.mrcan321.dijitalsaglik/.ReleaseReceiver
+```
+
+**Acil çıkış.** Uygulama bozulmuş ve normal çıkış cevap vermiyorsa:
+
+```bash
+adb shell dpm remove-active-admin io.github.mrcan321.dijitalsaglik/.AdminReceiver
+```
+
+## Geliştirme
+
+```bash
+./gradlew :core:test
+```
+
+```bash
+cd firebase && npm test
+```
+
+- `core/`: kural motoru. Android'e bağlı değildir, bütün süre ve kilit kararları buradadır.
+- `app/`: Android uygulaması.
+- `firebase/`: Firestore güvenlik kuralları ve testleri.
+- `araclar/telefon.sh`: telefonla ilgili ADB işleri.
+
+Gerçek Firebase projesi olmadan denemek için `firebase/` içinde `npx firebase emulators:start --only auth,firestore --project demo-dijital-saglik` çalıştır, uygulamayı `-PfirebaseEmulator=10.0.2.2` ile derle.
