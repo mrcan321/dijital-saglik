@@ -19,6 +19,8 @@ Bu belge neyin neden böyle yapıldığını anlatır. Kurulum için [README](..
 | Sıfırlanma saati | Yönetici belirler. Sıfırlama 04.00 ise cumartesi 01.30, cuma gününe sayılır. |
 | Yeni uygulama | Yönetici onaylayana kadar kilitli. |
 | Her zaman açık | Arama, SMS, rehber, saat (alarm çalabilsin), ayarlar, klavye. Harita ve banka da varsayılan olarak açıktır, yönetici çıkarabilir. WhatsApp varsayılan olarak açık değildir. |
+| Anlık kilit | Yönetici açana veya seçtiği süre dolana kadar. Hiçbir ek süre açmaz. Açık kalacakların listesi ayrıdır. |
+| Açma sınırı | Uygulama başına günlük açma sayısı, her gün ayrı. Son açılış çıkana kadar sürer. 30 saniye içinde geri dönmek yeni açma sayılmaz. |
 | Tarayıcı | Kilitli uygulamanın sitesi tarayıcıdan açılabilir. Bunu yalnızca toplam süre ve saat kilidi durdurur. |
 
 ### Ek süre
@@ -28,6 +30,7 @@ Bu belge neyin neden böyle yapıldığını anlatır. Kurulum için [README](..
 - Erken verilen süre, asıl sınır dolana kadar harcanmaz.
 - Saat kilidi içinde verilen süre saat olarak işler, sabaha saklanamaz.
 - Cevap gelmezse günde bir kez 5 dakika açılır. Saat kilidini aşmaz.
+- Açma hakkı bitince ek açma istenir. Uygulamaya verilen ek süre açma sınırını da aşar.
 
 ### Yoruma açık bırakılmış, seçilen değerler
 
@@ -39,6 +42,10 @@ Bunlar varsayımdır, değiştirilebilir.
 | Cevapsız sayılma süresi | 20 dakika | Yönetici, kurallar ekranı |
 | "Haber alınamıyor" uyarısı | 12 saat | Yönetici, Yönettiklerim ekranı |
 | Arama, SMS, harita ve banka | Toplam süreye sayılmaz | `RuleEngine.kt` |
+| Kilit açık listesinin başlangıcı | Arama, SMS, rehber | Yönetici, kurallar ekranı |
+| Yeni açma sayılması için geçmesi gereken süre | 30 saniye | `Openings.kt` |
+| Özette "dikkat çeken" sayılma | Günde 15 açma, %30 artış ve 15 dk, gece 15 dk | `Activity.kt` |
+| Açma kodunun geçerliliği | En az 5 dakika, bir kez. 5 yanlıştan sonra 5 dakika bekleme | `OfflineCode.kt`, `Supervisor.kt` |
 | 5 dakikanın saat kilidinde açılmaması | Evet | `AutoGrant.kt` |
 
 ## Nasıl çalışır
@@ -67,6 +74,22 @@ Günün kullanımı telefonda ayrıca saklanır. Android, kaldırılan bir uygul
 
 Kullanım erişimi kapatılırsa süre ölçülemez. Bu durumda yalnızca her zaman açık olanlar çalışır ve yöneticiye haber gider; erişim açılınca her şey normale döner.
 
+### Aktivite özeti
+
+Telefon her gün için bir rapor gönderir: uygulama başına süre, açma sayısı ve saat dağılımı, bir de kilit açma sayısı. Özet yöneticinin telefonunda hesaplanır (`Activity.kt`).
+
+- Hafta son 7, ay son 30 gündür. Bugün henüz bitmediği için ortalamaya ve karşılaştırmaya girmez; girseydi her sabah "kullanım azaldı" görünürdü.
+- Karşılaştırma ancak önceki dönemin en az yarısında veri varsa gösterilir.
+- Eşleşmeden önceki günler gönderilmez. Android o kayıtları birkaç gün tutar, ama kişi henüz kabul etmemişken toplanmış veridir.
+
+### Anlık komutlar
+
+Kilit, uygulama kapatma ve çaldırma kurallardan ayrı bir belgededir (`state/control`). Telefon aldığı komutu geri bildirir; yönetici "gönderildi" ile "kilitlendi"yi ayırt eder. Komutlar kuyruğa girmez: yöneticinin interneti yoksa hata görür, saatler sonra kendiliğinden kilitleme olmaz.
+
+İki kişi birbirini kilitlerse kimse açamazdı. Bu yüzden telefonu kilitli veya geri sayımda olan kişi başkasını kilitleyemez; bunu telefon değil Firestore kuralları denetler.
+
+Açma kodu iki telefonun bildiği bir anahtardan ve saatten üretilir (HMAC-SHA256). Kod ne yapacağını da taşır: "30 dakika ver" kodu kilidi açmaz.
+
 ### Firebase
 
 Ücretsiz Spark planı yeterlidir, Cloud Functions kullanılmaz. Her telefon anonim giriş yapar.
@@ -75,9 +98,13 @@ Kullanım erişimi kapatılırsa süre ölçülemez. Bu durumda yalnızca her za
 pairings/{kod}                eşleşme kodu, 10 dakika geçerli
 devices/{uid}                 ad, yönetici, koruma durumu, son görülme
 devices/{uid}/state/policy    kurallar. Yalnızca yönetici yazar.
+devices/{uid}/state/control   anlık kilit, uygulama kapatma, çaldırma. Yalnızca yönetici yazar.
+devices/{uid}/state/secret    açma kodunun anahtarı
 devices/{uid}/state/apps      yüklü uygulamalar
-devices/{uid}/usage/{gün}     uygulama bazında süreler
-devices/{uid}/requests/{id}   ek süre isteği, kural önerisi, yeni uygulama onayı
+devices/{uid}/usage/{gün}     süreler, açma sayıları, saat dağılımı
+devices/{uid}/requests/{id}   ek süre ve ek açma isteği, kural önerisi, yeni uygulama onayı
+devices/{uid}/bonuses/{id}    istenmeden verilen süre
+devices/{uid}/messages/{id}   kısa mesajlar, 7 gün sonra silinir
 devices/{uid}/events/{id}     ADB çıkışı gibi olaylar. Değiştirilemez, silinemez.
 ```
 

@@ -2,11 +2,17 @@
 
 Aile içi kullanım için Android dijital sağlık uygulaması. Bir kişinin ekran süresi kurallarını, başka biri kendi telefonundan belirler. İki yetişkin birbirini de yönetebilir. Root gerekmez.
 
-Uygulama gizli çalışmaz. Denetlenen kişi uygulamayı, kurallarını ve kalan sürelerini görür, kurulumu kendi telefonunda onaylar. Yönetici uygulama bazında süreleri ve yüklü uygulamaları görür; mesajları, konumu veya ekranı görmez.
+Uygulama gizli çalışmaz. Denetlenen kişi uygulamayı, kurallarını ve kalan sürelerini görür, kurulumu kendi telefonunda onaylar. Yönetici yüklü uygulamaları, hangisinin ne kadar, kaç kez ve hangi saatlerde kullanıldığını görür; başkalarıyla mesajları, konumu veya ekranı görmez.
 
 ## Ne yapar
 
 - Uygulama, grup ve toplam ekran süresi için günlük sınır. Haftanın her günü ayrı ayarlanır.
+- Anlık kilit: yönetici telefonu tek dokunuşla kilitler. Basılı tutunca süre ve not seçilir. İstenirse 2 dakikalık geri sayımla.
+- Tek uygulamayı veya grubu o an kapatma, telefonu sessizdeyken çaldırma, istenmeden bonus süre verme, kısa mesaj.
+- İnternetsiz telefon için, yöneticinin telefonda söylediği altı haneli açma kodu.
+- Günlük, haftalık ve aylık özet: süre, açma sayısı, kilit açma sayısı, günün saatleri, önceki döneme göre değişim. Yönetici özetten doğrudan sınır koyar, denetlenen kişi aynı özeti görür.
+- Günlük açma sınırı: "Gmail günde en çok 10 kez". Hak bitince sebep yazılarak ek açma istenir.
+- Süre bitmeden uyarı.
 - Gece, ders veya iş saati için saat kilidi. Tüm telefona veya seçilen gruplara uygulanır.
 - Süre dolunca uygulama tamamen kilitlenir. Arama, SMS, harita, banka ve yöneticinin seçtikleri açık kalır.
 - Yeni yüklenen uygulama, yönetici onaylayana kadar kilitlidir.
@@ -14,7 +20,7 @@ Uygulama gizli çalışmaz. Denetlenen kişi uygulamayı, kurallarını ve kalan
 - Denetlenen kişi kural değişikliği önerebilir.
 - Yöneticiye uyarı: ADB ile çıkış yapıldı, kullanım erişimi kapatıldı, telefondan haber alınamıyor.
 
-Kararların gerekçeleri ve bilinen sınırlar: [docs/tasarim.md](docs/tasarim.md)
+Kararların gerekçeleri ve bilinen sınırlar: [docs/tasarim.md](docs/tasarim.md). Sıradaki özellikler: [docs/yol-haritasi.md](docs/yol-haritasi.md)
 
 ## Gerekenler
 

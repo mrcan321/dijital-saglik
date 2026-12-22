@@ -4,7 +4,8 @@
 
 | Paket | Durum |
 |---|---|
-| 1. Anlık kilit ve komutlar | Yapılıyor |
+| 1. Anlık kilit ve komutlar | Yapıldı |
+| Aktivite özeti ve açma sınırı (5. paketten öne alındı) | Yapıldı |
 | 2. Konum ve güvenlik | Bekliyor |
 | 3. İnternet ve içerik | Bekliyor |
 | 4. Süre kazanma | Bekliyor |
@@ -26,6 +27,17 @@
 | İnternetsiz açma kodu | Yöneticinin telefonda söylediği kısa kod, internetsiz telefonu açar. |
 | Süre bitmeden uyarı | Kaç dakika kala uyarılacağını yönetici belirler. |
 | Kısa mesaj | Hazır cümleler ve serbest yazı, 7 gün sonra silinir. |
+
+## Aktivite özeti ve açma sınırı
+
+| Özellik | Karar |
+|---|---|
+| Dönemler | Gün, hafta, ay. Geriye gidilebilir. |
+| Göstergeler | Süre, uygulama açma sayısı, kilit açma sayısı, günün saatleri, önceki döneme göre değişim. |
+| Dikkat çekenler | En sık açılan, en çok artan ve gece kullanımı öne çıkar. |
+| Özetten kural koyma | Uygulama ayrıntısından doğrudan süre veya açma sınırı konur. |
+| Açma sınırı | Dolunca kilitlenir, sebep yazılarak ek açma istenebilir. |
+| Şeffaflık | Denetlenen kişi yöneticinin gördüğü özetin aynısını görür (varsayım). |
 
 ## 2. Konum ve güvenlik
 
@@ -68,7 +80,6 @@ Cloud Storage kartlı plan istediği için fotoğraflar küçültülüp Firestor
 
 | Özellik | Karar |
 |---|---|
-| Günlük açma sayısı | Dolunca kilitlenir, sebep yazılarak ek açma istenebilir. |
 | Zorunlu mola | Aralıksız kullanımdan sonra. Arama, harita ve banka sayılmaz. |
 | Uygulamaya özel saat | Tek uygulama için saat aralığı. |
 | Otomatik kategori | Yeni uygulama doğru gruba kendiliğinden düşer. |
@@ -78,7 +89,7 @@ Cloud Storage kartlı plan istediği için fotoğraflar küçültülüp Firestor
 | Gece siyah-beyaz ekran | Yatma saatine yakın. |
 | Bildirim sessizliği | Saat kilidi sürerken açık kalan uygulamaların bildirimleri susar, aramalar çalar. |
 | Tatil modu, hazır şablonlar | Kurallar silinmeden gevşer; "12 yaş altı", "ergen", "sınav haftası" gibi başlangıçlar. |
-| Raporlar | Haftalık özet, saatlere göre kullanım, iki tarafın da gördüğü değişiklik geçmişi. |
+| Raporlar | Her hafta iki tarafa giden özet bildirimi, iki tarafın da gördüğü değişiklik geçmişi. |
 | Tek kişi, birden çok cihaz | Süre cihazlar arasında ortak sayılır. |
 | Geçici vekil yönetici | Yetkiler verilirken seçilir, süre bitince kalkar. |
 
