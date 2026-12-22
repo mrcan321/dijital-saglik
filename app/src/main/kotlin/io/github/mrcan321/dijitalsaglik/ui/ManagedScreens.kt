@@ -71,6 +71,8 @@ internal fun <T> cloudState(app: App, vararg keys: Any, source: (uid: String) ->
         while (app.cloud.available) {
             try {
                 source(app.cloud.signIn()).collect { value = it }
+                // Dinleyiciler kendiliğinden bitmez. Boş bir akış bitince yeniden başlatmak ana iş parçacığını kilitlerdi.
+                return@produceState
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
