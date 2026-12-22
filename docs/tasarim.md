@@ -139,6 +139,12 @@ Android 15 emülatöründe, yerel Firebase emülatörüyle:
 - Yeni yüklenen uygulamanın kilitlenmesi ve onayla açılması
 - Süreyi sıfırlama girişimleri: uygulamayı silip yeniden yükleme, kullanım erişimini kapatma, yeniden başlatma
 - Normal çıkış (internetli ve internetsiz), acil çıkış (açılışta çöken sürümle ve takılı uygulamayla), yöneticinin denetimi bitirmesi
+- Anlık kilit: hemen, geri sayımla ve süreli; not, kilit ekranı, süre dolunca kendiliğinden açılma
+- Anlık kilit sürerken internet kesip uygulamayı öldürme, internetsiz açma kodu, yanlış kod
+- Anlık kilit sürerken normal ve acil çıkış; yeniden eşleşince eski kilidin geri gelmemesi
+- Tek uygulamayı kapatma, bonus süre, telefonu çaldırma, kısa mesaj
+- Açma sınırı: son açılış uyarısı, hak bitince kilit, ek açma isteği ve verilmesi
+- Aktivite özeti: hafta ve ay (40 günlük örnek raporla), uygulama ayrıntısından sınır koyma
 - Yöneticiye giden uyarılar: ADB çıkışı, kullanım erişimi kapatıldı, haber alınamıyor
 
 Kullanılan emülatör imajında Ayarlar uygulaması ve telefon çevirici yoktu. Kilitli uygulamaya dokununca çıkan Android penceresi, arama ve SMS'in açık kalması ve kaldırma engeli gerçek telefonda ayrıca denenmelidir.
