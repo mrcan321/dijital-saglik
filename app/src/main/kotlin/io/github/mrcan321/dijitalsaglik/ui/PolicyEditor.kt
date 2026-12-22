@@ -453,7 +453,7 @@ fun SettingRow(title: String, value: String, detail: String? = null, onClick: ()
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (detail != null) Note(detail)
         }
-        Text(value, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.End)
+        if (value.isNotEmpty()) Text(value, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.End)
     }
 }
 

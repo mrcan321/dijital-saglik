@@ -69,7 +69,7 @@ suspend fun release(app: App, reason: EventType): Boolean {
     val locked = app.protection.lock.tryLock(2, TimeUnit.SECONDS)
     try {
         app.supervisor.ringer.stop()
-        app.store.update { it.copy(released = true, openedLockId = it.control.lock?.id) }
+        app.store.update { it.afterRelease() }
         app.protection.release()
     } finally {
         if (locked) app.protection.lock.unlock()

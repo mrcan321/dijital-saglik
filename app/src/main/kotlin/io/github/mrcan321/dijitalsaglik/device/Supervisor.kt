@@ -550,7 +550,7 @@ class Supervisor(private val app: App) {
     /** Acil çıkış komutu uygulamaya haber vermeden yetkiyi kaldırır; burada fark edilir. */
     private fun onProtectionLost() {
         Log.w(TAG, "Device Owner yetkisi kalkmış")
-        app.store.update { it.copy(released = true) }
+        app.store.update { it.afterRelease() }
         _evaluation.value = null
         app.notifier.updateStatus("Koruma kaldırıldı")
         app.scope.launch {

@@ -56,6 +56,9 @@ data class LocalState(
 ) {
     val isSupervised: Boolean get() = managerUid != null && !released
     val activeControl: RemoteControl get() = if (control.lock?.id == openedLockId) control.copy(lock = null) else control
+
+    /** Koruma kalktı. O sırada süren anlık kilit de bitmiştir, telefon yeniden eşleşince geri gelmemeli. */
+    fun afterRelease(): LocalState = copy(released = true, openedLockId = control.lock?.id)
 }
 
 class LocalStore(context: Context) {
