@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
 import io.github.mrcan321.dijitalsaglik.App
 import io.github.mrcan321.dijitalsaglik.BuildConfig
 import io.github.mrcan321.dijitalsaglik.GuardService
@@ -133,7 +134,7 @@ class MainActivity : ComponentActivity() {
         private const val HOST_ASK = "ek-sure"
 
         fun intent(context: Context, deviceId: String? = null): Intent = base(context).apply {
-            data = if (deviceId != null) Uri.parse("dijitalsaglik://$HOST_DEVICE/$deviceId") else Uri.parse("dijitalsaglik://ana")
+            data = (if (deviceId != null) "dijitalsaglik://$HOST_DEVICE/$deviceId" else "dijitalsaglik://ana").toUri()
         }
 
         fun askTimeIntent(context: Context, target: TimeTarget): Intent = base(context).apply {

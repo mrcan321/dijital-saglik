@@ -1,5 +1,6 @@
 package io.github.mrcan321.dijitalsaglik
 
+import android.annotation.SuppressLint
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -31,6 +32,8 @@ class GuardService : Service() {
         override fun onReceive(context: Context, intent: Intent) = supervisor.onAppsChanged()
     }
 
+    // Tür manifestte tanımlı; lint, derleme çeşidinin ayrı manifesti olduğu için göremiyor.
+    @SuppressLint("ForegroundServiceType")
     override fun onCreate() {
         super.onCreate()
         startForeground(
