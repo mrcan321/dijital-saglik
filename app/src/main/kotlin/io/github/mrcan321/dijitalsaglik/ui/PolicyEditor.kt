@@ -48,6 +48,7 @@ import io.github.mrcan321.dijitalsaglik.core.WeekLimit
 import io.github.mrcan321.dijitalsaglik.core.formatClock
 import io.github.mrcan321.dijitalsaglik.core.formatLimit
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
+import io.github.mrcan321.dijitalsaglik.core.formatOpeningLimit
 import io.github.mrcan321.dijitalsaglik.core.formatWarnings
 import io.github.mrcan321.dijitalsaglik.core.formatWindow
 import io.github.mrcan321.dijitalsaglik.core.isAlwaysOpen
@@ -66,6 +67,7 @@ fun LazyListScope.policyEditor(policy: Policy, apps: List<InstalledApp>, onChang
     item { TotalSection(policy, onChange) }
     item { GroupsSection(policy, limitable, onChange) }
     item { AppLimitsSection(policy, limitable, ::label, onChange) }
+    item { OpeningLimitsSection(policy, limitable, ::label, onChange) }
     item { WindowsSection(policy, onChange) }
     item { AlwaysOpenSection(policy, limitable, onChange) }
     item { LockOpenSection(policy, apps.filter { it.kind != AppKind.CORE }, onChange) }
@@ -233,7 +235,34 @@ private fun AppLimitsSection(policy: Policy, apps: List<InstalledApp>, label: (S
     }
     editing?.let { pkg ->
         WeekLimitDialog(label(pkg), policy.appLimits[pkg] ?: WeekLimit.everyDay(30), { editing = null }) {
-            onChange(policy.copy(appLimits = if (it.isUnlimited) policy.appLimits - pkg else policy.appLimits + (pkg to it)))
+            onChange(policy.withAppLimit(pkg, it))
+        }
+    }
+}
+
+@Composable
+private fun OpeningLimitsSection(policy: Policy, apps: List<InstalledApp>, label: (String) -> String, onChange: (Policy) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    Section("Açma sayıları") {
+        if (policy.openingLimits.isEmpty()) Note("Bir uygulamanın günde kaç kez açılabileceğini belirle.")
+        policy.openingLimits.entries.sortedBy { label(it.key) }.forEach { (pkg, limit) ->
+            RemovableRow(label(pkg), formatOpeningLimit(limit), pkg, { editing = pkg }) {
+                onChange(policy.copy(openingLimits = policy.openingLimits - pkg))
+            }
+        }
+        AddButton("Uygulama ekle") { picking = true }
+    }
+    if (picking) {
+        AppPicker("Uygulama seç", apps.filter { it.packageName !in policy.openingLimits }, emptySet(), single = true, { picking = false }) {
+            picking = false
+            editing = it.first()
+        }
+    }
+    editing?.let { pkg ->
+        val unit = LimitUnit.OPENINGS
+        WeekLimitDialog(label(pkg), policy.openingLimits[pkg] ?: WeekLimit.everyDay(unit.usual), { editing = null }, unit) {
+            onChange(policy.withOpeningLimit(pkg, it))
         }
     }
 }
@@ -432,7 +461,7 @@ fun SettingRow(title: String, value: String, detail: String? = null, onClick: ()
 private fun RemovableRow(title: String, value: String, packageName: String, onClick: () -> Unit, onRemove: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { UsageRow(title, "", packageName, detail = value, onClick = onClick) }
-        IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, "$title süresini kaldır") }
+        IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, "$title sınırını kaldır") }
     }
 }
 
@@ -483,17 +512,42 @@ fun TimeDialog(title: String, minuteOfDay: Int, onDismiss: () -> Unit, onDone: (
     )
 }
 
-/** Haftanın her günü için ayrı süre. */
+/** Sınırın birimi ve artı/eksi düğmelerinin adımı. En üstte "sınırsız" vardır. */
+enum class LimitUnit(val usual: Int, private val max: Int, private val steps: List<Pair<Int, Int>>) {
+    /** Kısa sürelerde 5, uzun sürelerde 15 dakika. */
+    MINUTES(30, MINUTES_PER_DAY / 3, listOf(30 to 5, Int.MAX_VALUE to 15)),
+    OPENINGS(10, 200, listOf(20 to 1, 100 to 5, Int.MAX_VALUE to 10)),
+    ;
+
+    fun format(value: Int): String = if (this == MINUTES) formatMinutes(value) else "$value kez"
+
+    fun up(value: Int?): Int? = if (value == null || value >= max) null else value + steps.first { value < it.first }.second
+
+    fun down(value: Int?): Int = if (value == null) max else (value - steps.first { value <= it.first }.second).coerceAtLeast(0)
+
+    /** [value]'ya en yakın, düğmelerle ulaşılabilen değer. */
+    fun near(value: Int): Int = generateSequence(steps.first().second) { up(it) }.takeWhile { it <= value }.lastOrNull() ?: steps.first().second
+}
+
+/** Haftanın her günü için ayrı sınır. */
 @Composable
-fun WeekLimitDialog(title: String, initial: WeekLimit, onDismiss: () -> Unit, onDone: (WeekLimit) -> Unit) {
+fun WeekLimitDialog(
+    title: String,
+    initial: WeekLimit,
+    onDismiss: () -> Unit,
+    unit: LimitUnit = LimitUnit.MINUTES,
+    hint: String? = null,
+    onDone: (WeekLimit) -> Unit,
+) {
     var limit by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                Note(listOfNotNull(if (unit == LimitUnit.MINUTES) "Günlük süre." else "Günde en çok kaç kez açılabilir?", hint).joinToString(" "))
                 DayOfWeek.entries.forEach { day ->
-                    DayLimitRow(shortDayName(day.value), limit.forDay(day)) { limit = limit.with(day, it) }
+                    DayLimitRow(shortDayName(day.value), limit.forDay(day), unit) { limit = limit.with(day, it) }
                 }
                 TextButton(onClick = { limit = WeekLimit.everyDay(limit.forDay(DayOfWeek.MONDAY)) }) {
                     Text("Pazartesiyi her güne uygula")
@@ -506,36 +560,19 @@ fun WeekLimitDialog(title: String, initial: WeekLimit, onDismiss: () -> Unit, on
 }
 
 @Composable
-private fun DayLimitRow(day: String, minutes: Int?, onChange: (Int?) -> Unit) {
+private fun DayLimitRow(day: String, value: Int?, unit: LimitUnit, onChange: (Int?) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(day, Modifier.width(36.dp))
-        FilledTonalIconButton(onClick = { onChange(stepDown(minutes)) }) { Text("−") }
+        FilledTonalIconButton(onClick = { onChange(unit.down(value)) }) { Text("−") }
         Text(
-            when (minutes) {
+            when (value) {
                 null -> "sınırsız"
                 0 -> "kapalı"
-                else -> formatMinutes(minutes)
+                else -> unit.format(value)
             },
             Modifier.weight(1f),
             textAlign = TextAlign.Center,
         )
-        FilledTonalIconButton(onClick = { onChange(stepUp(minutes)) }) { Text("+") }
+        FilledTonalIconButton(onClick = { onChange(unit.up(value)) }) { Text("+") }
     }
 }
-
-/** Kısa sürelerde 5, uzun sürelerde 15 dakikalık adım. En üstte "sınırsız" vardır. */
-private fun stepUp(minutes: Int?): Int? = when {
-    minutes == null -> null
-    minutes >= MAX_LIMIT_MINUTES -> null
-    minutes < 30 -> minutes + 5
-    else -> minutes + 15
-}
-
-private fun stepDown(minutes: Int?): Int = when {
-    minutes == null -> MAX_LIMIT_MINUTES
-    minutes <= 5 -> 0
-    minutes <= 30 -> minutes - 5
-    else -> minutes - 15
-}
-
-private const val MAX_LIMIT_MINUTES = MINUTES_PER_DAY / 3

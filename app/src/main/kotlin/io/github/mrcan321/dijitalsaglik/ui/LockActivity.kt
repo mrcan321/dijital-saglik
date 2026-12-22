@@ -71,10 +71,11 @@ class LockActivity : ComponentActivity() {
         LaunchedEffect(lock == null) { if (pkg.isEmpty() && lock == null && evaluation != null) finish() }
         val reasons = evaluation?.decisions?.get(pkg)?.takeIf { it.blocked }?.reasons.orEmpty()
         // Ek süre bu kilitleri açmaz, istemek boşuna olur.
-        val timeHelps = lock == null && reasons.none {
+        val timeHelps = lock == null && reasons.any { it !is BlockReason.OpeningLimit } && reasons.none {
             it is BlockReason.NotApproved || it is BlockReason.BlockedByManager || it is BlockReason.UsageAccessLost ||
                 it is BlockReason.ClosedNow
         }
+        val openingsDone = lock == null && reasons.any { it is BlockReason.OpeningLimit }
         val policy = state.policy
         val open = apps.filter {
             val entry = AppEntry(it.packageName, it.kind)
@@ -111,6 +112,12 @@ class LockActivity : ComponentActivity() {
                         startActivity(MainActivity.enterCodeIntent(this@LockActivity))
                         finish()
                     }) { Text("Açma kodu gir") }
+                }
+                if (openingsDone) {
+                    Button(onClick = {
+                        startActivity(MainActivity.askOpeningsIntent(this@LockActivity, pkg))
+                        finish()
+                    }) { Text("Ek açma iste") }
                 }
                 if (timeHelps) {
                     Button(onClick = {

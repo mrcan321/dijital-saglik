@@ -209,6 +209,16 @@ fun MinuteChoice(selected: Int, options: List<Int> = listOf(5, 10, 15, 30, 45, 6
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CountChoice(selected: Int, onSelect: (Int) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        (listOf(1, 2, 3, 5, 10) + selected).distinct().sorted().forEach { count ->
+            FilterChip(selected == count, onClick = { onSelect(count) }, label = { Text("$count kez") })
+        }
+    }
+}
+
 @Composable
 fun ConfirmDialog(title: String, text: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     AlertDialog(

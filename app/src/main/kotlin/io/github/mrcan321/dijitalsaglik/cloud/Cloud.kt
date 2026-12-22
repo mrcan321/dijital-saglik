@@ -25,6 +25,7 @@ import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
 import io.github.mrcan321.dijitalsaglik.core.RingCommand
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
+import io.github.mrcan321.dijitalsaglik.core.UsageReport
 import io.github.mrcan321.dijitalsaglik.core.isActive
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
 import kotlinx.coroutines.channels.awaitClose
@@ -222,6 +223,19 @@ class Cloud(context: Context) {
         policyRef(deviceUid).set(policyMap(policy)).await()
     }
 
+    /** Kuralların geri kalanına dokunmadan tek bir şeyi değiştirir. */
+    suspend fun changePolicy(deviceUid: String, change: (Policy) -> Policy) {
+        val ref = policyRef(deviceUid)
+        val done = withTimeoutOrNull(COMMAND_TIMEOUT) {
+            db.runTransaction { tx ->
+                val current = tx.get(ref).getString("json")?.let(Policy::fromJson) ?: Policy()
+                tx.set(ref, policyMap(change(current)))
+                true
+            }.await()
+        }
+        if (done != true) throw CloudException("Kaydedilemedi. İnternet bağlantını kontrol edip yeniden dene.")
+    }
+
     fun requests(deviceUid: String): Flow<List<SupervisionRequest>> =
         requestQuery(deviceUid).snapshots { result -> result.documents.mapNotNull { it.toRequest() } }
 
@@ -242,7 +256,7 @@ class Cloud(context: Context) {
         }
 
     /** Son [days] günün raporları, yeniden eskiye. */
-    fun usage(deviceUid: String, days: Long = 7): Flow<List<UsageReport>> =
+    fun usage(deviceUid: String, days: Long): Flow<List<UsageReport>> =
         device(deviceUid).collection("usage")
             // Firestore belge kimliğine göre tersten sıralayamaz; tarih aralığı istenip burada çevrilir.
             .whereGreaterThanOrEqualTo(FieldPath.documentId(), LocalDate.now().minusDays(days).toString())
@@ -261,6 +275,7 @@ class Cloud(context: Context) {
         request: SupervisionRequest,
         approved: Boolean,
         grantedMinutes: Int? = null,
+        grantedOpenings: Int? = null,
         newPolicy: Policy? = null,
     ) {
         val batch = db.batch()
@@ -269,6 +284,7 @@ class Cloud(context: Context) {
             mapOf(
                 "status" to (if (approved) RequestStatus.APPROVED else RequestStatus.DENIED).name,
                 "grantedMinutes" to grantedMinutes,
+                "grantedOpenings" to grantedOpenings,
                 "decidedAt" to now,
             ),
         )

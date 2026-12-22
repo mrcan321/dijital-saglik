@@ -110,7 +110,7 @@ private fun PairingCard(app: App, state: LocalState, enabled: Boolean) {
 
     Section("Yöneticinle eşleş") {
         Text("Bu telefonun kurallarını başka biri kendi telefonundan belirleyecek. Eşleşince:")
-        Text("• Hangi uygulamayı ne kadar kullandığını ve yüklü uygulamalarını görür.\n• İstediği an telefonunu kilitleyebilir, bir uygulamayı kapatabilir ve telefonunu çaldırabilir.\n• Başkalarıyla mesajlarını, konumunu, ekranını veya girdiğin siteleri görmez.\n• Kuralları tek başına değiştiremezsin, ama değişiklik önerebilirsin.")
+        Text("• Hangi uygulamayı ne kadar, kaç kez ve hangi saatlerde kullandığını, yüklü uygulamalarını görür.\n• İstediği an telefonunu kilitleyebilir, bir uygulamayı kapatabilir ve telefonunu çaldırabilir.\n• Başkalarıyla mesajlarını, konumunu, ekranını veya girdiğin siteleri görmez.\n• Kuralları tek başına değiştiremezsin, ama değişiklik önerebilirsin.")
         if (!app.cloud.available) {
             ErrorText("Firebase ayarı yok. google-services.json eklenip uygulama yeniden derlenmeli.")
             return@Section
@@ -182,8 +182,9 @@ private fun LazyListScope.supervised(evaluation: Evaluation, state: LocalState, 
         }
     }
     item {
-        Section("Yöneticinle") {
+        Section {
             SettingRow("Mesajlar", "", detail = "Kısa mesaj yaz veya gelenleri oku.") { nav.open(Screen.Messages()) }
+            SettingRow("Kullanım özetim", "", detail = "Günlük, haftalık ve aylık süreler, açma sayıları.") { nav.open(Screen.MyActivity) }
             SettingRow("Açma kodu gir", "", detail = "İnternetin yoksa yöneticini ara, söylediği kodu yaz.") { nav.open(Screen.EnterCode) }
         }
     }
@@ -202,7 +203,7 @@ private fun LazyListScope.supervised(evaluation: Evaluation, state: LocalState, 
         .filter { pkg ->
             val app = apps.firstOrNull { it.packageName == pkg }
             app != null && app.kind != AppKind.CORE &&
-                ((evaluation.usedByPackage[pkg] ?: 0) >= MILLIS_PER_MINUTE || pkg in policy.appLimits || evaluation.isNotable(pkg))
+                ((evaluation.usedByPackage[pkg] ?: 0) >= MILLIS_PER_MINUTE || pkg in policy.appLimits || pkg in evaluation.openings || evaluation.isNotable(pkg))
         }
         .sortedByDescending { evaluation.usedByPackage[it] ?: 0 }
     item {
@@ -220,6 +221,7 @@ private fun LazyListScope.supervised(evaluation: Evaluation, state: LocalState, 
                     packageName = pkg,
                     detail = listOfNotNull(
                         "Bugün ${formatUsed(used)}",
+                        evaluation.openings[pkg]?.let { "${it.used}/${it.allowed} açma" },
                         decision.reasons.firstOrNull()?.takeIf { decision.blocked }?.let(::reasonText),
                         "ek süre kullanılıyor".takeIf { decision.coveredBy.isNotEmpty() },
                     ).joinToString(" · "),
@@ -242,7 +244,7 @@ private fun LazyListScope.supervised(evaluation: Evaluation, state: LocalState, 
         item { Section("İsteklerim") { state.requests.take(8).forEach { RequestSummary(it) } } }
     }
     item {
-        Note("Kurallarını ${state.managerName ?: "yöneticin"} belirliyor. Uygulama bazında sürelerini ve yüklü uygulamalarını görür; başkalarıyla mesajlarını, konumunu ve ekranını görmez.")
+        Note("Kurallarını ${state.managerName ?: "yöneticin"} belirliyor. Kullanım özetini ve yüklü uygulamalarını görür; başkalarıyla mesajlarını, konumunu ve ekranını görmez.")
     }
 }
 
@@ -283,6 +285,7 @@ private fun LimitRow(label: String, packageName: String?, used: Long, limit: Lon
 fun RequestSummary(request: SupervisionRequest) {
     val title = when (request.kind) {
         RequestKind.EXTRA_TIME -> "${request.label}, ${formatMinutes(request.requestedMinutes ?: 0)}"
+        RequestKind.EXTRA_OPENINGS -> "${request.label}, ${request.requestedOpenings ?: 0} açma"
         RequestKind.RULE_PROPOSAL -> "Kural önerisi"
         RequestKind.APP_APPROVAL -> "${request.label}, yeni uygulama"
     }
@@ -290,7 +293,8 @@ fun RequestSummary(request: SupervisionRequest) {
         RequestStatus.PENDING -> "bekliyor"
         RequestStatus.DENIED -> "reddedildi"
         RequestStatus.EXPIRED -> "gün geçti"
-        RequestStatus.APPROVED -> request.grantedMinutes?.let { "${formatMinutes(it)} verildi" } ?: "onaylandı"
+        RequestStatus.APPROVED -> request.grantedMinutes?.let { "${formatMinutes(it)} verildi" }
+            ?: request.grantedOpenings?.let { "$it açma verildi" } ?: "onaylandı"
     }
     val auto = if (request.autoGrantedAtMillis != null) " · cevap gelmeyince $AUTO_GRANT_MINUTES dk açıldı" else ""
     UsageRow(title, status, detail = dateTime(request.createdAtMillis) + auto)
@@ -362,6 +366,48 @@ fun AskTimeScreen(app: App, nav: Navigator, initial: TimeTarget?) {
 }
 
 @Composable
+fun AskOpeningsScreen(app: App, nav: Navigator, packageName: String) {
+    val state by app.store.state.collectAsStateWithLifecycle()
+    val apps by app.supervisor.apps.collectAsStateWithLifecycle()
+    val label = apps.firstOrNull { it.packageName == packageName }?.label ?: packageName
+    var count by rememberSaveable { mutableIntStateOf(3) }
+    var reason by rememberSaveable { mutableStateOf("") }
+    Page("Ek açma iste", onBack = nav::back) {
+        item { Section("$label kaç kez daha açılsın?") { CountChoice(count) { count = it } } }
+        item {
+            Section("Neden?") {
+                OutlinedTextField(
+                    reason,
+                    { reason = it },
+                    label = { Text("Yöneticine yazacağın sebep") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    enabled = reason.isNotBlank(),
+                    onClick = {
+                        val at = System.currentTimeMillis()
+                        app.supervisor.submit(
+                            SupervisionRequest(
+                                id = "acma-$at",
+                                kind = RequestKind.EXTRA_OPENINGS,
+                                createdAtMillis = at,
+                                reason = reason.trim(),
+                                label = label,
+                                target = TimeTarget(TargetType.APP, packageName),
+                                requestedOpenings = count,
+                            ),
+                        )
+                        nav.root(Screen.MyTime)
+                    },
+                ) { Text("Gönder") }
+                Note("Kaç açma verileceğine yöneticin karar verir. ${formatMinutes(state.policy.noAnswerWaitMinutes)} içinde cevap gelmezse günde bir kez $AUTO_GRANT_MINUTES dakika açılır, saat kilidi varken açılmaz.")
+            }
+        }
+    }
+}
+
+@Composable
 fun ProposeRulesScreen(app: App, nav: Navigator) {
     val state by app.store.state.collectAsStateWithLifecycle()
     val apps by app.supervisor.apps.collectAsStateWithLifecycle()
@@ -413,6 +459,7 @@ fun reasonText(reason: BlockReason): String = when (reason) {
     BlockReason.UsageAccessLost -> "Kullanım erişimi kapalı. Erişim açılınca uygulamalar da açılır."
     is BlockReason.AppLimit ->
         if (reason.limitMinutes == 0) "Bugün kapalı." else "Bugünkü ${formatMinutes(reason.limitMinutes)} süresi doldu."
+    is BlockReason.OpeningLimit -> if (reason.allowed == 0) "Bugün kapalı." else "Bugünkü ${reason.allowed} açma hakkı doldu."
     is BlockReason.GroupLimit -> "${reason.name} grubunun bugünkü ${formatMinutes(reason.limitMinutes)} süresi doldu."
     is BlockReason.TotalLimit -> "Bugünkü toplam ${formatMinutes(reason.limitMinutes)} ekran süresi doldu."
     is BlockReason.Window -> "${reason.name} kilidi saat ${clock(reason.until)} olunca biter."

@@ -64,15 +64,6 @@ enum class EventType {
 
 data class DeviceEvent(val id: String, val type: EventType, val atMillis: Long, val detail: String)
 
-/** Bir günün uygulama bazında süreleri; yöneticinin gördüğü rapor. */
-@Serializable
-data class UsageReport(
-    val day: String,
-    val totalMillis: Long,
-    val totalLimitMillis: Long? = null,
-    val byPackage: Map<String, Long> = emptyMap(),
-)
-
 @Serializable
 data class AppList(val apps: List<InstalledApp>)
 
@@ -152,9 +143,11 @@ internal fun DocumentSnapshot.toRequest(): SupervisionRequest? = runCatching {
         label = getString("label").orEmpty(),
         target = getString("targetType")?.let { TimeTarget(TargetType.valueOf(it), getString("targetId").orEmpty()) },
         requestedMinutes = getLong("requestedMinutes")?.toInt(),
+        requestedOpenings = getLong("requestedOpenings")?.toInt(),
         proposedPolicy = getString("proposedPolicy"),
         packageName = getString("packageName"),
         grantedMinutes = getLong("grantedMinutes")?.toInt(),
+        grantedOpenings = getLong("grantedOpenings")?.toInt(),
         decidedAtMillis = estimatedMillis("decidedAt"),
         autoGrantedAtMillis = getLong("autoGrantedAt"),
     )
@@ -169,9 +162,11 @@ internal fun SupervisionRequest.toMap(): Map<String, Any?> = mapOf(
     "targetType" to target?.type?.name,
     "targetId" to target?.id,
     "requestedMinutes" to requestedMinutes,
+    "requestedOpenings" to requestedOpenings,
     "proposedPolicy" to proposedPolicy,
     "packageName" to packageName,
     "grantedMinutes" to null,
+    "grantedOpenings" to null,
     "decidedAt" to null,
     "autoGrantedAt" to null,
 )

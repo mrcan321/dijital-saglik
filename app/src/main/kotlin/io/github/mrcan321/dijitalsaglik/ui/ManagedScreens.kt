@@ -8,17 +8,14 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +46,6 @@ import io.github.mrcan321.dijitalsaglik.App
 import io.github.mrcan321.dijitalsaglik.GuardService
 import io.github.mrcan321.dijitalsaglik.cloud.DeviceDoc
 import io.github.mrcan321.dijitalsaglik.cloud.ManagerWatcher
-import io.github.mrcan321.dijitalsaglik.cloud.UsageReport
 import io.github.mrcan321.dijitalsaglik.core.Policy
 import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RequestKind
@@ -58,16 +54,15 @@ import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.describePolicyChanges
 import io.github.mrcan321.dijitalsaglik.core.formatLimit
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
-import io.github.mrcan321.dijitalsaglik.core.formatUsed
+import io.github.mrcan321.dijitalsaglik.core.formatOpeningLimit
 import io.github.mrcan321.dijitalsaglik.core.formatWindow
 import io.github.mrcan321.dijitalsaglik.core.isActive
+import io.github.mrcan321.dijitalsaglik.core.isExtra
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 /** Firestore dinleyicisini ekran açıkken tutar. İlk cevap gelene kadar `null` döner. */
 @Composable
@@ -255,7 +250,7 @@ fun AddDeviceScreen(app: App, nav: Navigator) {
     }
 }
 
-enum class DeviceTab(val title: String) { CONTROL("Kontrol"), USAGE("Süreler"), REQUESTS("İstekler"), RULES("Kurallar") }
+enum class DeviceTab(val title: String) { CONTROL("Kontrol"), USAGE("Özet"), REQUESTS("İstekler"), RULES("Kurallar") }
 
 @Composable
 fun DeviceScreen(app: App, nav: Navigator, deviceId: String, initialTab: DeviceTab) {
@@ -263,14 +258,15 @@ fun DeviceScreen(app: App, nav: Navigator, deviceId: String, initialTab: DeviceT
     val device = cloudState(app, deviceId) { app.cloud.managedDevices(it) }?.firstOrNull { it.id == deviceId }
     val apps = cloudState(app, deviceId) { app.cloud.apps(deviceId) }.orEmpty()
     val requests = cloudState(app, deviceId) { app.cloud.requests(deviceId) }.orEmpty()
-    val usage = cloudState(app, deviceId) { app.cloud.usage(deviceId) }
     val policy = cloudState(app, deviceId) { app.cloud.policy(deviceId) }
     val control = cloudState(app, deviceId) { app.cloud.control(deviceId) }
     val labels = apps.associate { it.packageName to it.label }
     val pending = requests.filter { it.status == RequestStatus.PENDING }
     var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
     var confirmRelease by remember { mutableStateOf(false) }
-    var day by rememberSaveable { mutableStateOf<String?>(null) }
+    var view by remember { mutableStateOf(ActivityView()) }
+    // Yalnızca sekme açılınca okunur; iki aylık rapor her girişte indirilmesin.
+    val usage = if (tab == DeviceTab.USAGE) cloudState(app, deviceId, view.daysNeeded) { app.cloud.usage(deviceId, view.daysNeeded) } else null
 
     Page(device?.name ?: "Telefon", onBack = nav::back) {
         item {
@@ -284,7 +280,7 @@ fun DeviceScreen(app: App, nav: Navigator, deviceId: String, initialTab: DeviceT
         if (device != null) item { Note(statusOf(device, state.silentAfterHours)) }
         when (tab) {
             DeviceTab.CONTROL -> if (device != null) controlTab(app, nav, device, control, policy, apps)
-            DeviceTab.USAGE -> usageTab(usage, day, labels) { day = it }
+            DeviceTab.USAGE -> activityOverview(usage, policy, labels, view, { view = it }) { nav.open(Screen.AppActivity(deviceId, it, view)) }
             DeviceTab.REQUESTS -> requestsTab(app, deviceId, requests, policy, labels)
             DeviceTab.RULES -> {
                 item { RulesSummary(policy, labels) { nav.open(Screen.EditRules(deviceId)) } }
@@ -304,36 +300,6 @@ fun DeviceScreen(app: App, nav: Navigator, deviceId: String, initialTab: DeviceT
     }
 }
 
-private fun LazyListScope.usageTab(reports: List<UsageReport>?, day: String?, labels: Map<String, String>, onDay: (String) -> Unit) {
-    val report = reports?.firstOrNull { it.day == day } ?: reports?.firstOrNull()
-    if (reports != null && reports.size > 1) {
-        item {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                reports.forEach { FilterChip(it == report, { onDay(it.day) }, { Text(dayLabel(it.day)) }) }
-            }
-        }
-    }
-    item {
-        when {
-            reports == null -> LoadingNote()
-            report == null -> Note("Telefon henüz süre göndermedi.")
-            else -> Section {
-                Text(formatUsed(report.totalMillis), style = MaterialTheme.typography.displaySmall)
-                val limit = report.totalLimitMillis
-                if (limit != null && limit > 0) Bar(report.totalMillis.toFloat() / limit, report.totalMillis >= limit)
-                Note("${dayLabel(report.day)}, toplama sayılan süre" + (limit?.let { ". Sınır ${formatUsed(it)}" } ?: ""))
-                val longest = report.byPackage.values.maxOrNull() ?: 1L
-                report.byPackage.entries.sortedByDescending { it.value }.forEach { (pkg, millis) ->
-                    UsageRow(labels[pkg] ?: pkg, formatUsed(millis), pkg, progress = millis.toFloat() / longest)
-                }
-            }
-        }
-    }
-}
-
-private fun dayLabel(day: String): String =
-    LocalDate.parse(day).format(DateTimeFormatter.ofPattern("d MMM EEE", TURKISH))
-
 private fun LazyListScope.requestsTab(
     app: App,
     deviceId: String,
@@ -351,15 +317,16 @@ private fun LazyListScope.requestsTab(
 private fun PendingRequest(app: App, deviceId: String, request: SupervisionRequest, policy: Policy?, labels: Map<String, String>) {
     val scope = rememberCoroutineScope()
     var minutes by rememberSaveable(request.id) { mutableIntStateOf(request.requestedMinutes ?: 15) }
+    var openings by rememberSaveable(request.id) { mutableIntStateOf(request.requestedOpenings ?: 3) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    fun decide(approved: Boolean, granted: Int? = null, newPolicy: Policy? = null) {
+    fun decide(approved: Boolean, granted: Int? = null, grantedOpenings: Int? = null, newPolicy: Policy? = null) {
         busy = true
         error = null
         scope.launch {
             try {
-                app.cloud.decide(deviceId, request, approved, granted, newPolicy)
+                app.cloud.decide(deviceId, request, approved, granted, grantedOpenings, newPolicy)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -377,6 +344,7 @@ private fun PendingRequest(app: App, deviceId: String, request: SupervisionReque
     }
     val title = when (request.kind) {
         RequestKind.EXTRA_TIME -> "${request.label} için ${formatMinutes(request.requestedMinutes ?: 0)} istiyor"
+        RequestKind.EXTRA_OPENINGS -> "${request.label} için ${request.requestedOpenings ?: 0} açma daha istiyor"
         RequestKind.RULE_PROPOSAL -> "Kural değişikliği öneriyor"
         RequestKind.APP_APPROVAL -> "${request.label} yüklendi"
     }
@@ -391,6 +359,10 @@ private fun PendingRequest(app: App, deviceId: String, request: SupervisionReque
                 Text("Kaç dakika verilsin?")
                 MinuteChoice(minutes) { minutes = it }
             }
+            RequestKind.EXTRA_OPENINGS -> {
+                Text("Kaç açma verilsin?")
+                CountChoice(openings) { openings = it }
+            }
             RequestKind.RULE_PROPOSAL -> {
                 val changes = if (policy != null && proposed != null) describePolicyChanges(policy, proposed) { labels[it] ?: it } else emptyList()
                 if (changes.isEmpty()) Note("Şu anki kurallarla arasında fark yok.")
@@ -401,16 +373,25 @@ private fun PendingRequest(app: App, deviceId: String, request: SupervisionReque
         ErrorText(error)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
-                enabled = !busy && (request.kind == RequestKind.EXTRA_TIME || policy != null),
+                enabled = !busy && (request.kind.isExtra || policy != null),
                 onClick = {
                     when (request.kind) {
                         RequestKind.EXTRA_TIME -> decide(true, granted = minutes)
+                        RequestKind.EXTRA_OPENINGS -> decide(true, grantedOpenings = openings)
                         RequestKind.RULE_PROPOSAL -> decide(true, newPolicy = proposed)
                         RequestKind.APP_APPROVAL ->
                             decide(true, newPolicy = policy!!.copy(approvedApps = policy.approvedApps + request.packageName!!))
                     }
                 },
-            ) { Text(if (request.kind == RequestKind.EXTRA_TIME) "${formatMinutes(minutes)} ver" else "Onayla") }
+            ) {
+                Text(
+                    when (request.kind) {
+                        RequestKind.EXTRA_TIME -> "${formatMinutes(minutes)} ver"
+                        RequestKind.EXTRA_OPENINGS -> "$openings açma ver"
+                        else -> "Onayla"
+                    },
+                )
+            }
             OutlinedButton(enabled = !busy, onClick = { decide(false) }) { Text("Reddet") }
         }
     }
@@ -425,6 +406,7 @@ private fun RulesSummary(policy: Policy?, labels: Map<String, String>, onEdit: (
     UsageRow("Toplam", "", detail = formatLimit(policy.totalLimit))
     policy.groups.forEach { UsageRow(it.name, "", detail = formatLimit(it.limit)) }
     policy.appLimits.forEach { (pkg, limit) -> UsageRow(labels[pkg] ?: pkg, "", pkg, detail = formatLimit(limit)) }
+    policy.openingLimits.forEach { (pkg, limit) -> UsageRow("${labels[pkg] ?: pkg}, açma sayısı", "", pkg, detail = formatOpeningLimit(limit)) }
     policy.windows.filter { it.enabled }.forEach { UsageRow("${it.name} kilidi", "", detail = formatWindow(it)) }
     Button(onClick = onEdit) { Text("Kuralları düzenle") }
 }

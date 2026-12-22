@@ -76,7 +76,11 @@ data class ActivitySummary(
     /** Bir günün saatlerine düşen ortalama kullanım, 24 değer. */
     val hourSeconds: List<Int>,
     val highlights: List<Highlight>,
+    /** Ortalamalara giren günler; bugün yalnızca tek başınaysa girer. */
+    private val averaged: List<UsageReport>,
 ) {
+    fun hourSecondsOf(packageName: String): List<Int> = averaged.averageHours { it.hourSecondsByPackage[packageName] }
+
     val hasData: Boolean get() = days.any { it.report != null }
     val from: LocalDate get() = days.first().date
     val to: LocalDate get() = days.last().date
@@ -121,7 +125,7 @@ fun summarizeActivity(reports: List<UsageReport>, period: ActivityPeriod, last: 
         )
     }.sortedByDescending { it.millis }
 
-    val hours = List(24) { hour -> averaged.average { (it.hourSeconds.getOrNull(hour) ?: 0).toLong() }.toInt() }
+    val hours = averaged.averageHours { it.hourSeconds }
     val perDay = averaged.average { it.totalMillis }
     return ActivitySummary(
         days = days,
@@ -134,6 +138,7 @@ fun summarizeActivity(reports: List<UsageReport>, period: ActivityPeriod, last: 
         apps = apps,
         hourSeconds = hours,
         highlights = highlights(apps, hours),
+        averaged = averaged,
     )
 }
 
@@ -146,6 +151,9 @@ private fun highlights(apps: List<AppActivity>, hours: List<Int>): List<Highligh
     val nightMinutes = NIGHT_HOURS.sumOf { hours[it] } / 60
     if (nightMinutes >= NOTABLE_MINUTES_PER_DAY) add(Highlight.AtNight(nightMinutes))
 }
+
+private fun List<UsageReport>.averageHours(hours: (UsageReport) -> List<Int>?): List<Int> =
+    List(24) { hour -> average { (hours(it)?.getOrNull(hour) ?: 0).toLong() }.toInt() }
 
 private inline fun List<UsageReport>.average(value: (UsageReport) -> Long): Long =
     if (isEmpty()) 0 else (sumOf(value).toDouble() / size).let(Math::round)

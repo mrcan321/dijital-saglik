@@ -62,6 +62,16 @@ sealed interface Screen {
 
     @Serializable
     data object EnterCode : Screen
+
+    @Serializable
+    data class AskOpenings(val packageName: String) : Screen
+
+    @Serializable
+    data object MyActivity : Screen
+
+    /** [deviceId] yoksa kişinin kendi telefonu. */
+    @Serializable
+    data class AppActivity(val deviceId: String?, val packageName: String, val view: ActivityView) : Screen
 }
 
 class Navigator(initial: List<Screen>) {
@@ -136,6 +146,7 @@ class MainActivity : ComponentActivity() {
                 null -> listOf(Screen.MyTime, Screen.Messages())
                 else -> listOf(Screen.Managed, Screen.Device(id), Screen.Messages(id))
             }
+            HOST_ASK_OPENINGS -> uri.lastPathSegment?.let { listOf(Screen.MyTime, Screen.AskOpenings(it)) }
             HOST_CODE -> listOf(Screen.MyTime, Screen.EnterCode)
             HOST_ASK -> listOf(
                 Screen.MyTime,
@@ -149,6 +160,7 @@ class MainActivity : ComponentActivity() {
         private const val HOST_DEVICE = "telefon"
         private const val HOST_ASK = "ek-sure"
         private const val HOST_MESSAGES = "mesajlar"
+        private const val HOST_ASK_OPENINGS = "ek-acma"
         private const val HOST_CODE = "acma-kodu"
 
         fun intent(context: Context, deviceId: String? = null, tab: DeviceTab = DeviceTab.CONTROL): Intent = base(context).apply {
@@ -157,6 +169,10 @@ class MainActivity : ComponentActivity() {
 
         fun messagesIntent(context: Context, deviceId: String? = null): Intent = base(context).apply {
             data = "dijitalsaglik://$HOST_MESSAGES${deviceId?.let { "/$it" }.orEmpty()}".toUri()
+        }
+
+        fun askOpeningsIntent(context: Context, packageName: String): Intent = base(context).apply {
+            data = "dijitalsaglik://$HOST_ASK_OPENINGS/$packageName".toUri()
         }
 
         fun enterCodeIntent(context: Context): Intent = base(context).apply { data = "dijitalsaglik://$HOST_CODE".toUri() }
@@ -188,6 +204,9 @@ private fun Content(app: App, nav: Navigator) {
         is Screen.Device -> DeviceScreen(app, nav, screen.id, screen.tab)
         is Screen.Messages -> MessagesScreen(app, nav, screen.deviceId)
         Screen.EnterCode -> EnterCodeScreen(app, nav)
+        is Screen.AskOpenings -> AskOpeningsScreen(app, nav, screen.packageName)
+        Screen.MyActivity -> MyActivityScreen(app, nav)
+        is Screen.AppActivity -> AppActivityScreen(app, nav, screen.deviceId, screen.packageName, screen.view)
         is Screen.EditRules -> EditRulesScreen(app, nav, screen.deviceId)
     }
 }

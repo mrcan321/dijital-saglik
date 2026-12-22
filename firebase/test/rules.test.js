@@ -168,6 +168,16 @@ describe('eşleşmiş telefon', () => {
     await assertFails(updateDoc(r1, { status: 'DENIED', grantedMinutes: null, decidedAt: serverTimestamp() }));
   });
 
+  test('ek açma hakkını da yalnızca yönetici verir', async () => {
+    const extra = { kind: 'EXTRA_OPENINGS', requestedOpenings: 5 };
+    await assertSucceeds(setDoc(doc(child, 'devices/child/requests/a1'), request(extra)));
+    await assertFails(setDoc(doc(child, 'devices/child/requests/a2'), request({ ...extra, grantedOpenings: 5 })));
+    await assertFails(updateDoc(doc(child, 'devices/child/requests/a1'), { grantedOpenings: 5 }));
+    await assertSucceeds(updateDoc(doc(parent, 'devices/child/requests/a1'), {
+      status: 'APPROVED', grantedOpenings: 3, decidedAt: serverTimestamp(),
+    }));
+  });
+
   test('otomatik açılan süre yöneticinin sonradan cevap vermesini engellemez', async () => {
     await assertSucceeds(updateDoc(doc(child, 'devices/child/requests/r1'), { autoGrantedAt: Date.now() }));
     await assertSucceeds(updateDoc(doc(parent, 'devices/child/requests/r1'), {

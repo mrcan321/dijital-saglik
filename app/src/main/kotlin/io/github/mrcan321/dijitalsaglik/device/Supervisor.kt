@@ -11,7 +11,6 @@ import io.github.mrcan321.dijitalsaglik.cloud.Ack
 import io.github.mrcan321.dijitalsaglik.cloud.DeviceDoc
 import io.github.mrcan321.dijitalsaglik.cloud.EventType
 import io.github.mrcan321.dijitalsaglik.cloud.Message
-import io.github.mrcan321.dijitalsaglik.cloud.UsageReport
 import io.github.mrcan321.dijitalsaglik.core.AUTO_GRANT_MINUTES
 import io.github.mrcan321.dijitalsaglik.core.AppEntry
 import io.github.mrcan321.dijitalsaglik.core.AppKind
@@ -30,17 +29,22 @@ import io.github.mrcan321.dijitalsaglik.core.TimeTarget
 import io.github.mrcan321.dijitalsaglik.core.TimeWarning
 import io.github.mrcan321.dijitalsaglik.core.UsageDay
 import io.github.mrcan321.dijitalsaglik.core.UsageInterval
+import io.github.mrcan321.dijitalsaglik.core.UsageReport
 import io.github.mrcan321.dijitalsaglik.core.autoGrantCandidate
 import io.github.mrcan321.dijitalsaglik.core.bonusGrantsFor
 import io.github.mrcan321.dijitalsaglik.core.dueWarnings
+import io.github.mrcan321.dijitalsaglik.core.extraOpeningsFor
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
 import io.github.mrcan321.dijitalsaglik.core.formatRemaining
 import io.github.mrcan321.dijitalsaglik.core.grantsFor
+import io.github.mrcan321.dijitalsaglik.core.millisByPackage
+import io.github.mrcan321.dijitalsaglik.core.openings
 import io.github.mrcan321.dijitalsaglik.core.isActive
 import io.github.mrcan321.dijitalsaglik.core.isApproved
 import io.github.mrcan321.dijitalsaglik.core.isInForce
 import io.github.mrcan321.dijitalsaglik.core.restoreLostUsage
-import io.github.mrcan321.dijitalsaglik.core.staleExtraTime
+import io.github.mrcan321.dijitalsaglik.core.secondsByHour
+import io.github.mrcan321.dijitalsaglik.core.staleExtras
 import io.github.mrcan321.dijitalsaglik.release
 import io.github.mrcan321.dijitalsaglik.ui.LockActivity
 import io.github.mrcan321.dijitalsaglik.ui.clock
@@ -313,13 +317,13 @@ class Supervisor(private val app: App) {
         val bonuses = (state.bonuses + state.codeBonuses).bonusGrantsFor(day)
         fun evaluate(requests: List<SupervisionRequest>) = RuleEngine.evaluate(
             now, zone, state.policy, entries, usage, requests.grantsFor(day) + bonuses, consumed, tracker.foreground, usageAccess,
-            state.activeControl,
+            state.activeControl, requests.extraOpeningsFor(day),
         )
 
         var requests = state.requests
         var evaluation = evaluate(requests)
 
-        requests.staleExtraTime(day).forEach { stale ->
+        requests.staleExtras(day).forEach { stale ->
             requests = requests.replace(stale.copy(status = RequestStatus.EXPIRED))
             app.cloud.markExpired(stale.id)
         }
@@ -359,7 +363,7 @@ class Supervisor(private val app: App) {
         }
         userPresent = false
         askApprovalForNewApps(state, apps)
-        upload(evaluation, nowMillis)
+        upload(evaluation, usage, tracker.unlocksSince(day.start.toEpochMilli()), zone, nowMillis)
         answerCommands()
         app.notifier.updateStatus(statusText(evaluation))
 
@@ -450,6 +454,12 @@ class Supervisor(private val app: App) {
                         warning.key, "$label: ${formatRemaining(warning.remainingMillis)} kaldı", "Süre dolunca kapanacak.", warning.isLast,
                     )
                 }
+                is TimeWarning.LastOpening -> {
+                    val label = apps.firstOrNull { it.packageName == warning.packageName }?.label ?: "Bu uygulama"
+                    app.notifier.warning(
+                        warning.key, "$label: bugünkü son açışın", "Çıkınca kapanacak. Yarım dakika içinde dönebilirsin.", last = false,
+                    )
+                }
                 is TimeWarning.WindowStarting -> app.notifier.warning(
                     warning.key,
                     "${warning.window.name} kilidi ${formatRemaining(warning.startsAt.toEpochMilli() - now.toEpochMilli())} sonra başlıyor",
@@ -515,19 +525,23 @@ class Supervisor(private val app: App) {
         }
     }
 
-    private fun upload(evaluation: Evaluation, nowMillis: Long) {
+    private fun upload(evaluation: Evaluation, usage: List<UsageInterval>, unlocks: Int, zone: ZoneId, nowMillis: Long) {
         if (nowMillis - lastUpload < UPLOAD_EVERY_MILLIS || app.cloud.uid == null) return
         lastUpload = nowMillis
         val core = _apps.value.filter { it.kind == AppKind.CORE }.mapTo(HashSet()) { it.packageName }
         val known = evaluation.decisions.keys
+        val dayStart = evaluation.day.start.toEpochMilli()
+        val shown = usage.filter { it.packageName !in core && (it.packageName in known || !app.catalog.isInstalled(it.packageName)) }
         app.cloud.publishUsage(
             UsageReport(
                 day = evaluation.day.key,
                 totalMillis = evaluation.totalUsedMillis,
                 totalLimitMillis = evaluation.totalLimitMillis,
-                byPackage = evaluation.usedByPackage.filterKeys {
-                    it !in core && (it in known || !app.catalog.isInstalled(it))
-                },
+                byPackage = shown.millisByPackage(),
+                openings = shown.openings().mapValues { (_, at) -> at.count { it > dayStart } }.filterValues { it > 0 },
+                unlocks = unlocks,
+                hourSeconds = shown.filter { it.packageName !in evaluation.alwaysOpenPackages }.secondsByHour(zone),
+                hourSecondsByPackage = shown.groupBy { it.packageName }.mapValues { (_, own) -> own.secondsByHour(zone) },
             ),
         )
         app.cloud.reportStatus("active", usageAccess)
@@ -554,6 +568,7 @@ class Supervisor(private val app: App) {
             RequestStatus.DENIED -> "$name isteğini reddetti"
             RequestStatus.APPROVED -> when (request.kind) {
                 RequestKind.EXTRA_TIME -> "$name ${formatMinutes(request.grantedMinutes ?: 0)} verdi"
+                RequestKind.EXTRA_OPENINGS -> "$name ${request.grantedOpenings ?: 0} açma daha verdi"
                 RequestKind.RULE_PROPOSAL -> "$name önerini kabul etti, kurallar değişti"
                 RequestKind.APP_APPROVAL -> "$name uygulamayı onayladı"
             }

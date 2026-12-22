@@ -156,9 +156,10 @@ service cloud.firestore {
         allow read: if isDevice() || managesThis();
 
         allow create: if isDevice()
-          && request.resource.data.kind in ['EXTRA_TIME', 'RULE_PROPOSAL', 'APP_APPROVAL']
+          && request.resource.data.kind in ['EXTRA_TIME', 'EXTRA_OPENINGS', 'RULE_PROPOSAL', 'APP_APPROVAL']
           && request.resource.data.status == 'PENDING'
           && request.resource.data.get('grantedMinutes', null) == null
+          && request.resource.data.get('grantedOpenings', null) == null
           && request.resource.data.get('decidedAt', null) == null;
 
         // Telefon yalnızca "5 dakika kendiliğinden açıldı" ve "gün geçti" bilgisini yazabilir.
@@ -169,7 +170,7 @@ service cloud.firestore {
 
         allow update: if managesThis()
           && resource.data.status == 'PENDING'
-          && changedOnly(['status', 'grantedMinutes', 'decidedAt'])
+          && changedOnly(['status', 'grantedMinutes', 'grantedOpenings', 'decidedAt'])
           && request.resource.data.status in ['APPROVED', 'DENIED']
           && request.resource.data.decidedAt == request.time;
       }

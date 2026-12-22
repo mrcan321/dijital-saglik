@@ -2,6 +2,7 @@ package io.github.mrcan321.dijitalsaglik.device
 
 import android.Manifest
 import android.app.AppOpsManager
+import android.app.KeyguardManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
@@ -41,9 +42,12 @@ class UsageReader(private val context: Context) {
             lastFullRead = now
         }
         val events = manager.queryEvents(readUntil, now) ?: return tracker
+        // Ekran kilidi olmayan telefonda "kilit açıldı" olayı gelmez, ekranın yanması sayılır.
+        val secure = context.getSystemService(KeyguardManager::class.java).isDeviceSecure
+        val unlock = if (secure) UsageEvents.Event.KEYGUARD_HIDDEN else UsageEvents.Event.SCREEN_INTERACTIVE
         val event = UsageEvents.Event()
         while (events.getNextEvent(event)) {
-            val type = typeOf(event.eventType) ?: continue
+            val type = if (event.eventType == unlock) UsageEventType.UNLOCKED else typeOf(event.eventType) ?: continue
             tracker.add(UsageEvent(event.timeStamp, type, event.packageName, event.className))
         }
         readUntil = now

@@ -64,6 +64,7 @@ class ManagerWatcher(private val app: App) {
 
     private fun titleOf(request: SupervisionRequest) = when (request.kind) {
         RequestKind.EXTRA_TIME -> "${request.label} için ${formatMinutes(request.requestedMinutes ?: 0)} istiyor"
+        RequestKind.EXTRA_OPENINGS -> "${request.label} için ${request.requestedOpenings ?: 0} açma daha istiyor"
         RequestKind.RULE_PROPOSAL -> "kural değişikliği öneriyor"
         RequestKind.APP_APPROVAL -> "${request.label} yükledi"
     }
