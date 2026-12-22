@@ -6,10 +6,12 @@ import android.util.Log
 import io.github.mrcan321.dijitalsaglik.core.CoreJson
 import io.github.mrcan321.dijitalsaglik.core.Policy
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
+import io.github.mrcan321.dijitalsaglik.core.UsageInterval
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import java.io.File
 
 /** Telefonda saklanan her şey. İnternet yokken kurallar buradan uygulanır. */
@@ -47,18 +49,37 @@ class LocalStore(context: Context) {
     val state: StateFlow<LocalState> = _state.asStateFlow()
     val value: LocalState get() = _state.value
 
+    /** Bugünkü kullanımın kopyası. Neden gerektiği: restoreLostUsage. */
+    private val usageFile = AtomicFile(File(context.filesDir, "kullanim.json"))
+    private val usageSerializer = ListSerializer(UsageInterval.serializer())
+
+    fun readUsage(): List<UsageInterval> = try {
+        CoreJson.decodeFromString(usageSerializer, usageFile.readFully().decodeToString())
+    } catch (_: java.io.FileNotFoundException) {
+        emptyList()
+    } catch (e: Exception) {
+        Log.e(TAG, "Kullanım kaydı okunamadı", e)
+        emptyList()
+    }
+
+    fun writeUsage(usage: List<UsageInterval>) = write(usageFile, CoreJson.encodeToString(usageSerializer, usage))
+
     @Synchronized
     fun update(change: (LocalState) -> LocalState) {
         val next = change(_state.value)
         if (next == _state.value) return
         _state.value = next
-        val stream = file.startWrite()
+        write(file, CoreJson.encodeToString(LocalState.serializer(), next))
+    }
+
+    private fun write(target: AtomicFile, text: String) {
+        val stream = target.startWrite()
         try {
-            stream.write(CoreJson.encodeToString(LocalState.serializer(), next).toByteArray())
-            file.finishWrite(stream)
+            stream.write(text.toByteArray())
+            target.finishWrite(stream)
         } catch (e: Exception) {
-            file.failWrite(stream)
-            Log.e(TAG, "Durum yazılamadı", e)
+            target.failWrite(stream)
+            Log.e(TAG, "${target.baseFile.name} yazılamadı", e)
         }
     }
 

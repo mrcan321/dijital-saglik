@@ -41,9 +41,12 @@ class GuardService : Service() {
             app.notifier.status("Başlıyor"),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
+        running = true
         app.notifier.onServiceState(running = true)
         if (BuildConfig.CAN_BE_SUPERVISED) startSupervising()
         startManaging()
+        // Başlatma isteği beklerken gerek kalmamış olabilir; bkz. startIfNeeded.
+        if (!isNeeded(app)) stopSelf()
     }
 
     private fun startSupervising() {
@@ -103,6 +106,7 @@ class GuardService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
+        running = false
         scope.cancel()
         app.notifier.onServiceState(running = false)
         if (BuildConfig.CAN_BE_SUPERVISED) {
@@ -117,14 +121,23 @@ class GuardService : Service() {
     companion object {
         private const val RETRY_MILLIS = 30_000L
 
-        fun startIfNeeded(context: Context) {
-            val app = context.app
+        /** startForeground çağrıldıktan sonra true. */
+        @Volatile
+        private var running = false
+
+        private fun isNeeded(app: App): Boolean {
             val state = app.store.value
             // Yetki kalkmış ama bu henüz işlenmemişse de servis gerekir: yöneticiye haber verecek olan odur.
             val supervised = BuildConfig.CAN_BE_SUPERVISED && (app.protection.isDeviceOwner || state.isSupervised)
             val managing = state.isManager && state.instantNotifications
-            if (!supervised && !managing) {
-                context.stopService(Intent(context, GuardService::class.java))
+            return supervised || managing
+        }
+
+        fun startIfNeeded(context: Context) {
+            if (!isNeeded(context.app)) {
+                // Başlatılmış ama henüz startForeground çağırmamış servisi durdurmak uygulamayı çökertir.
+                // O durumda onCreate gerek kalmadığını görüp kendini durdurur.
+                if (running) context.stopService(Intent(context, GuardService::class.java))
                 return
             }
             try {

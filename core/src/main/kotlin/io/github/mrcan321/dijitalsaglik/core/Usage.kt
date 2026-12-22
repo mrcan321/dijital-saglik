@@ -1,5 +1,7 @@
 package io.github.mrcan321.dijitalsaglik.core
 
+import kotlinx.serialization.Serializable
+
 enum class UsageEventType {
     RESUMED,
     PAUSED,
@@ -16,6 +18,7 @@ data class UsageEvent(
     val activity: String? = null,
 )
 
+@Serializable
 data class UsageInterval(val packageName: String, val startMillis: Long, val endMillis: Long)
 
 /**

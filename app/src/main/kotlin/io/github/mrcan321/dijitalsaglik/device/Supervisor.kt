@@ -19,11 +19,13 @@ import io.github.mrcan321.dijitalsaglik.core.RequestStatus
 import io.github.mrcan321.dijitalsaglik.core.RuleEngine
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.UsageDay
+import io.github.mrcan321.dijitalsaglik.core.UsageInterval
 import io.github.mrcan321.dijitalsaglik.core.autoGrantCandidate
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
 import io.github.mrcan321.dijitalsaglik.core.formatRemaining
 import io.github.mrcan321.dijitalsaglik.core.grantsFor
 import io.github.mrcan321.dijitalsaglik.core.isApproved
+import io.github.mrcan321.dijitalsaglik.core.restoreLostUsage
 import io.github.mrcan321.dijitalsaglik.core.staleExtraTime
 import io.github.mrcan321.dijitalsaglik.release
 import io.github.mrcan321.dijitalsaglik.ui.LockActivity
@@ -61,6 +63,10 @@ class Supervisor(private val app: App) {
     private var lastTick = 0L
     private var lastUpload = 0L
     private var usageAccess = true
+    private var rememberedUsage: List<UsageInterval>? = null
+    private var writtenUsage: List<UsageInterval>? = null
+    private var lastUsageWrite = 0L
+    private var appsJustChanged = false
     private var publishedApps: List<InstalledApp>? = null
 
     fun wake() {
@@ -159,7 +165,7 @@ class Supervisor(private val app: App) {
 
         checkUsageAccess()
         val tracker = app.usage.sync(day.start.toEpochMilli(), nowMillis, app.catalog.homePackages)
-        val usage = tracker.intervals(day.start.toEpochMilli(), nowMillis)
+        val usage = remember(tracker.intervals(day.start.toEpochMilli(), nowMillis), day.start.toEpochMilli(), nowMillis)
 
         val consumed = _evaluation.value
             ?.let { RuleEngine.chargeGrants(it, usage, lastTick, nowMillis, state.consumedByGrant) }
@@ -214,7 +220,23 @@ class Supervisor(private val app: App) {
         return evaluation.recheckInMillis.coerceIn(MIN_TICK_MILLIS, longest)
     }
 
+    /** Kullanımı Android'den bağımsız olarak da saklar ve sistemin sildiği kısmı geri koyar. */
+    private fun remember(recorded: List<UsageInterval>, dayStart: Long, now: Long): List<UsageInterval> {
+        val before = rememberedUsage ?: app.store.readUsage()
+        val usage = restoreLostUsage(before, recorded, dayStart)
+        // Kayıp ancak uygulama kaldırılınca olur, o an hemen yazılır. Aradaki yazımlar ani kapanmaya karşıdır.
+        val due = appsJustChanged || now - lastUsageWrite >= USAGE_WRITE_EVERY_MILLIS || now < lastUsageWrite
+        if (due && usage != writtenUsage) {
+            app.store.writeUsage(usage)
+            writtenUsage = usage
+            lastUsageWrite = now
+        }
+        rememberedUsage = usage
+        return usage
+    }
+
     private fun refreshApps(state: LocalState): List<InstalledApp> {
+        appsJustChanged = appsChanged
         if (appsChanged) {
             appsChanged = false
             syncAllLocks = true
@@ -358,5 +380,6 @@ class Supervisor(private val app: App) {
         const val IDLE_MILLIS = 60_000L
         const val REPORT_TIMEOUT_MILLIS = 30_000L
         const val UPLOAD_EVERY_MILLIS = 5 * 60_000L
+        const val USAGE_WRITE_EVERY_MILLIS = 60_000L
     }
 }
