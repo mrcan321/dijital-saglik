@@ -108,7 +108,7 @@ fun ManagedScreen(app: App, nav: Navigator) {
                 }
             }
             else -> {
-                item { EveryoneSection(app, devices, controls) }
+                if (devices.count { it.protection == "active" } > 1) item { EveryoneSection(app, devices, controls) }
                 devices.forEach { device ->
                     item(key = device.id) { DeviceCard(app, nav, device, controls[device.id], state.silentAfterHours) }
                 }

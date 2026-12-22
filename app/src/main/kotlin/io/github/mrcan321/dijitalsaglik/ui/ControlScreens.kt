@@ -491,7 +491,6 @@ private fun OfflineCodeDialog(app: App, device: DeviceDoc, onDismiss: () -> Unit
 @Composable
 fun EveryoneSection(app: App, devices: List<DeviceDoc>, controls: Map<String, RemoteControl>) {
     val active = devices.filter { it.protection == "active" }
-    if (active.size < 2) return
     val action = rememberAction()
     val now = rememberNow()
     val locked = active.filter { currentLock(it, controls[it.id], now) != null }

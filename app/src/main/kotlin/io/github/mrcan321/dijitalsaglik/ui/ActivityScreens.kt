@@ -174,12 +174,12 @@ private fun HighlightsSection(summary: ActivitySummary, period: ActivityPeriod, 
         summary.highlights.forEach { highlight ->
             when (highlight) {
                 is Highlight.OftenOpened -> UsageRow(
-                    "En sık açılan: ${labels[highlight.packageName] ?: highlight.packageName}", "", highlight.packageName,
-                    detail = "$perDay${highlight.perDay} kez".replaceFirstChar { it.uppercase(TURKISH) },
+                    labels[highlight.packageName] ?: highlight.packageName, "", highlight.packageName,
+                    detail = "En sık açılan: $perDay${highlight.perDay} kez",
                 ) { onApp(highlight.packageName) }
                 is Highlight.Rising -> UsageRow(
-                    "En çok artan: ${labels[highlight.packageName] ?: highlight.packageName}", "", highlight.packageName,
-                    detail = changeText(highlight.change, period)?.replaceFirstChar { it.uppercase(TURKISH) },
+                    labels[highlight.packageName] ?: highlight.packageName, "", highlight.packageName,
+                    detail = "En çok artan: ${changeText(highlight.change, period)}",
                 ) { onApp(highlight.packageName) }
                 is Highlight.AtNight -> UsageRow(
                     "Gece kullanımı", "", detail = "23.00-06.00 arası $perDay${formatMinutes(highlight.minutesPerDay)}",
