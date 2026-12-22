@@ -1,0 +1,132 @@
+package io.github.mrcan321.dijitalsaglik
+
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/** Sürekli çalışan servis. Rolüne göre kuralları uygular, istekleri dinler veya ikisini birden yapar. */
+class GuardService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val supervisor get() = app.supervisor
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = supervisor.wake()
+    }
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = supervisor.onAppsChanged()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        startForeground(
+            Notifier.STATUS_ID,
+            app.notifier.status("Başlıyor"),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+        )
+        if (BuildConfig.CAN_BE_SUPERVISED) startSupervising()
+        startManaging()
+    }
+
+    private fun startSupervising() {
+        registerReceiver(
+            screenReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                addAction(Intent.ACTION_TIME_CHANGED)
+            },
+        )
+        registerReceiver(
+            packageReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED)
+                addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addAction(Intent.ACTION_PACKAGE_REPLACED)
+                addDataScheme("package")
+            },
+        )
+        // Güncellemeyle gelen yeni kısıtlamalar da uygulansın.
+        if (app.store.value.isSupervised) app.protection.apply()
+
+        scope.launch { supervisor.run() }
+        keepTrying("telefon belgesi") { app.cloud.ownDevice(app.cloud.signIn()).collect(supervisor::onDeviceDoc) }
+        keepTrying("kurallar") { app.cloud.policy(app.cloud.signIn()).filterNotNull().collect(supervisor::onPolicy) }
+        keepTrying("istekler") { app.cloud.requests(app.cloud.signIn()).collect(supervisor::onRequests) }
+    }
+
+    private fun startManaging() = keepTrying("yönetilen telefonlar") {
+        app.store.state.map { it.isManager && it.instantNotifications }.distinctUntilChanged().collectLatest { active ->
+            if (active) {
+                if (!app.store.value.isSupervised) app.notifier.updateStatus("İstekler dinleniyor")
+                app.managerWatcher.watch()
+            }
+        }
+    }
+
+    /** Giriş yapılamadıysa (örneğin ilk açılışta internet yoksa) bekleyip yeniden dener. */
+    private fun keepTrying(name: String, action: suspend () -> Unit) {
+        if (!app.cloud.available) return
+        scope.launch {
+            while (true) {
+                try {
+                    action()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Bağlantı kurulamadı: $name", e)
+                }
+                delay(RETRY_MILLIS)
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
+    override fun onDestroy() {
+        scope.cancel()
+        if (BuildConfig.CAN_BE_SUPERVISED) {
+            unregisterReceiver(screenReceiver)
+            unregisterReceiver(packageReceiver)
+        }
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        private const val RETRY_MILLIS = 30_000L
+
+        fun startIfNeeded(context: Context) {
+            val app = context.app
+            val state = app.store.value
+            val supervised = BuildConfig.CAN_BE_SUPERVISED && app.protection.isDeviceOwner
+            val managing = state.isManager && state.instantNotifications
+            if (!supervised && !managing) {
+                context.stopService(Intent(context, GuardService::class.java))
+                return
+            }
+            try {
+                context.startForegroundService(Intent(context, GuardService::class.java))
+            } catch (e: Exception) {
+                // Arka plandan başlatma reddedilebilir; CheckInWorker 15 dakika içinde yeniden dener.
+                Log.w(TAG, "Servis başlatılamadı", e)
+            }
+        }
+    }
+}

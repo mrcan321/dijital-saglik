@@ -1,0 +1,96 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+}
+
+// Firebase ayarı repoda durmaz. Dosya yoksa proje yine derlenir, uygulama "Firebase ayarı yok" der.
+if (file("google-services.json").exists()) {
+    apply(plugin = libs.plugins.google.services.get().pluginId)
+}
+
+val keystoreProperties = rootProject.file("keystore.properties").takeIf { it.exists() }
+    ?.let { file -> Properties().apply { file.inputStream().use(::load) } }
+
+android {
+    namespace = "io.github.mrcan321.dijitalsaglik"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "io.github.mrcan321.dijitalsaglik"
+        minSdk = 35
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0"
+
+        // Geliştirme: ./gradlew assembleDebug -PfirebaseEmulator=10.0.2.2
+        val emulator = providers.gradleProperty("firebaseEmulator").getOrElse("")
+        buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"$emulator\"")
+    }
+
+    flavorDimensions += "rol"
+    productFlavors {
+        // Denetlenen telefon (aynı zamanda yönetici de olabilir). testOnly olduğu için yalnızca
+        // "adb install -t" ile kurulur; bu sayede acil ADB çıkışı çalışır.
+        create("denetlenen") {
+            dimension = "rol"
+            buildConfigField("boolean", "CAN_BE_SUPERVISED", "true")
+        }
+        // Yalnızca yönetici olacak telefon. Dosyaya dokunarak kurulabilir.
+        create("yonetici") {
+            dimension = "rol"
+            buildConfigField("boolean", "CAN_BE_SUPERVISED", "false")
+        }
+    }
+
+    if (keystoreProperties != null) {
+        signingConfigs {
+            create("aile") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+        buildTypes.configureEach { signingConfig = signingConfigs.getByName("aile") }
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    lint {
+        // Yalnızca aile içinde, ADB ile kurulan bir uygulama; Play Store kuralları geçerli değil.
+        disable += setOf("QueryAllPackagesPermission", "BatteryLife", "OldTargetApi")
+    }
+}
+
+kotlin {
+    compilerOptions { jvmTarget = JvmTarget.JVM_17 }
+}
+
+dependencies {
+    implementation(project(":core"))
+
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.material3)
+    implementation(libs.compose.material.icons)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.work)
+    implementation(libs.kotlinx.coroutines.play.services)
+
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
+}

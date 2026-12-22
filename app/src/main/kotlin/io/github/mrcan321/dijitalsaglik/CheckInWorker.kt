@@ -1,0 +1,42 @@
+package io.github.mrcan321.dijitalsaglik
+
+import android.content.Context
+import android.util.Log
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import java.util.concurrent.TimeUnit
+
+/**
+ * Yaklaşık 15 dakikada bir: servis kapanmışsa yeniden başlatır, denetlenen telefonun "buradayım"
+ * bilgisini tazeler ve anlık bildirim kapalıysa yönetici için istekleri kontrol eder.
+ */
+class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext.app
+        GuardService.startIfNeeded(app)
+        try {
+            if (app.store.value.isSupervised && app.protection.isDeviceOwner) {
+                app.cloud.reportStatus("active", app.usage.hasAccess)
+                app.supervisor.wake()
+            }
+            app.cloud.flush()
+            if (app.store.value.isManager && app.cloud.available) app.managerWatcher.checkOnce()
+        } catch (e: Exception) {
+            Log.w(TAG, "Arka plan kontrolü başarısız", e)
+        }
+        return Result.success()
+    }
+
+    companion object {
+        fun schedule(context: Context) {
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                "kontrol",
+                ExistingPeriodicWorkPolicy.KEEP,
+                PeriodicWorkRequestBuilder<CheckInWorker>(15, TimeUnit.MINUTES).build(),
+            )
+        }
+    }
+}

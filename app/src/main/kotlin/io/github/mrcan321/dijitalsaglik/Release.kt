@@ -1,0 +1,59 @@
+package io.github.mrcan321.dijitalsaglik
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import io.github.mrcan321.dijitalsaglik.cloud.EventType
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * ADB çıkış kapısı:
+ *
+ *     adb shell am broadcast -n io.github.mrcan321.dijitalsaglik/.ReleaseReceiver
+ *
+ * Önce yöneticiye haber verir, sonra bütün kısıtlamaları kaldırır. İnternet yoksa da çıkış çalışır.
+ */
+class ReleaseReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.app
+        val pending = goAsync()
+        app.scope.launch {
+            try {
+                val notified = release(app, EventType.ADB_RELEASE)
+                pending.resultData = when {
+                    app.protection.isDeviceOwner -> "HATA: Device Owner kaldirilamadi, acil cikisi kullanin"
+                    notified -> "Koruma kaldirildi, yoneticiye bildirildi"
+                    else -> "Koruma kaldirildi, yoneticiye bildirim internet gelince gidecek"
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}
+
+/** @return yöneticiye giden bildirim sunucuya ulaştıysa true */
+suspend fun release(app: App, reason: EventType): Boolean {
+    val notified = try {
+        // ADB yayınının 10 saniye içinde bitmesi gerekir.
+        withTimeoutOrNull(5.seconds) { app.cloud.reportEvent(reason, protection = "released") } ?: false
+    } catch (e: Exception) {
+        Log.e(TAG, "Çıkış bildirimi gönderilemedi", e)
+        false
+    }
+    // Kilit alınamasa bile çıkış sürer: takılmış bir hesap yüzünden telefon kilitli kalmamalı.
+    val locked = app.protection.lock.tryLock(3, TimeUnit.SECONDS)
+    try {
+        app.store.update { it.copy(released = true) }
+        app.protection.release()
+    } finally {
+        if (locked) app.protection.lock.unlock()
+    }
+    app.supervisor.wake()
+    GuardService.startIfNeeded(app)
+    return notified
+}

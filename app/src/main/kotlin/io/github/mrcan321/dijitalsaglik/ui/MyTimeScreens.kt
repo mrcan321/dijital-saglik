@@ -1,0 +1,403 @@
+package io.github.mrcan321.dijitalsaglik.ui
+
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.mrcan321.dijitalsaglik.App
+import io.github.mrcan321.dijitalsaglik.LocalState
+import io.github.mrcan321.dijitalsaglik.cloud.Cloud
+import io.github.mrcan321.dijitalsaglik.cloud.CloudException
+import io.github.mrcan321.dijitalsaglik.core.AUTO_GRANT_MINUTES
+import io.github.mrcan321.dijitalsaglik.core.AppKind
+import io.github.mrcan321.dijitalsaglik.core.BlockReason
+import io.github.mrcan321.dijitalsaglik.core.Evaluation
+import io.github.mrcan321.dijitalsaglik.core.MILLIS_PER_MINUTE
+import io.github.mrcan321.dijitalsaglik.core.Policy
+import io.github.mrcan321.dijitalsaglik.core.RequestKind
+import io.github.mrcan321.dijitalsaglik.core.RequestStatus
+import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
+import io.github.mrcan321.dijitalsaglik.core.TargetType
+import io.github.mrcan321.dijitalsaglik.core.TimeTarget
+import io.github.mrcan321.dijitalsaglik.core.describePolicyChanges
+import io.github.mrcan321.dijitalsaglik.core.formatMinutes
+import io.github.mrcan321.dijitalsaglik.core.formatRemaining
+import io.github.mrcan321.dijitalsaglik.core.formatUsed
+import io.github.mrcan321.dijitalsaglik.core.formatWindow
+import io.github.mrcan321.dijitalsaglik.device.InstalledApp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@Composable
+fun MyTimeScreen(app: App, nav: Navigator) {
+    val state by app.store.state.collectAsStateWithLifecycle()
+    val evaluation by app.supervisor.evaluation.collectAsStateWithLifecycle()
+    val apps by app.supervisor.apps.collectAsStateWithLifecycle()
+    var isOwner by remember { mutableStateOf(app.protection.isDeviceOwner) }
+    var usageAccess by remember { mutableStateOf(app.usage.hasAccess) }
+    LifecycleResumeEffect(state.released) {
+        isOwner = app.protection.isDeviceOwner
+        usageAccess = app.usage.hasAccess
+        onPauseOrDispose {}
+    }
+
+    Page("Benim sürelerim", bottomBar = { RoleBar(nav) }) {
+        when {
+            !isOwner -> item { NotProtected(state) }
+            !state.isSupervised -> {
+                if (!usageAccess) item { UsageAccessCard() }
+                item { PairingCard(app, state, enabled = usageAccess) }
+            }
+            else -> {
+                if (!usageAccess) item { UsageAccessCard() }
+                evaluation?.let { supervised(it, state, apps, nav) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotProtected(state: LocalState) = Section(if (state.released) "Koruma kaldırıldı" else "Bu telefon korunmuyor") {
+    if (state.released) Text("Bu telefonda artık hiçbir kural uygulanmıyor.")
+    Text("Kuralların işlemesi için uygulamanın bilgisayardan, ADB ile yetkilendirilmesi gerekir. Proje klasöründe şunu çalıştır:")
+    SelectionContainer { Text("./araclar/telefon.sh kur", fontFamily = FontFamily.Monospace) }
+    Note("Yalnızca başkasını yöneteceksen buna gerek yok, Yönettiklerim bölümüne geç.")
+}
+
+@Composable
+private fun UsageAccessCard() {
+    val context = LocalContext.current
+    Section("Kullanım erişimi gerekli", highlight = true) {
+        Text("Süreler bu izinle ölçülür. Kapalıyken, koruma açıksa yalnızca açık kalması gereken uygulamalar çalışır.")
+        Button(onClick = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text("Erişimi aç") }
+    }
+}
+
+@Composable
+private fun PairingCard(app: App, state: LocalState, enabled: Boolean) {
+    val scope = rememberCoroutineScope()
+    var name by rememberSaveable { mutableStateOf(state.deviceName ?: Build.MODEL) }
+    var code by rememberSaveable { mutableStateOf<String?>(null) }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    Section("Yöneticinle eşleş") {
+        Text("Bu telefonun kurallarını başka biri kendi telefonundan belirleyecek. Eşleşince:")
+        Text("• Hangi uygulamayı ne kadar kullandığını ve yüklü uygulamalarını görür.\n• Mesajlarını, konumunu, ekranını veya girdiğin siteleri görmez.\n• Kuralları tek başına değiştiremezsin, ama değişiklik önerebilirsin.")
+        if (!app.cloud.available) {
+            ErrorText("Firebase ayarı yok. google-services.json eklenip uygulama yeniden derlenmeli.")
+            return@Section
+        }
+        OutlinedTextField(
+            name,
+            { name = it },
+            label = { Text("Yöneticinin göreceği ad") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        code?.let {
+            Text(it.chunked(4).joinToString(" "), fontSize = 34.sp, fontFamily = FontFamily.Monospace)
+            Note("Bu kodu yöneticinin telefonunda Yönettiklerim > Telefon ekle ekranına yazın. ${Cloud.CODE_VALID_MINUTES} dakika geçerli.")
+        }
+        ErrorText(error)
+        Button(
+            enabled = enabled && !busy && name.isNotBlank(),
+            onClick = {
+                busy = true
+                error = null
+                scope.launch {
+                    try {
+                        app.store.update { it.copy(deviceName = name.trim()) }
+                        code = app.cloud.createPairingCode(name.trim())
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = userMessage(e)
+                    } finally {
+                        busy = false
+                    }
+                }
+            },
+        ) { Text(if (code == null) "Kabul ediyorum, kod oluştur" else "Yeni kod oluştur") }
+        val oldManager = state.managerUid
+        if (state.released && oldManager != null) {
+            OutlinedButton(onClick = { app.supervisor.startProtection(oldManager, state.managerName) }) {
+                Text("${state.managerName ?: "Eski yönetici"} ile devam et")
+            }
+        }
+    }
+}
+
+private fun LazyListScope.supervised(evaluation: Evaluation, state: LocalState, apps: List<InstalledApp>, nav: Navigator) {
+    val policy = state.policy
+    val labels = apps.associate { it.packageName to it.label }
+
+    item { TotalCard(evaluation) }
+    evaluation.activeWindows.forEach { (window, until) ->
+        item(key = "etkin-${window.id}") {
+            Section("${window.name} kilidi açık", highlight = true) { Text("Saat ${clock(until)} olunca açılır.") }
+        }
+    }
+    item {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = { nav.open(Screen.AskTime()) }) { Text("Ek süre iste") }
+            OutlinedButton(onClick = { nav.open(Screen.ProposeRules) }) { Text("Kural öner") }
+        }
+    }
+    if (policy.groups.any { !it.limit.isUnlimited }) {
+        item {
+            Section("Gruplar") {
+                policy.groups.forEach { group ->
+                    val used = evaluation.usedByGroup[group.id] ?: 0
+                    val limit = group.limit.forDay(evaluation.day.dayOfWeek)?.let { it * MILLIS_PER_MINUTE }
+                    LimitRow(group.name, null, used, limit)
+                }
+            }
+        }
+    }
+    val today = evaluation.decisions.keys
+        .filter { pkg ->
+            val app = apps.firstOrNull { it.packageName == pkg }
+            app != null && app.kind != AppKind.CORE &&
+                ((evaluation.usedByPackage[pkg] ?: 0) >= MILLIS_PER_MINUTE || pkg in policy.appLimits || evaluation.isNotable(pkg))
+        }
+        .sortedByDescending { evaluation.usedByPackage[it] ?: 0 }
+    item {
+        Section("Uygulamalar") {
+            if (today.isEmpty()) Note("Bugün henüz bir dakikadan uzun kullanım yok.")
+            today.forEach { pkg ->
+                val decision = evaluation.decisions.getValue(pkg)
+                val used = evaluation.usedByPackage[pkg] ?: 0
+                UsageRow(
+                    label = labels[pkg] ?: pkg,
+                    value = when {
+                        decision.blocked -> "kapalı"
+                        else -> decision.remainingMillis?.let { "${formatRemaining(it)} kaldı" } ?: "sınırsız"
+                    },
+                    packageName = pkg,
+                    detail = listOfNotNull(
+                        "Bugün ${formatUsed(used)}",
+                        decision.reasons.firstOrNull()?.takeIf { decision.blocked }?.let(::reasonText),
+                        "ek süre kullanılıyor".takeIf { decision.coveredBy.isNotEmpty() },
+                    ).joinToString(" · "),
+                    warning = decision.blocked,
+                )
+            }
+        }
+    }
+    if (policy.windows.any { it.enabled }) {
+        item {
+            Section("Saat kilitleri") {
+                policy.windows.filter { it.enabled }.forEach { window ->
+                    val scope = if (window.wholePhone) "tüm telefon" else window.groupIds.mapNotNull { policy.group(it)?.name }.joinToString(", ")
+                    UsageRow(window.name, "", detail = "${formatWindow(window)} · $scope")
+                }
+            }
+        }
+    }
+    if (state.requests.isNotEmpty()) {
+        item { Section("İsteklerim") { state.requests.take(8).forEach { RequestSummary(it) } } }
+    }
+    item {
+        Note("Kurallarını ${state.managerName ?: "yöneticin"} belirliyor. Uygulama bazında sürelerini ve yüklü uygulamalarını görür; mesajlarını, konumunu ve ekranını görmez.")
+    }
+}
+
+/** Kullanılmamış olsa bile gösterilmesi gerekenler: onay bekleyen veya tümüyle kapatılmış uygulamalar. */
+private fun Evaluation.isNotable(pkg: String): Boolean =
+    decisions[pkg]?.reasons.orEmpty().any { it is BlockReason.NotApproved || it is BlockReason.BlockedByManager }
+
+@Composable
+private fun TotalCard(evaluation: Evaluation) {
+    val limit = evaluation.totalLimitMillis
+    val used = evaluation.totalUsedMillis
+    Section {
+        if (limit == null) {
+            Text(formatUsed(used), style = MaterialTheme.typography.displaySmall)
+            Text("bugünkü ekran süren. Toplam sınır yok.")
+        } else {
+            val left = limit - used
+            Text(if (left > 0) formatRemaining(left) else "Süre doldu", style = MaterialTheme.typography.displaySmall)
+            Bar(if (limit == 0L) 1f else used.toFloat() / limit, warning = left <= 0)
+            Text("${if (left > 0) "kaldı. " else ""}Bugün ${formatUsed(used)} kullandın, sınır ${formatUsed(limit)}.")
+        }
+    }
+}
+
+@Composable
+private fun LimitRow(label: String, packageName: String?, used: Long, limit: Long?) {
+    UsageRow(
+        label = label,
+        value = if (limit == null) "sınırsız" else if (limit > used) "${formatRemaining(limit - used)} kaldı" else "doldu",
+        packageName = packageName,
+        detail = "Bugün ${formatUsed(used)}",
+        progress = limit?.let { if (it == 0L) 1f else used.toFloat() / it },
+        warning = limit != null && used >= limit,
+    )
+}
+
+@Composable
+fun RequestSummary(request: SupervisionRequest) {
+    val title = when (request.kind) {
+        RequestKind.EXTRA_TIME -> "${request.label}, ${formatMinutes(request.requestedMinutes ?: 0)}"
+        RequestKind.RULE_PROPOSAL -> "Kural önerisi"
+        RequestKind.APP_APPROVAL -> "${request.label}, yeni uygulama"
+    }
+    val status = when (request.status) {
+        RequestStatus.PENDING -> "bekliyor"
+        RequestStatus.DENIED -> "reddedildi"
+        RequestStatus.EXPIRED -> "gün geçti"
+        RequestStatus.APPROVED -> request.grantedMinutes?.let { "${formatMinutes(it)} verildi" } ?: "onaylandı"
+    }
+    val auto = if (request.autoGrantedAtMillis != null) " · cevap gelmeyince $AUTO_GRANT_MINUTES dk açıldı" else ""
+    UsageRow(title, status, detail = dateTime(request.createdAtMillis) + auto)
+}
+
+@Composable
+fun AskTimeScreen(app: App, nav: Navigator, initial: TimeTarget?) {
+    val state by app.store.state.collectAsStateWithLifecycle()
+    val evaluation by app.supervisor.evaluation.collectAsStateWithLifecycle()
+    val apps by app.supervisor.apps.collectAsStateWithLifecycle()
+    var target by remember { mutableStateOf(initial ?: TimeTarget(TargetType.DEVICE)) }
+    var minutes by rememberSaveable { mutableIntStateOf(15) }
+    var reason by rememberSaveable { mutableStateOf("") }
+
+    val choices = buildList {
+        add(TimeTarget(TargetType.DEVICE) to "Telefonun tamamı")
+        state.policy.groups.forEach { add(TimeTarget(TargetType.GROUP, it.id) to it.name) }
+        val limited = evaluation?.decisions.orEmpty()
+            .filterValues { decision -> decision.remainingMillis != null && decision.reasons.none { it is BlockReason.NotApproved } }
+            .keys + listOfNotNull(initial?.takeIf { it.type == TargetType.APP }?.id)
+        apps.filter { it.packageName in limited }.forEach { add(TimeTarget(TargetType.APP, it.packageName) to it.label) }
+    }
+
+    Page("Ek süre iste", onBack = nav::back) {
+        item {
+            Section("Ne kadar?") { MinuteChoice(minutes) { minutes = it } }
+        }
+        item {
+            Section("Neden?") {
+                OutlinedTextField(
+                    reason,
+                    { reason = it },
+                    label = { Text("Yöneticine yazacağın sebep") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    enabled = reason.isNotBlank(),
+                    onClick = {
+                        val at = System.currentTimeMillis()
+                        app.supervisor.submit(
+                            SupervisionRequest(
+                                id = "sure-$at",
+                                kind = RequestKind.EXTRA_TIME,
+                                createdAtMillis = at,
+                                reason = reason.trim(),
+                                label = choices.firstOrNull { it.first == target }?.second ?: "Telefon",
+                                target = target,
+                                requestedMinutes = minutes,
+                            ),
+                        )
+                        nav.root(Screen.MyTime)
+                    },
+                ) { Text("Gönder") }
+                Note("Ne kadar verileceğine yöneticin karar verir. ${formatMinutes(state.policy.noAnswerWaitMinutes)} içinde cevap gelmezse günde bir kez $AUTO_GRANT_MINUTES dakika açılır, saat kilidi varken açılmaz.")
+            }
+        }
+        item {
+            Section("Ne için?") {
+                choices.forEach { (choice, label) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(choice == target, onClick = { target = choice })
+                        Text(label)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ProposeRulesScreen(app: App, nav: Navigator) {
+    val state by app.store.state.collectAsStateWithLifecycle()
+    val apps by app.supervisor.apps.collectAsStateWithLifecycle()
+    var draftJson by rememberSaveable { mutableStateOf(state.policy.toJson()) }
+    var reason by rememberSaveable { mutableStateOf("") }
+    val draft = remember(draftJson) { Policy.fromJson(draftJson) }
+    val labels = apps.associate { it.packageName to it.label }
+    val changes = describePolicyChanges(state.policy, draft) { labels[it] ?: it }
+
+    Page("Kural öner", onBack = nav::back) {
+        item { Note("Kuralları istediğin gibi düzenle. Yöneticin kabul edene kadar hiçbir şey değişmez.") }
+        item {
+            Section("Önerin") {
+                if (changes.isEmpty()) Note("Henüz bir değişiklik yapmadın.")
+                changes.forEach { Text("• $it") }
+                OutlinedTextField(
+                    reason,
+                    { reason = it },
+                    label = { Text("Neden böyle olsun?") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    enabled = changes.isNotEmpty() && reason.isNotBlank(),
+                    onClick = {
+                        val at = System.currentTimeMillis()
+                        app.supervisor.submit(
+                            SupervisionRequest(
+                                id = "oneri-$at",
+                                kind = RequestKind.RULE_PROPOSAL,
+                                createdAtMillis = at,
+                                reason = reason.trim(),
+                                proposedPolicy = draft.toJson(),
+                            ),
+                        )
+                        nav.root(Screen.MyTime)
+                    },
+                ) { Text("Yöneticime gönder") }
+            }
+        }
+        policyEditor(draft, apps) { draftJson = it.toJson() }
+    }
+}
+
+fun reasonText(reason: BlockReason): String = when (reason) {
+    BlockReason.NotApproved -> "Yeni yüklendi, yöneticin henüz onaylamadı."
+    BlockReason.BlockedByManager -> "Yöneticin bu uygulamayı kapattı."
+    BlockReason.UsageAccessLost -> "Kullanım erişimi kapalı. Erişim açılınca uygulamalar da açılır."
+    is BlockReason.AppLimit ->
+        if (reason.limitMinutes == 0) "Bugün kapalı." else "Bugünkü ${formatMinutes(reason.limitMinutes)} süresi doldu."
+    is BlockReason.GroupLimit -> "${reason.name} grubunun bugünkü ${formatMinutes(reason.limitMinutes)} süresi doldu."
+    is BlockReason.TotalLimit -> "Bugünkü toplam ${formatMinutes(reason.limitMinutes)} ekran süresi doldu."
+    is BlockReason.Window -> "${reason.name} kilidi saat ${clock(reason.until)} olunca biter."
+}
+
+fun userMessage(e: Exception): String =
+    if (e is CloudException) e.message.orEmpty() else "Bağlanılamadı. İnternet bağlantısını kontrol edip yeniden dene."

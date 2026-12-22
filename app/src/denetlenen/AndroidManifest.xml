@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <!--
+        testOnly KALDIRILMAMALI. Acil çıkış komutu (dpm remove-active-admin) yalnızca testOnly
+        uygulamalarda çalışır. Bu satır olmadan bozuk bir sürüm telefonu kilitli bırakabilir.
+    -->
+    <application
+        android:testOnly="true"
+        tools:ignore="HardcodedDebugMode">
+
+        <activity
+            android:name=".ui.LockActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity="" />
+
+        <receiver
+            android:name=".AdminReceiver"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Sistem, Device Owner'ın bu servisine sürekli bağlı kalır; süreç kapanırsa yeniden başlatır. -->
+        <service
+            android:name=".KeepAliveService"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_SERVICE" />
+            </intent-filter>
+        </service>
+
+        <!--
+            ADB çıkış kapısı. DUMP izni ADB kabuğunda vardır, yüklenen uygulamalarda yoktur;
+            bu yüzden başka bir uygulama bu alıcıyı tetikleyemez.
+        -->
+        <receiver
+            android:name=".ReleaseReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

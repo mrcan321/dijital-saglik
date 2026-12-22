@@ -1,0 +1,324 @@
+package io.github.mrcan321.dijitalsaglik.cloud
+
+import android.content.Context
+import android.util.Log
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.Source
+import io.github.mrcan321.dijitalsaglik.BuildConfig
+import io.github.mrcan321.dijitalsaglik.TAG
+import io.github.mrcan321.dijitalsaglik.core.CoreJson
+import io.github.mrcan321.dijitalsaglik.core.Policy
+import io.github.mrcan321.dijitalsaglik.core.RequestStatus
+import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
+import io.github.mrcan321.dijitalsaglik.device.InstalledApp
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
+import java.security.SecureRandom
+import kotlin.time.Duration.Companion.seconds
+
+/** Kullanıcıya olduğu gibi gösterilebilecek hata. */
+class CloudException(message: String) : Exception(message)
+
+/**
+ * Firestore ile bütün konuşma. Her telefon anonim bir kimlikle (uid) giriş yapar ve kendi
+ * `devices/{uid}` belgesini yazar. Kimin neyi yazabildiği `firebase/firestore.rules` içindedir.
+ */
+class Cloud(context: Context) {
+    /** Projeye `google-services.json` konmadıysa false. */
+    val available: Boolean = initialize(context)
+
+    private val auth by lazy { FirebaseAuth.getInstance() }
+    private val db by lazy { FirebaseFirestore.getInstance() }
+    private val signInLock = Mutex()
+
+    val uid: String? get() = if (available) auth.currentUser?.uid else null
+
+    private fun initialize(context: Context): Boolean {
+        val emulator = BuildConfig.FIREBASE_EMULATOR_HOST
+        if (emulator.isNotEmpty() && FirebaseApp.getApps(context).isEmpty()) {
+            FirebaseApp.initializeApp(
+                context,
+                FirebaseOptions.Builder()
+                    .setProjectId("demo-dijital-saglik")
+                    .setApplicationId("1:1:android:1")
+                    .setApiKey("demo")
+                    .build(),
+            )
+        }
+        if (FirebaseApp.getApps(context).isEmpty()) return false
+        if (emulator.isNotEmpty()) {
+            FirebaseAuth.getInstance().useEmulator(emulator, 9099)
+            FirebaseFirestore.getInstance().useEmulator(emulator, 8080)
+        }
+        return true
+    }
+
+    suspend fun signIn(): String {
+        if (!available) throw CloudException("Firebase ayarı yok")
+        return signInLock.withLock { auth.currentUser?.uid ?: auth.signInAnonymously().await().user!!.uid }
+    }
+
+    // --- Denetlenen telefon ---
+
+    /** Kısa ömürlü eşleşme kodu üretir. Kodu gören yönetici bu telefonu yönetmeye başlayabilir. */
+    suspend fun createPairingCode(deviceName: String): String {
+        val uid = signIn()
+        val ref = device(uid)
+        if (ref.get(Source.SERVER).await().exists()) {
+            ref.update("name", deviceName).await()
+        } else {
+            ref.set(
+                mapOf(
+                    "name" to deviceName,
+                    "managerUid" to null,
+                    "managerName" to null,
+                    "protection" to "setup",
+                    "lastSeenAt" to now,
+                    "appVersion" to BuildConfig.VERSION_CODE,
+                    "usageAccess" to true,
+                    "releaseRequestedAt" to null,
+                ),
+            ).await()
+        }
+        val code = randomCode()
+        db.document("pairings/$code")
+            .set(mapOf("deviceUid" to uid, "deviceName" to deviceName, "createdAt" to now))
+            .await()
+        return code
+    }
+
+    fun ownDevice(uid: String): Flow<DeviceDoc?> = device(uid).snapshots { it.takeIf { d -> d.exists() }?.toDevice() }
+
+    /** İnternet yoksa kuyrukta bekler, bağlantı gelince gider. */
+    fun reportStatus(protection: String, usageAccess: Boolean) = quietly {
+        device(it).update(
+            mapOf(
+                "protection" to protection,
+                "usageAccess" to usageAccess,
+                "appVersion" to BuildConfig.VERSION_CODE,
+                "lastSeenAt" to now,
+            ),
+        )
+    }
+
+    /** Olayı yazar ve sunucuya ulaşmasını bekler. Beklemekten vazgeçilse bile kayıt kuyrukta kalır. */
+    suspend fun reportEvent(type: EventType, protection: String? = null): Boolean {
+        val uid = uid ?: return false
+        val batch = db.batch()
+        batch.set(
+            device(uid).collection("events").document(),
+            mapOf("type" to type.name, "at" to System.currentTimeMillis()),
+        )
+        if (protection != null) {
+            batch.update(
+                device(uid),
+                mapOf("protection" to protection, "releaseRequestedAt" to null, "lastSeenAt" to now),
+            )
+        }
+        batch.commit().await()
+        return true
+    }
+
+    fun publishApps(apps: List<InstalledApp>) = quietly {
+        device(it).collection("state").document("apps")
+            .set(mapOf("json" to CoreJson.encodeToString(AppList.serializer(), AppList(apps)), "updatedAt" to now))
+    }
+
+    fun publishUsage(report: UsageReport) = quietly {
+        device(it).collection("usage").document(report.day)
+            .set(mapOf("json" to CoreJson.encodeToString(UsageReport.serializer(), report), "updatedAt" to now))
+    }
+
+    fun sendRequest(request: SupervisionRequest) = quietly {
+        device(it).collection("requests").document(request.id).set(request.toMap())
+    }
+
+    fun markAutoGranted(requestId: String, atMillis: Long) = quietly {
+        device(it).collection("requests").document(requestId).update("autoGrantedAt", atMillis)
+    }
+
+    fun markExpired(requestId: String) = quietly {
+        device(it).collection("requests").document(requestId).update("status", RequestStatus.EXPIRED.name)
+    }
+
+    // --- Yönetici telefonu ---
+
+    /** @return eşleşen telefonun adı */
+    suspend fun claim(code: String, managerName: String): String {
+        val uid = signIn()
+        val normalized = code.uppercase().filter { it.isLetterOrDigit() }
+        if (normalized.length != CODE_LENGTH) throw CloudException("Kod $CODE_LENGTH karakter olmalı")
+        val pairing = db.document("pairings/$normalized").get(Source.SERVER).await()
+        val deviceUid = pairing.getString("deviceUid")
+            ?: throw CloudException("Bu kod bulunamadı. Diğer telefondaki kodu kontrol et.")
+        if (deviceUid == uid) throw CloudException("Bu telefonun kendi kodu. Kodu yönetecek kişinin telefonuna yaz.")
+        try {
+            device(deviceUid).update(
+                mapOf(
+                    "managerUid" to uid,
+                    "managerName" to managerName,
+                    "pairingCode" to normalized,
+                    "pairedAt" to now,
+                    "protection" to "setup",
+                    "releaseRequestedAt" to null,
+                ),
+            ).await()
+        } catch (e: Exception) {
+            Log.w(TAG, "Eşleşme reddedildi", e)
+            throw CloudException("Eşleşme olmadı. Kodun süresi dolmuş olabilir, diğer telefondan yeni kod üret.")
+        }
+        val policy = policyRef(deviceUid)
+        if (!policy.get(Source.SERVER).await().exists()) savePolicy(deviceUid, Policy())
+        return pairing.getString("deviceName") ?: "Telefon"
+    }
+
+    fun managedDevices(uid: String): Flow<List<DeviceDoc>> =
+        managedQuery(uid).snapshots { result -> result.documents.map { it.toDevice() }.sortedBy { it.name } }
+
+    suspend fun fetchManagedDevices(uid: String): List<DeviceDoc> =
+        managedQuery(uid).get(Source.SERVER).await().documents.map { it.toDevice() }
+
+    fun policy(deviceUid: String): Flow<Policy?> = policyRef(deviceUid).snapshots { doc ->
+        doc.getString("json")?.let { json ->
+            runCatching { Policy.fromJson(json) }
+                .onFailure { Log.e(TAG, "Kurallar okunamadı, son bilinenler geçerli kalıyor", it) }
+                .getOrNull()
+        }
+    }
+
+    suspend fun savePolicy(deviceUid: String, policy: Policy) {
+        policyRef(deviceUid).set(policyMap(policy)).await()
+    }
+
+    fun requests(deviceUid: String): Flow<List<SupervisionRequest>> =
+        requestQuery(deviceUid).snapshots { result -> result.documents.mapNotNull { it.toRequest() } }
+
+    suspend fun fetchRequests(deviceUid: String): List<SupervisionRequest> =
+        requestQuery(deviceUid).get(Source.SERVER).await().documents.mapNotNull { it.toRequest() }
+
+    fun events(deviceUid: String): Flow<List<DeviceEvent>> =
+        eventQuery(deviceUid).snapshots { result -> result.documents.mapNotNull { it.toEvent() } }
+
+    suspend fun fetchEvents(deviceUid: String): List<DeviceEvent> =
+        eventQuery(deviceUid).get(Source.SERVER).await().documents.mapNotNull { it.toEvent() }
+
+    fun apps(deviceUid: String): Flow<List<InstalledApp>> =
+        device(deviceUid).collection("state").document("apps").snapshots { doc ->
+            doc.getString("json")
+                ?.let { runCatching { CoreJson.decodeFromString(AppList.serializer(), it).apps }.getOrNull() }
+                .orEmpty()
+        }
+
+    /** Son [days] günün raporları, yeniden eskiye. */
+    fun usage(deviceUid: String, days: Long = 7): Flow<List<UsageReport>> =
+        device(deviceUid).collection("usage")
+            .orderBy(com.google.firebase.firestore.FieldPath.documentId(), Query.Direction.DESCENDING)
+            .limit(days)
+            .snapshots { result ->
+                result.documents.mapNotNull { doc ->
+                    doc.getString("json")
+                        ?.let { runCatching { CoreJson.decodeFromString(UsageReport.serializer(), it) }.getOrNull() }
+                }
+            }
+
+    /**
+     * İsteği cevaplar. [newPolicy] verilirse kurallar aynı anda değişir; biri olup diğeri olmaz.
+     */
+    suspend fun decide(
+        deviceUid: String,
+        request: SupervisionRequest,
+        approved: Boolean,
+        grantedMinutes: Int? = null,
+        newPolicy: Policy? = null,
+    ) {
+        val batch = db.batch()
+        batch.update(
+            device(deviceUid).collection("requests").document(request.id),
+            mapOf(
+                "status" to (if (approved) RequestStatus.APPROVED else RequestStatus.DENIED).name,
+                "grantedMinutes" to grantedMinutes,
+                "decidedAt" to now,
+            ),
+        )
+        if (newPolicy != null) batch.set(policyRef(deviceUid), policyMap(newPolicy))
+        batch.commit().await()
+    }
+
+    suspend fun requestRelease(deviceUid: String) {
+        device(deviceUid).update("releaseRequestedAt", now).await()
+    }
+
+    suspend fun forget(deviceUid: String) {
+        device(deviceUid).update(mapOf("managerUid" to null, "managerName" to null)).await()
+    }
+
+    // --- Ortak ---
+
+    /** İnternetsizken yazılıp kuyrukta kalanların (örneğin çıkış bildiriminin) gitmesini bekler. */
+    suspend fun flush() {
+        if (uid != null) withTimeoutOrNull(30.seconds) { db.waitForPendingWrites().await() }
+    }
+
+    private fun device(uid: String) = db.document("devices/$uid")
+    private fun policyRef(uid: String) = device(uid).collection("state").document("policy")
+    private fun policyMap(policy: Policy) = mapOf("json" to policy.toJson(), "updatedAt" to now)
+    private fun managedQuery(uid: String) = db.collection("devices").whereEqualTo("managerUid", uid)
+    private fun requestQuery(uid: String) =
+        device(uid).collection("requests").orderBy("createdAt", Query.Direction.DESCENDING).limit(50)
+
+    private fun eventQuery(uid: String) =
+        device(uid).collection("events").orderBy("at", Query.Direction.DESCENDING).limit(20)
+
+    private fun quietly(write: (uid: String) -> com.google.android.gms.tasks.Task<*>) {
+        val uid = uid ?: return
+        write(uid).addOnFailureListener { Log.w(TAG, "Firestore yazımı başarısız", it) }
+    }
+
+    private fun <T> DocumentReference.snapshots(map: (DocumentSnapshot) -> T): Flow<T> = callbackFlow {
+        val registration = addSnapshotListener { doc, error ->
+            if (error != null) close(error) else if (doc != null) trySend(map(doc))
+        }
+        awaitClose { registration.remove() }
+    }.retryForever()
+
+    private fun <T> Query.snapshots(map: (QuerySnapshot) -> T): Flow<T> = callbackFlow {
+        val registration = addSnapshotListener { result, error ->
+            if (error != null) close(error) else if (result != null) trySend(map(result))
+        }
+        awaitClose { registration.remove() }
+    }.retryForever()
+
+    /** Firestore hata veren dinleyiciyi kapatır; biz artan aralıklarla yeniden açarız. */
+    private fun <T> Flow<T>.retryForever(): Flow<T> = retryWhen { cause, attempt ->
+        Log.w(TAG, "Dinleyici kapandı, yeniden denenecek", cause)
+        delay((2_000L shl attempt.coerceAtMost(5).toInt()))
+        true
+    }
+
+    private fun randomCode(): String {
+        val random = SecureRandom()
+        return String(CharArray(CODE_LENGTH) { CODE_ALPHABET[random.nextInt(CODE_ALPHABET.length)] })
+    }
+
+    companion object {
+        const val CODE_LENGTH = 8
+        const val CODE_VALID_MINUTES = 10
+
+        /** Karıştırılan harf ve rakamlar (0/O, 1/I) yok. */
+        private const val CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    }
+}

@@ -1,0 +1,451 @@
+package io.github.mrcan321.dijitalsaglik.ui
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.NotificationManager
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.mrcan321.dijitalsaglik.App
+import io.github.mrcan321.dijitalsaglik.GuardService
+import io.github.mrcan321.dijitalsaglik.cloud.DeviceDoc
+import io.github.mrcan321.dijitalsaglik.cloud.ManagerWatcher
+import io.github.mrcan321.dijitalsaglik.cloud.UsageReport
+import io.github.mrcan321.dijitalsaglik.core.Policy
+import io.github.mrcan321.dijitalsaglik.core.RequestKind
+import io.github.mrcan321.dijitalsaglik.core.RequestStatus
+import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
+import io.github.mrcan321.dijitalsaglik.core.describePolicyChanges
+import io.github.mrcan321.dijitalsaglik.core.formatLimit
+import io.github.mrcan321.dijitalsaglik.core.formatMinutes
+import io.github.mrcan321.dijitalsaglik.core.formatUsed
+import io.github.mrcan321.dijitalsaglik.core.formatWindow
+import io.github.mrcan321.dijitalsaglik.device.InstalledApp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+/** Firestore dinleyicisini ekran açıkken tutar. İlk cevap gelene kadar `null` döner. */
+@Composable
+private fun <T> cloudState(app: App, vararg keys: Any, source: (uid: String) -> Flow<T>): T? {
+    val value by produceState<T?>(null, *keys) {
+        while (app.cloud.available) {
+            try {
+                source(app.cloud.signIn()).collect { value = it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                kotlinx.coroutines.delay(5_000)
+            }
+        }
+    }
+    return value
+}
+
+@Composable
+fun ManagedScreen(app: App, nav: Navigator) {
+    val state by app.store.state.collectAsStateWithLifecycle()
+    val devices = if (state.isManager) cloudState(app) { app.cloud.managedDevices(it) } else emptyList()
+
+    Page(
+        "Yönettiklerim",
+        actions = { IconButton(onClick = { nav.open(Screen.AddDevice) }) { Icon(Icons.Default.Add, "Telefon ekle") } },
+        bottomBar = { RoleBar(nav) },
+    ) {
+        if (!app.cloud.available) item { ErrorText("Firebase ayarı yok. google-services.json eklenip uygulama yeniden derlenmeli.") }
+        if (state.isManager) item { DeliveryCard() }
+        when {
+            devices == null -> item { Note("Yükleniyor…") }
+            devices.isEmpty() -> item {
+                Section("Henüz telefon yok") {
+                    Text("Kurallarını belirleyeceğin telefonda Dijital Sağlık'ı aç, orada çıkan kodu buraya ekle.")
+                    Button(onClick = { nav.open(Screen.AddDevice) }) { Text("Telefon ekle") }
+                }
+            }
+            else -> devices.forEach { device ->
+                item(key = device.id) {
+                    Section {
+                        UsageRow(device.name, "", detail = statusOf(device, state.silentAfterHours)) { nav.open(Screen.Device(device.id)) }
+                        if (device.protection == "released") {
+                            OutlinedButton(onClick = { app.launchQuietly { forget(device.id) } }) { Text("Listeden çıkar") }
+                        }
+                    }
+                }
+            }
+        }
+        if (state.isManager) {
+            item {
+                Section("Bildirimler") {
+                    SwitchRow(
+                        "İstekler hemen gelsin",
+                        state.instantNotifications,
+                        detail = "Açıkken kalıcı bir bildirim durur. Kapalıyken yaklaşık 15 dakikada bir bakılır.",
+                    ) { on ->
+                        app.store.update { it.copy(instantNotifications = on) }
+                        GuardService.startIfNeeded(app)
+                    }
+                    Text("Telefondan bu kadar süre haber gelmezse uyar:")
+                    MinuteChoice(state.silentAfterHours * 60, listOf(6, 12, 24, 48).map { it * 60 }) { minutes ->
+                        app.store.update { it.copy(silentAfterHours = minutes / 60) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Bildirimlerin gelmesini engelleyen telefon ayarları. */
+@SuppressLint("BatteryLife")
+@Composable
+private fun DeliveryCard() {
+    val context = LocalContext.current
+    var notifications by remember { mutableStateOf(true) }
+    var battery by remember { mutableStateOf(true) }
+    fun refresh() {
+        notifications = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+        battery = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+    }
+    LifecycleResumeEffect(Unit) {
+        refresh()
+        onPauseOrDispose {}
+    }
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
+    if (notifications && battery) return
+    Section("Bildirimler gecikebilir", highlight = true) {
+        if (!notifications) {
+            Text("Bildirim izni kapalı, istekleri göremezsin.")
+            Button(onClick = { askPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Bildirimlere izin ver") }
+        }
+        if (!battery) {
+            Text("Android pil tasarrufu için uygulamayı durdurabilir.")
+            Button(onClick = {
+                context.startActivity(
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")),
+                )
+            }) { Text("Arka planda çalışmasına izin ver") }
+        }
+    }
+}
+
+private fun statusOf(device: DeviceDoc, silentAfterHours: Int): String = when {
+    device.protection == "released" -> "Koruma kaldırıldı, kurallar uygulanmıyor"
+    device.protection == "setup" -> "Eşleşti, telefonun kuralları alması bekleniyor"
+    ManagerWatcher.isSilent(device, silentAfterHours) -> "Haber alınamıyor. Son görülme ${device.lastSeenMillis?.let(::dateTime)}"
+    !device.usageAccess -> "Kullanım erişimi kapatılmış, uygulamalar kilitli"
+    else -> "Koruma açık. Son görülme ${device.lastSeenMillis?.let(::dateTime) ?: "bilinmiyor"}"
+}
+
+@Composable
+fun AddDeviceScreen(app: App, nav: Navigator) {
+    val scope = rememberCoroutineScope()
+    var name by rememberSaveable { mutableStateOf(app.store.value.ownName.orEmpty()) }
+    var code by rememberSaveable { mutableStateOf("") }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    Page("Telefon ekle", onBack = nav::back) {
+        item {
+            Section {
+                Text("Yöneteceğin telefonda Dijital Sağlık > Benim sürelerim ekranında çıkan kodu yaz.")
+                OutlinedTextField(
+                    code,
+                    { code = it.uppercase().take(9) },
+                    label = { Text("Eşleşme kodu") },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    name,
+                    { name = it },
+                    label = { Text("Karşı tarafta görünecek adın") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                ErrorText(error)
+                Button(
+                    enabled = !busy && code.isNotBlank() && name.isNotBlank(),
+                    onClick = {
+                        busy = true
+                        error = null
+                        scope.launch {
+                            try {
+                                app.cloud.claim(code, name.trim())
+                                app.store.update { it.copy(isManager = true, ownName = name.trim()) }
+                                GuardService.startIfNeeded(app)
+                                nav.root(Screen.Managed)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                error = userMessage(e)
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                ) { Text("Eşleş") }
+            }
+        }
+    }
+}
+
+@Composable
+fun DeviceScreen(app: App, nav: Navigator, deviceId: String) {
+    val state by app.store.state.collectAsStateWithLifecycle()
+    val device = cloudState(app, deviceId) { app.cloud.managedDevices(it) }?.firstOrNull { it.id == deviceId }
+    val apps = cloudState(app, deviceId) { app.cloud.apps(deviceId) }.orEmpty()
+    val requests = cloudState(app, deviceId) { app.cloud.requests(deviceId) }.orEmpty()
+    val usage = cloudState(app, deviceId) { app.cloud.usage(deviceId) }
+    val policy = cloudState(app, deviceId) { app.cloud.policy(deviceId) }
+    val labels = apps.associate { it.packageName to it.label }
+    val pending = requests.filter { it.status == RequestStatus.PENDING }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var confirmRelease by remember { mutableStateOf(false) }
+    var day by rememberSaveable { mutableStateOf<String?>(null) }
+
+    Page(device?.name ?: "Telefon", onBack = nav::back) {
+        item {
+            PrimaryTabRow(selectedTabIndex = tab) {
+                listOf("Süreler", if (pending.isEmpty()) "İstekler" else "İstekler (${pending.size})", "Kurallar")
+                    .forEachIndexed { index, title -> Tab(tab == index, { tab = index }, text = { Text(title) }) }
+            }
+        }
+        if (device != null) item { Note(statusOf(device, state.silentAfterHours)) }
+        when (tab) {
+            0 -> usageTab(usage, day, labels) { day = it }
+            1 -> requestsTab(app, deviceId, requests, policy, labels)
+            else -> {
+                item { RulesSummary(policy, labels) { nav.open(Screen.EditRules(deviceId)) } }
+                if (device?.protection == "active") {
+                    item { TextButton(onClick = { confirmRelease = true }) { Text("Denetimi bitir") } }
+                }
+            }
+        }
+    }
+    if (confirmRelease) {
+        ConfirmDialog(
+            "Denetim bitsin mi?",
+            "Bu telefondaki bütün kurallar ve kısıtlamalar kalkar. Yeniden başlatmak için telefonun bilgisayara bağlanması gerekir.",
+            "Denetimi bitir",
+            { confirmRelease = false },
+        ) { app.launchQuietly { requestRelease(deviceId) } }
+    }
+}
+
+private fun LazyListScope.usageTab(reports: List<UsageReport>?, day: String?, labels: Map<String, String>, onDay: (String) -> Unit) {
+    val report = reports?.firstOrNull { it.day == day } ?: reports?.firstOrNull()
+    if (reports != null && reports.size > 1) {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                reports.take(4).forEach { FilterChip(it == report, { onDay(it.day) }, { Text(dayLabel(it.day)) }) }
+            }
+        }
+    }
+    item {
+        when {
+            reports == null -> Note("Yükleniyor…")
+            report == null -> Note("Telefon henüz süre göndermedi.")
+            else -> Section {
+                Text(formatUsed(report.totalMillis), style = MaterialTheme.typography.displaySmall)
+                val limit = report.totalLimitMillis
+                if (limit != null && limit > 0) Bar(report.totalMillis.toFloat() / limit, report.totalMillis >= limit)
+                Note("${dayLabel(report.day)}, toplama sayılan süre" + (limit?.let { ". Sınır ${formatUsed(it)}" } ?: ""))
+                val longest = report.byPackage.values.maxOrNull() ?: 1L
+                report.byPackage.entries.sortedByDescending { it.value }.forEach { (pkg, millis) ->
+                    UsageRow(labels[pkg] ?: pkg, formatUsed(millis), pkg, progress = millis.toFloat() / longest)
+                }
+            }
+        }
+    }
+}
+
+private fun dayLabel(day: String): String =
+    LocalDate.parse(day).format(DateTimeFormatter.ofPattern("d MMM EEE", TURKISH))
+
+private fun LazyListScope.requestsTab(
+    app: App,
+    deviceId: String,
+    requests: List<SupervisionRequest>,
+    policy: Policy?,
+    labels: Map<String, String>,
+) {
+    if (requests.isEmpty()) item { Note("Henüz istek yok.") }
+    val (pending, past) = requests.partition { it.status == RequestStatus.PENDING }
+    pending.forEach { request -> item(key = request.id) { PendingRequest(app, deviceId, request, policy, labels) } }
+    if (past.isNotEmpty()) item { Section("Geçmiş") { past.take(20).forEach { RequestSummary(it) } } }
+}
+
+@Composable
+private fun PendingRequest(app: App, deviceId: String, request: SupervisionRequest, policy: Policy?, labels: Map<String, String>) {
+    val scope = rememberCoroutineScope()
+    var minutes by rememberSaveable(request.id) { mutableIntStateOf(request.requestedMinutes ?: 15) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun decide(approved: Boolean, granted: Int? = null, newPolicy: Policy? = null) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                app.cloud.decide(deviceId, request, approved, granted, newPolicy)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = userMessage(e)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    val proposed = remember(request.proposedPolicy, policy) {
+        // Öneri hazırlanırken verilmiş uygulama onayları geri alınmasın.
+        request.proposedPolicy?.let { runCatching { Policy.fromJson(it) }.getOrNull() }
+            ?.let { it.copy(approvedApps = policy?.approvedApps ?: it.approvedApps) }
+    }
+    val title = when (request.kind) {
+        RequestKind.EXTRA_TIME -> "${request.label} için ${formatMinutes(request.requestedMinutes ?: 0)} istiyor"
+        RequestKind.RULE_PROPOSAL -> "Kural değişikliği öneriyor"
+        RequestKind.APP_APPROVAL -> "${request.label} yüklendi"
+    }
+    Section(title, highlight = true) {
+        if (request.reason.isNotEmpty()) Text("“${request.reason}”")
+        Note(
+            dateTime(request.createdAtMillis) +
+                if (request.autoGrantedAtMillis != null) ". Cevap gelmediği için 5 dakika açıldı." else "",
+        )
+        when (request.kind) {
+            RequestKind.EXTRA_TIME -> {
+                Text("Kaç dakika verilsin?")
+                MinuteChoice(minutes) { minutes = it }
+            }
+            RequestKind.RULE_PROPOSAL -> {
+                val changes = if (policy != null && proposed != null) describePolicyChanges(policy, proposed) { labels[it] ?: it } else emptyList()
+                if (changes.isEmpty()) Note("Şu anki kurallarla arasında fark yok.")
+                changes.forEach { Text("• $it") }
+            }
+            RequestKind.APP_APPROVAL -> Text("Sen onaylayana kadar kilitli.")
+        }
+        ErrorText(error)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(
+                enabled = !busy && (request.kind == RequestKind.EXTRA_TIME || policy != null),
+                onClick = {
+                    when (request.kind) {
+                        RequestKind.EXTRA_TIME -> decide(true, granted = minutes)
+                        RequestKind.RULE_PROPOSAL -> decide(true, newPolicy = proposed)
+                        RequestKind.APP_APPROVAL ->
+                            decide(true, newPolicy = policy!!.copy(approvedApps = policy.approvedApps + request.packageName!!))
+                    }
+                },
+            ) { Text(if (request.kind == RequestKind.EXTRA_TIME) "${formatMinutes(minutes)} ver" else "Onayla") }
+            OutlinedButton(enabled = !busy, onClick = { decide(false) }) { Text("Reddet") }
+        }
+    }
+}
+
+@Composable
+private fun RulesSummary(policy: Policy?, labels: Map<String, String>, onEdit: () -> Unit) = Section("Kurallar") {
+    if (policy == null) {
+        Note("Yükleniyor…")
+        return@Section
+    }
+    UsageRow("Toplam", "", detail = formatLimit(policy.totalLimit))
+    policy.groups.forEach { UsageRow(it.name, "", detail = formatLimit(it.limit)) }
+    policy.appLimits.forEach { (pkg, limit) -> UsageRow(labels[pkg] ?: pkg, "", pkg, detail = formatLimit(limit)) }
+    policy.windows.filter { it.enabled }.forEach { UsageRow("${it.name} kilidi", "", detail = formatWindow(it)) }
+    Button(onClick = onEdit) { Text("Kuralları düzenle") }
+}
+
+@Composable
+fun EditRulesScreen(app: App, nav: Navigator, deviceId: String) {
+    val scope = rememberCoroutineScope()
+    val saved = cloudState(app, deviceId) { app.cloud.policy(deviceId) }
+    val apps: List<InstalledApp> = cloudState(app, deviceId) { app.cloud.apps(deviceId) }.orEmpty()
+    var draftJson by rememberSaveable { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val draft = remember(draftJson, saved) { draftJson?.let(Policy::fromJson) ?: saved }
+    val changed = draft != null && draft != saved
+
+    Page(
+        "Kuralları düzenle",
+        onBack = nav::back,
+        actions = {
+            TextButton(
+                enabled = changed && !busy,
+                onClick = {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        try {
+                            app.cloud.savePolicy(deviceId, draft!!)
+                            nav.back()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = userMessage(e)
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text("Kaydet") }
+        },
+    ) {
+        if (error != null) item { ErrorText(error) }
+        if (draft == null) item { Note("Yükleniyor…") } else policyEditor(draft, apps) { draftJson = it.toJson() }
+    }
+}
+
+/** Ekrandan bağımsız tamamlanması gereken kısa yazımlar. */
+private fun App.launchQuietly(action: suspend io.github.mrcan321.dijitalsaglik.cloud.Cloud.() -> Unit) {
+    scope.launch {
+        try {
+            cloud.action()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w(io.github.mrcan321.dijitalsaglik.TAG, "Yazım başarısız", e)
+        }
+    }
+}
