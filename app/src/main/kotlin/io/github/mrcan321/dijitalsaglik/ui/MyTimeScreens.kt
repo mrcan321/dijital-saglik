@@ -295,7 +295,7 @@ fun AskTimeScreen(app: App, nav: Navigator, initial: TimeTarget?) {
             .filterValues { decision -> decision.remainingMillis != null && decision.reasons.none { it is BlockReason.NotApproved } }
             .keys + listOfNotNull(initial?.takeIf { it.type == TargetType.APP }?.id)
         apps.filter { it.packageName in limited }.forEach { add(TimeTarget(TargetType.APP, it.packageName) to it.label) }
-    }
+    }.sortedByDescending { it.first == initial } // Kilit ekranından gelinen uygulama uzun listenin altında kalmasın.
 
     Page("Ek süre iste", onBack = nav::back) {
         item {

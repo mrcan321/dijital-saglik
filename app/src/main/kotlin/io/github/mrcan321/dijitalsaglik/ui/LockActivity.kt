@@ -60,6 +60,10 @@ class LockActivity : ComponentActivity() {
         val label = apps.firstOrNull { it.packageName == pkg }?.label ?: "Uygulama"
         val wholePhone = evaluation?.wholePhoneReason
         val reasons = evaluation?.decisions?.get(pkg)?.takeIf { it.blocked }?.reasons.orEmpty()
+        // Ek süre bu kilitleri açmaz, istemek boşuna olur.
+        val timeHelps = reasons.none {
+            it is BlockReason.NotApproved || it is BlockReason.BlockedByManager || it is BlockReason.UsageAccessLost
+        }
         val policy = app.store.value.policy
         val open = apps.filter {
             it.kind != AppKind.CORE && policy.isAlwaysOpen(AppEntry(it.packageName, it.kind)) &&
@@ -76,10 +80,12 @@ class LockActivity : ComponentActivity() {
             )
             reasons.map(::reasonText).distinct().forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = {
-                    startActivity(MainActivity.askTimeIntent(this@LockActivity, TimeTarget(TargetType.APP, pkg)))
-                    finish()
-                }) { Text("Ek süre iste") }
+                if (timeHelps) {
+                    Button(onClick = {
+                        startActivity(MainActivity.askTimeIntent(this@LockActivity, TimeTarget(TargetType.APP, pkg)))
+                        finish()
+                    }) { Text("Ek süre iste") }
+                }
                 OutlinedButton(onClick = {
                     startActivity(
                         Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

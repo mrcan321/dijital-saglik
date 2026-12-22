@@ -8,10 +8,12 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -275,8 +277,8 @@ private fun LazyListScope.usageTab(reports: List<UsageReport>?, day: String?, la
     val report = reports?.firstOrNull { it.day == day } ?: reports?.firstOrNull()
     if (reports != null && reports.size > 1) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                reports.take(4).forEach { FilterChip(it == report, { onDay(it.day) }, { Text(dayLabel(it.day)) }) }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                reports.forEach { FilterChip(it == report, { onDay(it.day) }, { Text(dayLabel(it.day)) }) }
             }
         }
     }
