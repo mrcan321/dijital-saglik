@@ -6,6 +6,7 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!--
         testOnly KALDIRILMAMALI. Acil çıkış komutu (dpm remove-active-admin) yalnızca testOnly
@@ -21,6 +22,10 @@
             android:exported="false"
             android:launchMode="singleInstance"
             android:taskAffinity="" />
+
+        <receiver
+            android:name=".device.RingStopReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".AdminReceiver"

@@ -1,34 +1,50 @@
 package io.github.mrcan321.dijitalsaglik.device
 
+import android.media.AudioManager
 import android.os.PowerManager
 import android.util.Log
 import io.github.mrcan321.dijitalsaglik.App
 import io.github.mrcan321.dijitalsaglik.GuardService
 import io.github.mrcan321.dijitalsaglik.LocalState
 import io.github.mrcan321.dijitalsaglik.TAG
+import io.github.mrcan321.dijitalsaglik.cloud.Ack
 import io.github.mrcan321.dijitalsaglik.cloud.DeviceDoc
 import io.github.mrcan321.dijitalsaglik.cloud.EventType
+import io.github.mrcan321.dijitalsaglik.cloud.Message
 import io.github.mrcan321.dijitalsaglik.cloud.UsageReport
 import io.github.mrcan321.dijitalsaglik.core.AUTO_GRANT_MINUTES
 import io.github.mrcan321.dijitalsaglik.core.AppEntry
 import io.github.mrcan321.dijitalsaglik.core.AppKind
+import io.github.mrcan321.dijitalsaglik.core.Bonus
 import io.github.mrcan321.dijitalsaglik.core.Evaluation
+import io.github.mrcan321.dijitalsaglik.core.InstantLock
+import io.github.mrcan321.dijitalsaglik.core.OfflineCode
 import io.github.mrcan321.dijitalsaglik.core.Policy
+import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RequestKind
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
 import io.github.mrcan321.dijitalsaglik.core.RuleEngine
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
+import io.github.mrcan321.dijitalsaglik.core.TargetType
+import io.github.mrcan321.dijitalsaglik.core.TimeTarget
+import io.github.mrcan321.dijitalsaglik.core.TimeWarning
 import io.github.mrcan321.dijitalsaglik.core.UsageDay
 import io.github.mrcan321.dijitalsaglik.core.UsageInterval
 import io.github.mrcan321.dijitalsaglik.core.autoGrantCandidate
+import io.github.mrcan321.dijitalsaglik.core.bonusGrantsFor
+import io.github.mrcan321.dijitalsaglik.core.dueWarnings
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
 import io.github.mrcan321.dijitalsaglik.core.formatRemaining
 import io.github.mrcan321.dijitalsaglik.core.grantsFor
+import io.github.mrcan321.dijitalsaglik.core.isActive
 import io.github.mrcan321.dijitalsaglik.core.isApproved
+import io.github.mrcan321.dijitalsaglik.core.isInForce
 import io.github.mrcan321.dijitalsaglik.core.restoreLostUsage
 import io.github.mrcan321.dijitalsaglik.core.staleExtraTime
 import io.github.mrcan321.dijitalsaglik.release
 import io.github.mrcan321.dijitalsaglik.ui.LockActivity
+import io.github.mrcan321.dijitalsaglik.ui.clock
+import io.github.mrcan321.dijitalsaglik.ui.untilText
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +62,7 @@ import kotlin.concurrent.withLock
  * [LocalState]'e yazılıp [wake] ile haber verilir.
  */
 class Supervisor(private val app: App) {
+    val ringer = Ringer(app)
     private val wakeUp = Channel<Unit>(Channel.CONFLATED)
     private val _evaluation = MutableStateFlow<Evaluation?>(null)
     val evaluation: StateFlow<Evaluation?> = _evaluation.asStateFlow()
@@ -68,9 +85,22 @@ class Supervisor(private val app: App) {
     private var lastUsageWrite = 0L
     private var appsJustChanged = false
     private var publishedApps: List<InstalledApp>? = null
+    private var publishedSecret: String? = null
+    private var sentAck: Ack? = null
+    private var shownWarnings: Map<String, Int> = emptyMap()
+    private var shownLockId: String? = null
+
+    @Volatile
+    private var userPresent = false
 
     fun wake() {
         wakeUp.trySend(Unit)
+    }
+
+    /** Ekran açıldı: kilit sürüyorsa kilit ekranı yeniden gösterilir. */
+    fun onUserPresent() {
+        userPresent = true
+        wake()
     }
 
     fun onAppsChanged() {
@@ -110,7 +140,17 @@ class Supervisor(private val app: App) {
         app.protection.apply()
         val installed = app.catalog.load(emptySet()).mapTo(HashSet()) { it.packageName }
         app.store.update {
-            it.copy(managerUid = managerUid, managerName = managerName, released = false, baseline = installed)
+            it.copy(
+                managerUid = managerUid,
+                managerName = managerName,
+                released = false,
+                baseline = installed,
+                // Eski yönetici eski anahtarı biliyor.
+                codeSecret = OfflineCode.newSecret(),
+                codeBonuses = emptyList(),
+                usedCodes = emptySet(),
+                wrongCodes = 0,
+            )
         }
         appsChanged = true
         syncAllLocks = true
@@ -122,6 +162,103 @@ class Supervisor(private val app: App) {
     fun onPolicy(policy: Policy) {
         app.store.update { it.copy(policy = policy) }
         wake()
+    }
+
+    fun onControl(control: RemoteControl) {
+        val before = app.store.value.activeControl
+        app.store.update { it.copy(control = control) }
+        val state = app.store.value
+        if (!state.isSupervised) return
+        announce(before, state.activeControl, state.managerName ?: "Yöneticin")
+        ringer.handle(control.ring)
+        wake()
+    }
+
+    private fun announce(before: RemoteControl, after: RemoteControl, manager: String) {
+        val now = System.currentTimeMillis()
+        val lock = after.lock?.takeIf { it.isInForce(now) }
+        if (lock?.id != before.lock?.id) app.notifier.cancel(LOCK_NOTICE)
+        if (lock != null && lock.id != before.lock?.id && lock.startsAtMillis > now) {
+            app.notifier.countdown(LOCK_NOTICE, "$manager telefonunu kilitliyor", lockNotice(lock), lock.startsAtMillis)
+        }
+        if (lock == null && before.lock?.isActive(now) == true) {
+            app.notifier.info(LOCK_NOTICE, "Kilit açıldı", "$manager telefonunu açtı.")
+        }
+        val known = before.blocks.mapTo(HashSet()) { it.id }
+        after.blocks.filter { it.id !in known && it.isActive(now) }.forEach {
+            app.notifier.info(it.id, "${it.label} kapatıldı", "$manager kapattı. ${untilText(it.untilMillis)}")
+        }
+        val current = after.blocks.mapTo(HashSet()) { it.id }
+        before.blocks.filter { it.id !in current && it.isActive(now) }.forEach {
+            app.notifier.info(it.id, "${it.label} açıldı", "$manager uygulamayı yeniden açtı.")
+        }
+    }
+
+    private fun lockNotice(lock: InstantLock): String =
+        listOf("İşini toparla. ${untilText(lock.untilMillis)}", lock.note).filter { it.isNotEmpty() }.joinToString("\n")
+
+    fun onBonuses(bonuses: List<Bonus>) {
+        app.store.update { it.copy(bonuses = bonuses) }
+        val state = app.store.value
+        if (!state.isSupervised) return
+        bonuses.filter { System.currentTimeMillis() - it.givenAtMillis < BONUS_NEWS_MILLIS }.forEach { bonus ->
+            app.store.once("bonus-${bonus.id}") {
+                app.notifier.info(
+                    "bonus-${bonus.id}",
+                    "${state.managerName ?: "Yöneticin"} ${formatMinutes(bonus.minutes)} verdi",
+                    listOf(bonus.label, bonus.note).filter { it.isNotEmpty() }.joinToString(": "),
+                )
+            }
+        }
+        wake()
+    }
+
+    fun onMessages(messages: List<Message>) {
+        val sender = app.store.value.managerName ?: "Yöneticin"
+        messages.asReversed().filter { it.fromManager }.forEach { message ->
+            app.store.once("mesaj-${message.id}") { app.notifier.message(null, sender, message.text) }
+        }
+    }
+
+    sealed interface CodeResult {
+        data object Opened : CodeResult
+        data class TimeGiven(val minutes: Int) : CodeResult
+        data object NothingToOpen : CodeResult
+        data object Wrong : CodeResult
+        data class Blocked(val untilMillis: Long) : CodeResult
+    }
+
+    /** Yöneticinin telefonda söylediği kodu uygular. İnternet gerekmez. */
+    @Synchronized
+    fun enterCode(typed: String): CodeResult {
+        val state = app.store.value
+        val now = System.currentTimeMillis()
+        if (now < state.codesBlockedUntil) return CodeResult.Blocked(state.codesBlockedUntil)
+        val match = state.codeSecret?.let { OfflineCode.verify(it, typed, now, state.usedCodes) }
+        if (match == null) {
+            val wrong = state.wrongCodes + 1
+            val blocked = wrong >= MAX_WRONG_CODES
+            app.store.update {
+                it.copy(wrongCodes = if (blocked) 0 else wrong, codesBlockedUntil = if (blocked) now + CODE_PAUSE_MILLIS else 0)
+            }
+            return if (blocked) CodeResult.Blocked(now + CODE_PAUSE_MILLIS) else CodeResult.Wrong
+        }
+        val lock = state.activeControl.lock?.takeIf { it.isInForce(now) }
+        if (match.action == 0 && lock == null) return CodeResult.NothingToOpen
+        app.store.update {
+            val used = it.copy(usedCodes = (it.usedCodes + match.useKey).toList().takeLast(20).toSet(), wrongCodes = 0)
+            if (match.action == 0) {
+                used.copy(openedLockId = lock?.id)
+            } else {
+                val bonus = Bonus("kod-$now", TimeTarget(TargetType.DEVICE), match.action, now, "Telefonun tamamı")
+                used.copy(codeBonuses = (listOf(bonus) + it.codeBonuses).take(20))
+            }
+        }
+        val detail = if (match.action == 0) "Kilit kodla açıldı." else "Kodla ${formatMinutes(match.action)} açıldı."
+        app.scope.launch { runCatching { app.cloud.reportEvent(EventType.CODE_USED, detail = detail) } }
+        app.notifier.cancel(LOCK_NOTICE)
+        wake()
+        return if (match.action == 0) CodeResult.Opened else CodeResult.TimeGiven(match.action)
     }
 
     fun onRequests(requests: List<SupervisionRequest>) {
@@ -173,8 +310,10 @@ class Supervisor(private val app: App) {
         lastTick = nowMillis
 
         val entries = entriesFor(apps, usage.mapTo(HashSet()) { it.packageName })
+        val bonuses = (state.bonuses + state.codeBonuses).bonusGrantsFor(day)
         fun evaluate(requests: List<SupervisionRequest>) = RuleEngine.evaluate(
-            now, zone, state.policy, entries, usage, requests.grantsFor(day), consumed, tracker.foreground, usageAccess,
+            now, zone, state.policy, entries, usage, requests.grantsFor(day) + bonuses, consumed, tracker.foreground, usageAccess,
+            state.activeControl,
         )
 
         var requests = state.requests
@@ -197,7 +336,7 @@ class Supervisor(private val app: App) {
             evaluation = evaluate(requests)
         }
 
-        val liveGrants = requests.grantsFor(day).mapTo(HashSet()) { it.id }
+        val liveGrants = (requests.grantsFor(day) + bonuses).mapTo(HashSet()) { it.id }
         app.store.update { current ->
             // Bu sırada sunucudan yeni istek listesi gelmiş olabilir; onun üzerine yazma.
             val merged = if (current.requests == state.requests) requests else current.requests
@@ -210,12 +349,20 @@ class Supervisor(private val app: App) {
 
         val justClosed = applyLocks(evaluation)
         _evaluation.value = evaluation
-        tracker.foreground.firstOrNull { it in justClosed }?.let(::showLockScreen)
+        val screenOn = app.getSystemService(PowerManager::class.java).isInteractive
+        if (evaluation.lockActive) {
+            showPhoneLock(evaluation.lock!!, screenOn)
+        } else {
+            shownLockId = null
+            tracker.foreground.firstOrNull { it in justClosed }?.let(::showLockScreen)
+            if (screenOn) warn(now, zone, state.policy, evaluation, tracker.foreground, apps)
+        }
+        userPresent = false
         askApprovalForNewApps(state, apps)
         upload(evaluation, nowMillis)
+        answerCommands()
         app.notifier.updateStatus(statusText(evaluation))
 
-        val screenOn = app.getSystemService(PowerManager::class.java).isInteractive
         val longest = if (screenOn) TICK_SCREEN_ON_MILLIS else TICK_SCREEN_OFF_MILLIS
         return evaluation.recheckInMillis.coerceIn(MIN_TICK_MILLIS, longest)
     }
@@ -273,6 +420,60 @@ class Supervisor(private val app: App) {
         suspended.removeAll(toOpen - stillClosed)
         suspended += toClose - refused
         return toClose - refused
+    }
+
+    /** Kilit başlayınca ve kilitliyken ekran her açıldığında gösterilir. Telefon görüşmesi bölünmez. */
+    private fun showPhoneLock(lock: InstantLock, screenOn: Boolean) {
+        if (!screenOn || (lock.id == shownLockId && !userPresent)) return
+        val mode = app.getSystemService(AudioManager::class.java).mode
+        if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE) return
+        shownLockId = lock.id
+        app.notifier.cancel(LOCK_NOTICE)
+        showLockScreen("")
+    }
+
+    private fun warn(
+        now: Instant,
+        zone: ZoneId,
+        policy: Policy,
+        evaluation: Evaluation,
+        foreground: Set<String>,
+        apps: List<InstalledApp>,
+    ) {
+        val result = dueWarnings(now, zone, policy, evaluation, foreground, shownWarnings)
+        shownWarnings = result.shown
+        result.warnings.forEach { warning ->
+            when (warning) {
+                is TimeWarning.AppEnding -> {
+                    val label = apps.firstOrNull { it.packageName == warning.packageName }?.label ?: "Bu uygulama"
+                    app.notifier.warning(
+                        warning.key, "$label: ${formatRemaining(warning.remainingMillis)} kaldı", "Süre dolunca kapanacak.", warning.isLast,
+                    )
+                }
+                is TimeWarning.WindowStarting -> app.notifier.warning(
+                    warning.key,
+                    "${warning.window.name} kilidi ${formatRemaining(warning.startsAt.toEpochMilli() - now.toEpochMilli())} sonra başlıyor",
+                    "Saat ${clock(warning.startsAt)} olunca uygulamalar kapanacak.",
+                    warning.isLast,
+                )
+            }
+        }
+    }
+
+    /** Yöneticiye komutların ulaştığını bildirir ve açma kodunun anahtarını paylaşır. */
+    private fun answerCommands() {
+        if (app.cloud.uid == null) return
+        if (app.store.value.codeSecret == null) app.store.update { it.copy(codeSecret = OfflineCode.newSecret()) }
+        val state = app.store.value
+        if (state.codeSecret != publishedSecret) {
+            publishedSecret = state.codeSecret
+            app.cloud.publishSecret(state.codeSecret!!)
+        }
+        val ack = Ack(state.control.lock?.id, state.lastRingId, ringer.stoppedId, state.openedLockId)
+        if (ack != sentAck) {
+            sentAck = ack
+            app.cloud.reportAck(ack)
+        }
     }
 
     private fun showLockScreen(packageName: String) {
@@ -364,6 +565,7 @@ class Supervisor(private val app: App) {
         val window = evaluation.activeWindows.firstOrNull { it.window.wholePhone }
         val limit = evaluation.totalLimitMillis
         return when {
+            evaluation.lockActive -> "${app.store.value.managerName ?: "Yöneticin"} telefonu kilitledi"
             window != null -> "${window.window.name} kilidi sürüyor"
             limit == null -> "Kurallar işliyor"
             limit <= evaluation.totalUsedMillis -> "Bugünkü ekran süresi doldu"
@@ -381,5 +583,9 @@ class Supervisor(private val app: App) {
         const val REPORT_TIMEOUT_MILLIS = 30_000L
         const val UPLOAD_EVERY_MILLIS = 5 * 60_000L
         const val USAGE_WRITE_EVERY_MILLIS = 60_000L
+        const val LOCK_NOTICE = "anlik-kilit"
+        const val BONUS_NEWS_MILLIS = 12 * 3_600_000L
+        const val MAX_WRONG_CODES = 5
+        const val CODE_PAUSE_MILLIS = 5 * 60_000L
     }
 }

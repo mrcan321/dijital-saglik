@@ -10,6 +10,8 @@ fun describePolicyChanges(old: Policy, new: Policy, appLabel: (String) -> String
     changed("Sıfırlanma saati", formatClock(old.resetMinute), formatClock(new.resetMinute))
     changed("Cevapsız istek bekleme süresi", formatMinutes(old.noAnswerWaitMinutes), formatMinutes(new.noAnswerWaitMinutes))
 
+    changed("Süre bitmeden uyarı", formatWarnings(old.warnMinutes), formatWarnings(new.warnMinutes))
+
     (old.appLimits.keys + new.appLimits.keys).sortedBy(appLabel).forEach {
         changed(appLabel(it), formatLimit(old.appLimits[it]), formatLimit(new.appLimits[it]))
     }
@@ -47,6 +49,8 @@ fun describePolicyChanges(old: Policy, new: Policy, appLabel: (String) -> String
 
     addSetChanges("Her zaman açık", old.alwaysOpen, new.alwaysOpen, "eklenir", "çıkar", appLabel)
     addSetChanges("Her zaman açık", new.notAlwaysOpen, old.notAlwaysOpen, "eklenir", "çıkar", appLabel)
+    addSetChanges("Anlık kilitte açık", old.lockOpen, new.lockOpen, "eklenir", "çıkar", appLabel)
+    addSetChanges("Anlık kilitte açık", new.lockNotOpen, old.lockNotOpen, "eklenir", "çıkar", appLabel)
     addSetChanges("Yeni uygulama onayı", old.approvedApps, new.approvedApps, "onaylanır", "onayı kalkar", appLabel)
     addSetChanges("Tümüyle kapalı", old.blockedApps, new.blockedApps, "eklenir", "çıkar", appLabel)
 }

@@ -9,15 +9,23 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import io.github.mrcan321.dijitalsaglik.BuildConfig
 import io.github.mrcan321.dijitalsaglik.TAG
+import io.github.mrcan321.dijitalsaglik.core.Bonus
 import io.github.mrcan321.dijitalsaglik.core.CoreJson
+import io.github.mrcan321.dijitalsaglik.core.InstantBlock
+import io.github.mrcan321.dijitalsaglik.core.InstantLock
 import io.github.mrcan321.dijitalsaglik.core.Policy
+import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
+import io.github.mrcan321.dijitalsaglik.core.RingCommand
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
+import io.github.mrcan321.dijitalsaglik.core.isActive
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
@@ -118,12 +126,12 @@ class Cloud(context: Context) {
     }
 
     /** Olayı yazar ve sunucuya ulaşmasını bekler. Beklemekten vazgeçilse bile kayıt kuyrukta kalır. */
-    suspend fun reportEvent(type: EventType, protection: String? = null): Boolean {
+    suspend fun reportEvent(type: EventType, protection: String? = null, detail: String = ""): Boolean {
         val uid = uid ?: return false
         val batch = db.batch()
         batch.set(
             device(uid).collection("events").document(),
-            mapOf("type" to type.name, "at" to System.currentTimeMillis()),
+            mapOf("type" to type.name, "at" to System.currentTimeMillis(), "detail" to detail),
         )
         if (protection != null) {
             batch.update(
@@ -157,6 +165,12 @@ class Cloud(context: Context) {
         device(it).collection("requests").document(requestId).update("status", RequestStatus.EXPIRED.name)
     }
 
+    fun reportAck(ack: Ack) = quietly { device(it).update("ack", ack.toMap()) }
+
+    fun publishSecret(secret: String) = quietly {
+        device(it).collection("state").document("secret").set(mapOf("secret" to secret, "updatedAt" to now))
+    }
+
     // --- Yönetici telefonu ---
 
     /** @return eşleşen telefonun adı */
@@ -185,6 +199,8 @@ class Cloud(context: Context) {
         }
         val policy = policyRef(deviceUid)
         if (!policy.get(Source.SERVER).await().exists()) savePolicy(deviceUid, Policy())
+        // Önceki yönetici döneminden kalmış bir kilit yeni eşleşmede geri gelmesin.
+        controlRef(deviceUid).set(mapOf("lock" to null, "blocks" to "[]", "ring" to null, "updatedAt" to now)).await()
         return pairing.getString("deviceName") ?: "Telefon"
     }
 
@@ -260,6 +276,55 @@ class Cloud(context: Context) {
         batch.commit().await()
     }
 
+    /** Kilitler; [lock] `null` ise kilidi açar. İnternet yoksa kuyruğa girmez, hata verir: saatler sonra gelen kilit şaşırtır. */
+    suspend fun setLock(deviceUid: String, lock: InstantLock?) = control(deviceUid) { mapOf("lock" to lock?.toMap()) }
+
+    /** @param ring `null` ise susturur */
+    suspend fun setRing(deviceUid: String, ring: RingCommand?) =
+        control(deviceUid) { mapOf("ring" to ring?.let { mapOf("id" to it.id, "sentAtMillis" to it.sentAtMillis) }) }
+
+    suspend fun changeBlocks(deviceUid: String, change: (List<InstantBlock>) -> List<InstantBlock>) = control(deviceUid) { current ->
+        val live = current().blocks.filter { it.isActive(System.currentTimeMillis()) }
+        mapOf("blocks" to CoreJson.encodeToString(BLOCKS, change(live)))
+    }
+
+    private suspend fun control(deviceUid: String, change: (current: () -> RemoteControl) -> Map<String, Any?>) {
+        signIn()
+        val ref = controlRef(deviceUid)
+        val done = try {
+            withTimeoutOrNull(COMMAND_TIMEOUT) {
+                db.runTransaction { tx ->
+                    // Firestore aynı işlemde önce okuma, sonra yazma ister; okuma yalnızca gereken komutta yapılır.
+                    tx.set(ref, change { tx.get(ref).toControl() } + ("updatedAt" to now), SetOptions.merge())
+                    true
+                }.await()
+            }
+        } catch (e: FirebaseFirestoreException) {
+            Log.w(TAG, "Komut gönderilemedi", e)
+            if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                throw CloudException("Kendi telefonun kilitliyken veya kilitlenmek üzereyken başkasını kilitleyemezsin.")
+            }
+            null
+        }
+        if (done != true) throw CloudException("Gönderilemedi. İnternet bağlantını kontrol edip yeniden dene.")
+    }
+
+    suspend fun giveBonus(deviceUid: String, bonus: Bonus) {
+        device(deviceUid).collection("bonuses").document(bonus.id).set(
+            mapOf(
+                "targetType" to bonus.target.type.name,
+                "targetId" to bonus.target.id,
+                "label" to bonus.label,
+                "minutes" to bonus.minutes,
+                "note" to bonus.note,
+                "at" to now,
+            ),
+        ).await()
+    }
+
+    fun secret(deviceUid: String): Flow<String?> =
+        device(deviceUid).collection("state").document("secret").snapshots { it.getString("secret") }
+
     suspend fun requestRelease(deviceUid: String) {
         device(deviceUid).update("releaseRequestedAt", now).await()
     }
@@ -270,6 +335,46 @@ class Cloud(context: Context) {
 
     // --- Ortak ---
 
+    fun control(deviceUid: String): Flow<RemoteControl> = controlRef(deviceUid).snapshots { it.toControl() }
+
+    fun bonuses(deviceUid: String): Flow<List<Bonus>> =
+        device(deviceUid).collection("bonuses").orderBy("at", Query.Direction.DESCENDING).limit(20)
+            .snapshots { result -> result.documents.mapNotNull { it.toBonus() } }
+
+    /** Son 7 günün mesajları, yeniden eskiye. Daha eskileri siler. */
+    fun messages(deviceUid: String, managerUid: String): Flow<List<Message>> =
+        messageQuery(deviceUid, managerUid).snapshots { cleanMessages(it) }
+
+    suspend fun fetchMessages(deviceUid: String, managerUid: String): List<Message> =
+        cleanMessages(messageQuery(deviceUid, managerUid).get(Source.SERVER).await())
+
+    // Yönetici koşulu, sonraki yöneticinin eski yazışmaları görmesini engelleyen güvenlik kuralının gereği.
+    private fun messageQuery(deviceUid: String, managerUid: String) =
+        device(deviceUid).collection("messages").whereEqualTo("managerUid", managerUid)
+
+    private fun cleanMessages(result: QuerySnapshot): List<Message> {
+        val oldest = System.currentTimeMillis() - MESSAGE_DAYS * 86_400_000L
+        val (fresh, old) = result.documents.mapNotNull { doc -> doc.toMessage()?.let { doc to it } }
+            .partition { (_, message) -> message.atMillis >= oldest }
+        // Sunucu saati biraz geride olabilir, o yüzden silmek için bir saat daha beklenir.
+        old.filter { (_, message) -> message.atMillis < oldest - 3_600_000L }.forEach { (doc, _) ->
+            doc.reference.delete().addOnFailureListener { Log.w(TAG, "Eski mesaj silinemedi", it) }
+        }
+        return fresh.map { it.second }.sortedByDescending { it.atMillis }
+    }
+
+    /** İnternet yoksa kuyrukta bekler ve sonra gider. */
+    fun sendMessage(deviceUid: String, managerUid: String, text: String) = quietly { uid ->
+        device(deviceUid).collection("messages").document().set(
+            mapOf(
+                "from" to if (uid == deviceUid) "device" else "manager",
+                "managerUid" to managerUid,
+                "text" to text.take(MESSAGE_LENGTH),
+                "at" to now,
+            ),
+        )
+    }
+
     /** İnternetsizken yazılıp kuyrukta kalanların (örneğin çıkış bildiriminin) gitmesini bekler. */
     suspend fun flush() {
         if (uid != null) withTimeoutOrNull(30.seconds) { db.waitForPendingWrites().await() }
@@ -277,6 +382,7 @@ class Cloud(context: Context) {
 
     private fun device(uid: String) = db.document("devices/$uid")
     private fun policyRef(uid: String) = device(uid).collection("state").document("policy")
+    private fun controlRef(uid: String) = device(uid).collection("state").document("control")
     private fun policyMap(policy: Policy) = mapOf("json" to policy.toJson(), "updatedAt" to now)
     private fun managedQuery(uid: String) = db.collection("devices").whereEqualTo("managerUid", uid)
     private fun requestQuery(uid: String) =
@@ -319,6 +425,9 @@ class Cloud(context: Context) {
     companion object {
         const val CODE_LENGTH = 8
         const val CODE_VALID_MINUTES = 10
+        const val MESSAGE_DAYS = 7
+        const val MESSAGE_LENGTH = 500
+        private val COMMAND_TIMEOUT = 10.seconds
 
         /** Karıştırılan harf ve rakamlar (0/O, 1/I) yok. */
         private const val CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"

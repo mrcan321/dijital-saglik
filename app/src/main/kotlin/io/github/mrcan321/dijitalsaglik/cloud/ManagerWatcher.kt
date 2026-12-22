@@ -25,6 +25,7 @@ class ManagerWatcher(private val app: App) {
                             devices.forEach { device ->
                                 launch { app.cloud.requests(device.id).collect { notifyRequests(device, it) } }
                                 launch { app.cloud.events(device.id).collect { notifyEvents(device, it) } }
+                                launch { app.cloud.messages(device.id, uid).collect { notifyMessages(device, it) } }
                             }
                         }
                     }
@@ -44,6 +45,7 @@ class ManagerWatcher(private val app: App) {
         app.cloud.fetchManagedDevices(uid).forEach { device ->
             notifyRequests(device, app.cloud.fetchRequests(device.id))
             notifyEvents(device, app.cloud.fetchEvents(device.id))
+            notifyMessages(device, app.cloud.fetchMessages(device.id, uid))
             notifySilence(device)
         }
     }
@@ -81,9 +83,16 @@ class ManagerWatcher(private val app: App) {
                 "${device.name}: koruma kaldırıldı" to "Telefon yönetim yetkisi kalktı, büyük olasılıkla acil ADB çıkışı kullanıldı."
             EventType.USAGE_ACCESS_OFF ->
                 "${device.name}: kullanım erişimi kapatıldı" to "Süre ölçülemediği için erişim açılana kadar uygulamalar kilitli."
+            EventType.CODE_USED -> "${device.name}: açma kodu kullanıldı" to event.detail
             EventType.MANAGER_RELEASE -> return@forEach
         }
         once("olay-${event.id}") { app.notifier.alert(device.id, event.id, title, text) }
+    }
+
+    private fun notifyMessages(device: DeviceDoc, messages: List<Message>) {
+        messages.asReversed().filter { !it.fromManager }.forEach { message ->
+            once("mesaj-${message.id}") { app.notifier.message(device.id, device.name, message.text) }
+        }
     }
 
     private fun notifySilence(device: DeviceDoc) {
@@ -99,15 +108,10 @@ class ManagerWatcher(private val app: App) {
         }
     }
 
-    private fun once(id: String, notify: () -> Unit) {
-        if (id in app.store.value.notified) return
-        notify()
-        app.store.update { it.copy(notified = (it.notified + id).toList().takeLast(NOTIFIED_MEMORY).toSet()) }
-    }
+    private fun once(id: String, notify: () -> Unit) = app.store.once(id, notify)
 
     companion object {
         private const val SILENCE_CHECK_MILLIS = 15 * 60_000L
-        private const val NOTIFIED_MEMORY = 500
 
         fun isSilent(device: DeviceDoc, afterHours: Int): Boolean {
             val lastSeen = device.lastSeenMillis ?: return false

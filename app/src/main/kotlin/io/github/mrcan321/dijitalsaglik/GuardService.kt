@@ -26,7 +26,10 @@ class GuardService : Service() {
     private val supervisor get() = app.supervisor
 
     private val screenReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = supervisor.wake()
+        override fun onReceive(context: Context, intent: Intent) = when (intent.action) {
+            Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> supervisor.onUserPresent()
+            else -> supervisor.wake()
+        }
     }
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = supervisor.onAppsChanged()
@@ -74,6 +77,13 @@ class GuardService : Service() {
         scope.launch { supervisor.run() }
         keepTrying("telefon belgesi") { app.cloud.ownDevice(app.cloud.signIn()).collect(supervisor::onDeviceDoc) }
         keepTrying("kurallar") { app.cloud.policy(app.cloud.signIn()).filterNotNull().collect(supervisor::onPolicy) }
+        keepTrying("komutlar") { app.cloud.control(app.cloud.signIn()).collect(supervisor::onControl) }
+        keepTrying("bonus süreler") { app.cloud.bonuses(app.cloud.signIn()).collect(supervisor::onBonuses) }
+        keepTrying("mesajlar") {
+            app.store.state.map { it.managerUid }.distinctUntilChanged().collectLatest { manager ->
+                if (manager != null) app.cloud.messages(app.cloud.signIn(), manager).collect(supervisor::onMessages)
+            }
+        }
         keepTrying("istekler") { app.cloud.requests(app.cloud.signIn()).collect(supervisor::onRequests) }
     }
 

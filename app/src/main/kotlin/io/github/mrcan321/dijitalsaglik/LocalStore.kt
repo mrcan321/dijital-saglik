@@ -3,8 +3,10 @@ package io.github.mrcan321.dijitalsaglik
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import io.github.mrcan321.dijitalsaglik.core.Bonus
 import io.github.mrcan321.dijitalsaglik.core.CoreJson
 import io.github.mrcan321.dijitalsaglik.core.Policy
+import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.UsageInterval
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +31,18 @@ data class LocalState(
     val requests: List<SupervisionRequest> = emptyList(),
     val consumedByGrant: Map<String, Long> = emptyMap(),
     val lastAutoGrantDay: String? = null,
+    /** Yöneticinin son komutları. Telefon internetsiz yeniden başlasa da kilit sürer. */
+    val control: RemoteControl = RemoteControl(),
+    /** Kodla veya ADB çıkışıyla açılmış kilit; sunucuda dursa da artık uygulanmaz. */
+    val openedLockId: String? = null,
+    val lastRingId: String? = null,
+    val bonuses: List<Bonus> = emptyList(),
+    /** İnternetsiz açma koduyla açılan süreler. */
+    val codeBonuses: List<Bonus> = emptyList(),
+    val codeSecret: String? = null,
+    val usedCodes: Set<String> = emptySet(),
+    val wrongCodes: Int = 0,
+    val codesBlockedUntil: Long = 0,
 
     // Yönetici telefonu
     val isManager: Boolean = false,
@@ -41,6 +55,7 @@ data class LocalState(
     val notified: Set<String> = emptySet(),
 ) {
     val isSupervised: Boolean get() = managerUid != null && !released
+    val activeControl: RemoteControl get() = if (control.lock?.id == openedLockId) control.copy(lock = null) else control
 }
 
 class LocalStore(context: Context) {
@@ -72,6 +87,13 @@ class LocalStore(context: Context) {
         write(file, CoreJson.encodeToString(LocalState.serializer(), next))
     }
 
+    /** Aynı bildirimi iki kez göstermemek için: [id] ilk kez geliyorsa [action] çalışır. */
+    fun once(id: String, action: () -> Unit) {
+        if (id in value.notified) return
+        action()
+        update { it.copy(notified = (it.notified + id).toList().takeLast(NOTIFIED_MEMORY).toSet()) }
+    }
+
     private fun write(target: AtomicFile, text: String) {
         val stream = target.startWrite()
         try {
@@ -90,5 +112,9 @@ class LocalStore(context: Context) {
     } catch (e: Exception) {
         Log.e(TAG, "Durum okunamadı, baştan başlanıyor", e)
         LocalState()
+    }
+
+    private companion object {
+        const val NOTIFIED_MEMORY = 500
     }
 }

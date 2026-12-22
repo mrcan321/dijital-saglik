@@ -53,6 +53,7 @@ import io.github.mrcan321.dijitalsaglik.core.formatWindow
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 @Composable
 fun MyTimeScreen(app: App, nav: Navigator) {
@@ -109,7 +110,7 @@ private fun PairingCard(app: App, state: LocalState, enabled: Boolean) {
 
     Section("Yöneticinle eşleş") {
         Text("Bu telefonun kurallarını başka biri kendi telefonundan belirleyecek. Eşleşince:")
-        Text("• Hangi uygulamayı ne kadar kullandığını ve yüklü uygulamalarını görür.\n• Mesajlarını, konumunu, ekranını veya girdiğin siteleri görmez.\n• Kuralları tek başına değiştiremezsin, ama değişiklik önerebilirsin.")
+        Text("• Hangi uygulamayı ne kadar kullandığını ve yüklü uygulamalarını görür.\n• İstediği an telefonunu kilitleyebilir, bir uygulamayı kapatabilir ve telefonunu çaldırabilir.\n• Başkalarıyla mesajlarını, konumunu, ekranını veya girdiğin siteleri görmez.\n• Kuralları tek başına değiştiremezsin, ama değişiklik önerebilirsin.")
         if (!app.cloud.available) {
             ErrorText("Firebase ayarı yok. google-services.json eklenip uygulama yeniden derlenmeli.")
             return@Section
@@ -158,6 +159,15 @@ private fun LazyListScope.supervised(evaluation: Evaluation, state: LocalState, 
     val policy = state.policy
     val labels = apps.associate { it.packageName to it.label }
 
+    evaluation.lock?.let { lock ->
+        item {
+            Section(if (evaluation.lockActive) "Telefonun kilitli" else "Telefonun birazdan kilitlenecek", highlight = true) {
+                if (lock.note.isNotEmpty()) Text("“${lock.note}”")
+                if (!evaluation.lockActive) Text("Saat ${clock(Instant.ofEpochMilli(lock.startsAtMillis))} olunca kilitlenir.")
+                Text(untilText(lock.untilMillis))
+            }
+        }
+    }
     item { TotalCard(evaluation) }
     evaluation.activeWindows.forEach { (window, until) ->
         item(key = "etkin-${window.id}") {
@@ -166,8 +176,15 @@ private fun LazyListScope.supervised(evaluation: Evaluation, state: LocalState, 
     }
     item {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = { nav.open(Screen.AskTime()) }) { Text("Ek süre iste") }
+            // Ek süre anlık kilidi açmaz.
+            Button(enabled = !evaluation.lockActive, onClick = { nav.open(Screen.AskTime()) }) { Text("Ek süre iste") }
             OutlinedButton(onClick = { nav.open(Screen.ProposeRules) }) { Text("Kural öner") }
+        }
+    }
+    item {
+        Section("Yöneticinle") {
+            SettingRow("Mesajlar", "", detail = "Kısa mesaj yaz veya gelenleri oku.") { nav.open(Screen.Messages()) }
+            SettingRow("Açma kodu gir", "", detail = "İnternetin yoksa yöneticini ara, söylediği kodu yaz.") { nav.open(Screen.EnterCode) }
         }
     }
     if (policy.groups.any { !it.limit.isUnlimited }) {
@@ -225,7 +242,7 @@ private fun LazyListScope.supervised(evaluation: Evaluation, state: LocalState, 
         item { Section("İsteklerim") { state.requests.take(8).forEach { RequestSummary(it) } } }
     }
     item {
-        Note("Kurallarını ${state.managerName ?: "yöneticin"} belirliyor. Uygulama bazında sürelerini ve yüklü uygulamalarını görür; mesajlarını, konumunu ve ekranını görmez.")
+        Note("Kurallarını ${state.managerName ?: "yöneticin"} belirliyor. Uygulama bazında sürelerini ve yüklü uygulamalarını görür; başkalarıyla mesajlarını, konumunu ve ekranını görmez.")
     }
 }
 
@@ -391,6 +408,8 @@ fun ProposeRulesScreen(app: App, nav: Navigator) {
 fun reasonText(reason: BlockReason): String = when (reason) {
     BlockReason.NotApproved -> "Yeni yüklendi, yöneticin henüz onaylamadı."
     BlockReason.BlockedByManager -> "Yöneticin bu uygulamayı kapattı."
+    is BlockReason.Locked -> "Yöneticin telefonu kilitledi. ${untilText(reason.until?.toEpochMilli())}"
+    is BlockReason.ClosedNow -> "Yöneticin şimdilik kapattı. ${untilText(reason.until?.toEpochMilli())}"
     BlockReason.UsageAccessLost -> "Kullanım erişimi kapalı. Erişim açılınca uygulamalar da açılır."
     is BlockReason.AppLimit ->
         if (reason.limitMinutes == 0) "Bugün kapalı." else "Bugünkü ${formatMinutes(reason.limitMinutes)} süresi doldu."

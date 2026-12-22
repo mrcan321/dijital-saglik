@@ -48,8 +48,10 @@ import io.github.mrcan321.dijitalsaglik.core.WeekLimit
 import io.github.mrcan321.dijitalsaglik.core.formatClock
 import io.github.mrcan321.dijitalsaglik.core.formatLimit
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
+import io.github.mrcan321.dijitalsaglik.core.formatWarnings
 import io.github.mrcan321.dijitalsaglik.core.formatWindow
 import io.github.mrcan321.dijitalsaglik.core.isAlwaysOpen
+import io.github.mrcan321.dijitalsaglik.core.isOpenInLock
 import io.github.mrcan321.dijitalsaglik.core.shortDayName
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
 import java.time.DayOfWeek
@@ -66,6 +68,7 @@ fun LazyListScope.policyEditor(policy: Policy, apps: List<InstalledApp>, onChang
     item { AppLimitsSection(policy, limitable, ::label, onChange) }
     item { WindowsSection(policy, onChange) }
     item { AlwaysOpenSection(policy, limitable, onChange) }
+    item { LockOpenSection(policy, apps.filter { it.kind != AppKind.CORE }, onChange) }
     if (apps.any { !it.preinstalled }) item { NewAppsSection(policy, apps.filter { !it.preinstalled }, onChange) }
     item { BlockedSection(policy, limitable, ::label, onChange) }
 }
@@ -75,10 +78,12 @@ private fun TotalSection(policy: Policy, onChange: (Policy) -> Unit) {
     var editLimit by remember { mutableStateOf(false) }
     var editReset by remember { mutableStateOf(false) }
     var editWait by remember { mutableStateOf(false) }
+    var editWarnings by remember { mutableStateOf(false) }
     Section("Günlük toplam ekran süresi") {
         SettingRow("Süre", formatLimit(policy.totalLimit)) { editLimit = true }
         SettingRow("Süreler şu saatte sıfırlanır", formatClock(policy.resetMinute)) { editReset = true }
         SettingRow("İstek cevapsız sayılır", "${formatMinutes(policy.noAnswerWaitMinutes)} sonra") { editWait = true }
+        SettingRow("Süre bitmeden uyarı", formatWarnings(policy.warnMinutes)) { editWarnings = true }
         Note("Arama, SMS, harita ve banka uygulamaları toplam süreye sayılmaz ve süre dolunca açık kalır.")
     }
     if (editLimit) {
@@ -87,6 +92,7 @@ private fun TotalSection(policy: Policy, onChange: (Policy) -> Unit) {
     if (editReset) {
         TimeDialog("Sıfırlanma saati", policy.resetMinute, { editReset = false }) { onChange(policy.copy(resetMinute = it)) }
     }
+    if (editWarnings) WarningsDialog(policy.warnMinutes, { editWarnings = false }) { onChange(policy.copy(warnMinutes = it)) }
     if (editWait) {
         AlertDialog(
             onDismissRequest = { editWait = false },
@@ -104,6 +110,25 @@ private fun TotalSection(policy: Policy, onChange: (Policy) -> Unit) {
         )
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WarningsDialog(selected: List<Int>, onDismiss: () -> Unit, onChange: (List<Int>) -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Kaç dakika kala uyarılsın?") },
+    text = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Birden çok seçebilirsin. En küçüğü titreşimle gelir. Hiçbiri seçili değilse uyarı olmaz.")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (listOf(1, 2, 3, 5, 10, 15, 30) + selected).distinct().sorted().forEach { minutes ->
+                    val on = minutes in selected
+                    FilterChip(on, { onChange(if (on) selected - minutes else selected + minutes) }, { Text(formatMinutes(minutes)) })
+                }
+            }
+        }
+    },
+    confirmButton = { TextButton(onClick = onDismiss) { Text("Tamam") } },
+)
 
 @Composable
 private fun GroupsSection(policy: Policy, apps: List<InstalledApp>, onChange: (Policy) -> Unit) {
@@ -334,6 +359,24 @@ private fun AlwaysOpenSection(policy: Policy, apps: List<InstalledApp>, onChange
         AppPicker("Açık kalacaklar", apps, open.mapTo(HashSet()) { it.packageName }, onDismiss = { picking = false }) { chosen ->
             val byDefault = apps.filter { it.kind == AppKind.MAPS || it.kind == AppKind.BANK }.mapTo(HashSet()) { it.packageName }
             onChange(policy.copy(alwaysOpen = chosen - byDefault, notAlwaysOpen = byDefault - chosen))
+            picking = false
+        }
+    }
+}
+
+@Composable
+private fun LockOpenSection(policy: Policy, apps: List<InstalledApp>, onChange: (Policy) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    val open = apps.filter { policy.isOpenInLock(AppEntry(it.packageName, it.kind)) }
+    Section("Anlık kilitte açık kalacaklar") {
+        Note("Telefonu tek dokunuşla kilitlediğinde bunlar çalışır. Acil arama her zaman açıktır, Android arama uygulamasının kapatılmasına izin vermez.")
+        open.forEach { app -> UsageRow(app.label, "", app.packageName) }
+        AddButton("Listeyi değiştir") { picking = true }
+    }
+    if (picking) {
+        AppPicker("Anlık kilitte açık", apps, open.mapTo(HashSet()) { it.packageName }, onDismiss = { picking = false }) { chosen ->
+            val byDefault = apps.filter { it.kind == AppKind.PHONE }.mapTo(HashSet()) { it.packageName }
+            onChange(policy.copy(lockOpen = chosen - byDefault, lockNotOpen = byDefault - chosen))
             picking = false
         }
     }

@@ -24,7 +24,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +51,7 @@ import io.github.mrcan321.dijitalsaglik.cloud.DeviceDoc
 import io.github.mrcan321.dijitalsaglik.cloud.ManagerWatcher
 import io.github.mrcan321.dijitalsaglik.cloud.UsageReport
 import io.github.mrcan321.dijitalsaglik.core.Policy
+import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RequestKind
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
@@ -59,16 +60,18 @@ import io.github.mrcan321.dijitalsaglik.core.formatLimit
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
 import io.github.mrcan321.dijitalsaglik.core.formatUsed
 import io.github.mrcan321.dijitalsaglik.core.formatWindow
+import io.github.mrcan321.dijitalsaglik.core.isActive
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 /** Firestore dinleyicisini ekran açıkken tutar. İlk cevap gelene kadar `null` döner. */
 @Composable
-private fun <T> cloudState(app: App, vararg keys: Any, source: (uid: String) -> Flow<T>): T? {
+internal fun <T> cloudState(app: App, vararg keys: Any, source: (uid: String) -> Flow<T>): T? {
     val value by produceState<T?>(null, *keys) {
         while (app.cloud.available) {
             try {
@@ -87,6 +90,10 @@ private fun <T> cloudState(app: App, vararg keys: Any, source: (uid: String) -> 
 fun ManagedScreen(app: App, nav: Navigator) {
     val state by app.store.state.collectAsStateWithLifecycle()
     val devices = if (state.isManager) cloudState(app) { app.cloud.managedDevices(it) } else emptyList()
+    val ids = devices.orEmpty().map { it.id }
+    val controls = cloudState(app, ids) {
+        combine(ids.map { id -> app.cloud.control(id) }) { all -> ids.zip(all).toMap() }
+    }.orEmpty()
 
     Page(
         "Yönettiklerim",
@@ -103,14 +110,10 @@ fun ManagedScreen(app: App, nav: Navigator) {
                     Button(onClick = { nav.open(Screen.AddDevice) }) { Text("Telefon ekle") }
                 }
             }
-            else -> devices.forEach { device ->
-                item(key = device.id) {
-                    Section {
-                        UsageRow(device.name, "", detail = statusOf(device, state.silentAfterHours)) { nav.open(Screen.Device(device.id)) }
-                        if (device.protection == "released") {
-                            OutlinedButton(onClick = { app.launchQuietly { forget(device.id) } }) { Text("Listeden çıkar") }
-                        }
-                    }
+            else -> {
+                item { EveryoneSection(app, devices, controls) }
+                devices.forEach { device ->
+                    item(key = device.id) { DeviceCard(app, nav, device, controls[device.id], state.silentAfterHours) }
                 }
             }
         }
@@ -132,6 +135,28 @@ fun ManagedScreen(app: App, nav: Navigator) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DeviceCard(app: App, nav: Navigator, device: DeviceDoc, control: RemoteControl?, silentAfterHours: Int) {
+    val action = rememberAction()
+    val now = rememberNow()
+    val lock = currentLock(device, control, now)
+    Section(highlight = lock != null) {
+        UsageRow(device.name, "", detail = lock?.let { lockStatus(device, it, now) } ?: statusOf(device, silentAfterHours)) {
+            nav.open(Screen.Device(device.id))
+        }
+        when {
+            device.protection == "released" ->
+                OutlinedButton(onClick = { app.launchQuietly { forget(device.id) } }) { Text("Listeden çıkar") }
+            device.protection != "active" || control == null -> Unit
+            lock == null -> LockButtons(!action.busy) { action.run { app.cloud.setLock(device.id, it) } }
+            else -> Button(enabled = !action.busy, onClick = { action.run { app.cloud.setLock(device.id, null) } }) {
+                Text(if (lock.isActive(now)) "Kilidi aç" else "Kilitlemekten vazgeç")
+            }
+        }
+        ErrorText(action.error)
     }
 }
 
@@ -230,32 +255,38 @@ fun AddDeviceScreen(app: App, nav: Navigator) {
     }
 }
 
+enum class DeviceTab(val title: String) { CONTROL("Kontrol"), USAGE("Süreler"), REQUESTS("İstekler"), RULES("Kurallar") }
+
 @Composable
-fun DeviceScreen(app: App, nav: Navigator, deviceId: String) {
+fun DeviceScreen(app: App, nav: Navigator, deviceId: String, initialTab: DeviceTab) {
     val state by app.store.state.collectAsStateWithLifecycle()
     val device = cloudState(app, deviceId) { app.cloud.managedDevices(it) }?.firstOrNull { it.id == deviceId }
     val apps = cloudState(app, deviceId) { app.cloud.apps(deviceId) }.orEmpty()
     val requests = cloudState(app, deviceId) { app.cloud.requests(deviceId) }.orEmpty()
     val usage = cloudState(app, deviceId) { app.cloud.usage(deviceId) }
     val policy = cloudState(app, deviceId) { app.cloud.policy(deviceId) }
+    val control = cloudState(app, deviceId) { app.cloud.control(deviceId) }
     val labels = apps.associate { it.packageName to it.label }
     val pending = requests.filter { it.status == RequestStatus.PENDING }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
     var confirmRelease by remember { mutableStateOf(false) }
     var day by rememberSaveable { mutableStateOf<String?>(null) }
 
     Page(device?.name ?: "Telefon", onBack = nav::back) {
         item {
-            PrimaryTabRow(selectedTabIndex = tab) {
-                listOf("Süreler", if (pending.isEmpty()) "İstekler" else "İstekler (${pending.size})", "Kurallar")
-                    .forEachIndexed { index, title -> Tab(tab == index, { tab = index }, text = { Text(title) }) }
+            PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 0.dp) {
+                DeviceTab.entries.forEach {
+                    val title = if (it == DeviceTab.REQUESTS && pending.isNotEmpty()) "${it.title} (${pending.size})" else it.title
+                    Tab(tab == it, { tab = it }, text = { Text(title) })
+                }
             }
         }
         if (device != null) item { Note(statusOf(device, state.silentAfterHours)) }
         when (tab) {
-            0 -> usageTab(usage, day, labels) { day = it }
-            1 -> requestsTab(app, deviceId, requests, policy, labels)
-            else -> {
+            DeviceTab.CONTROL -> if (device != null) controlTab(app, nav, device, control, policy, apps)
+            DeviceTab.USAGE -> usageTab(usage, day, labels) { day = it }
+            DeviceTab.REQUESTS -> requestsTab(app, deviceId, requests, policy, labels)
+            DeviceTab.RULES -> {
                 item { RulesSummary(policy, labels) { nav.open(Screen.EditRules(deviceId)) } }
                 if (device?.protection == "active") {
                     item { TextButton(onClick = { confirmRelease = true }) { Text("Denetimi bitir") } }

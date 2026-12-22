@@ -9,6 +9,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +24,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -36,6 +39,8 @@ import io.github.mrcan321.dijitalsaglik.core.BlockReason
 import io.github.mrcan321.dijitalsaglik.core.TargetType
 import io.github.mrcan321.dijitalsaglik.core.TimeTarget
 import io.github.mrcan321.dijitalsaglik.core.isAlwaysOpen
+import io.github.mrcan321.dijitalsaglik.core.isOpenInLock
+import java.time.Instant
 
 /** Kullanılan uygulama kapandığında neden kapandığını ve ne yapılabileceğini anlatır. */
 class LockActivity : ComponentActivity() {
@@ -53,20 +58,27 @@ class LockActivity : ComponentActivity() {
         lockedPackage = intent.getStringExtra(EXTRA_PACKAGE).orEmpty()
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun Content(pkg: String) {
         val evaluation by app.supervisor.evaluation.collectAsStateWithLifecycle()
         val apps by app.supervisor.apps.collectAsStateWithLifecycle()
         val label = apps.firstOrNull { it.packageName == pkg }?.label ?: "Uygulama"
+        val state by app.store.state.collectAsStateWithLifecycle()
         val wholePhone = evaluation?.wholePhoneReason
+        val lock = evaluation?.lock?.takeIf { evaluation?.lockActive == true }
+        // Anlık kilit için açılan ekran, kilit kalkınca kendiliğinden kapanır.
+        LaunchedEffect(lock == null) { if (pkg.isEmpty() && lock == null && evaluation != null) finish() }
         val reasons = evaluation?.decisions?.get(pkg)?.takeIf { it.blocked }?.reasons.orEmpty()
         // Ek süre bu kilitleri açmaz, istemek boşuna olur.
-        val timeHelps = reasons.none {
-            it is BlockReason.NotApproved || it is BlockReason.BlockedByManager || it is BlockReason.UsageAccessLost
+        val timeHelps = lock == null && reasons.none {
+            it is BlockReason.NotApproved || it is BlockReason.BlockedByManager || it is BlockReason.UsageAccessLost ||
+                it is BlockReason.ClosedNow
         }
-        val policy = app.store.value.policy
+        val policy = state.policy
         val open = apps.filter {
-            it.kind != AppKind.CORE && policy.isAlwaysOpen(AppEntry(it.packageName, it.kind)) &&
+            val entry = AppEntry(it.packageName, it.kind)
+            it.kind != AppKind.CORE && (if (lock != null) policy.isOpenInLock(entry) else policy.isAlwaysOpen(entry)) &&
                 evaluation?.decisions?.get(it.packageName)?.blocked != true
         }
 
@@ -78,8 +90,28 @@ class LockActivity : ComponentActivity() {
                 if (wholePhone != null) reasonTitle(wholePhone) else "$label kapandı",
                 style = MaterialTheme.typography.headlineMedium,
             )
-            reasons.map(::reasonText).distinct().forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (lock != null) {
+                if (lock.note.isNotEmpty()) Text("“${lock.note}”", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "${state.managerName ?: "Yöneticin"} saat ${clock(Instant.ofEpochMilli(lock.startsAtMillis))} itibarıyla kilitledi. ${untilText(lock.untilMillis)}",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            } else {
+                reasons.map(::reasonText).distinct().forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (lock != null) {
+                    Button(onClick = {
+                        startActivity(MainActivity.messagesIntent(this@LockActivity))
+                        finish()
+                    }) { Text("Mesaj yaz") }
+                }
+                if (wholePhone != null) {
+                    OutlinedButton(onClick = {
+                        startActivity(MainActivity.enterCodeIntent(this@LockActivity))
+                        finish()
+                    }) { Text("Açma kodu gir") }
+                }
                 if (timeHelps) {
                     Button(onClick = {
                         startActivity(MainActivity.askTimeIntent(this@LockActivity, TimeTarget(TargetType.APP, pkg)))
@@ -129,5 +161,6 @@ class LockActivity : ComponentActivity() {
 fun reasonTitle(reason: BlockReason): String = when (reason) {
     is BlockReason.Window -> "${reason.name} kilidi sürüyor"
     is BlockReason.TotalLimit -> "Bugünkü ekran süren doldu"
+    is BlockReason.Locked -> "Telefonun kilitli"
     else -> reasonText(reason)
 }

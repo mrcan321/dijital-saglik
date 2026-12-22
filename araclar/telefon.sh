@@ -60,6 +60,8 @@ kur() {
     if ! yetkili_mi; then "$ADB" shell dpm set-device-owner "$YONETICI"; fi
     # Süre ölçümü için gereken izin; elle açmak gerekmesin.
     "$ADB" shell appops set "$PAKET" android:get_usage_stats allow
+    # Kilit ve mesajlar telefon boştayken de gecikmeden gelsin.
+    "$ADB" shell dumpsys deviceidle whitelist "+$PAKET" >/dev/null
     "$ADB" shell am start -n "$PAKET/.ui.MainActivity" >/dev/null
     echo "Kurulum tamam. Telefondaki kodu yöneticinin telefonuna yaz, sonra hesaplarını geri ekle."
 }

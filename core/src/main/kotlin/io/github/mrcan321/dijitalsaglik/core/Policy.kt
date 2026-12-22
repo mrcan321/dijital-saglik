@@ -74,10 +74,17 @@ data class Policy(
     val blockedApps: Set<String> = emptySet(),
     /** İstek bu kadar dakika cevapsız kalırsa günde bir kez [AUTO_GRANT_MINUTES] dakika açılır. */
     val noAnswerWaitMinutes: Int = 20,
+    /** Anlık kilitte de açık kalacak uygulamalar. */
+    val lockOpen: Set<String> = emptySet(),
+    /** Arama, SMS ve rehber anlık kilitte varsayılan olarak açıktır; yöneticinin bundan çıkardıkları. */
+    val lockNotOpen: Set<String> = emptySet(),
+    /** Süre bitmeden veya saat kilidi başlamadan kaç dakika kala uyarılacağı. Boşsa uyarı yok. */
+    val warnMinutes: List<Int> = listOf(5, 1),
 ) {
     init {
         require(resetMinute in 0 until MINUTES_PER_DAY)
         require(noAnswerWaitMinutes in 1..MINUTES_PER_DAY)
+        require(warnMinutes.all { it in 1..MINUTES_PER_DAY })
     }
 
     fun group(id: String): AppGroup? = groups.firstOrNull { it.id == id }

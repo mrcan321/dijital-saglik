@@ -68,7 +68,8 @@ suspend fun release(app: App, reason: EventType): Boolean {
     // Kilit alınamasa bile çıkış sürer: takılmış bir hesap yüzünden telefon kilitli kalmamalı.
     val locked = app.protection.lock.tryLock(2, TimeUnit.SECONDS)
     try {
-        app.store.update { it.copy(released = true) }
+        app.supervisor.ringer.stop()
+        app.store.update { it.copy(released = true, openedLockId = it.control.lock?.id) }
         app.protection.release()
     } finally {
         if (locked) app.protection.lock.unlock()

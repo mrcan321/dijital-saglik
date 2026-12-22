@@ -47,6 +47,12 @@ sealed interface BlockReason {
     data class GroupLimit(val groupId: String, val name: String, val limitMinutes: Int) : BlockReason
     data class TotalLimit(val limitMinutes: Int) : BlockReason
     data class Window(val windowId: String, val name: String, val until: Instant) : BlockReason
+
+    /** Yönetici telefonu kilitledi. [until] yoksa yönetici açana kadar sürer. */
+    data class Locked(val until: Instant?) : BlockReason
+
+    /** Yönetici bu uygulamayı veya grubunu o an için kapattı. */
+    data class ClosedNow(val until: Instant?) : BlockReason
 }
 
 data class Decision(
@@ -71,6 +77,11 @@ data class Evaluation(
     val totalUsedMillis: Long,
     val totalLimitMillis: Long?,
     val activeWindows: List<ActiveWindow>,
+    /** Şu an geçerli olan veya geri sayımı süren anlık kilit. */
+    val lock: InstantLock?,
+    val lockActive: Boolean,
+    val activeBlocks: List<InstantBlock>,
+    val alwaysOpenPackages: Set<String>,
     /** Kararların en geç bu kadar sonra yeniden hesaplanması gerekir. */
     val recheckInMillis: Long,
 ) {
@@ -78,11 +89,14 @@ data class Evaluation(
 
     /** Bütün telefonu kapsayan bir sebep: kilit ekranı bunu gösterir. */
     val wholePhoneReason: BlockReason?
-        get() = activeWindows.firstOrNull { it.window.wholePhone }
-            ?.let { BlockReason.Window(it.window.id, it.window.name, it.until) }
+        get() = lock?.takeIf { lockActive }?.reason
+            ?: activeWindows.firstOrNull { it.window.wholePhone }?.let { BlockReason.Window(it.window.id, it.window.name, it.until) }
             ?: totalLimitMillis?.takeIf { totalUsedMillis >= it }
                 ?.let { BlockReason.TotalLimit((it / MILLIS_PER_MINUTE).toInt()) }
 }
+
+internal val InstantLock.reason get() = BlockReason.Locked(untilMillis?.let(Instant::ofEpochMilli))
+internal val InstantBlock.reason get() = BlockReason.ClosedNow(untilMillis?.let(Instant::ofEpochMilli))
 
 /**
  * "Şu an hangi uygulama kapalı olmalı?" sorusunun tek cevabı. Android'e bağlı değildir ve durum tutmaz.
@@ -90,6 +104,7 @@ data class Evaluation(
  * Ek süre, verildiği düzeyi ve ondan geniş olanları aşar: uygulamaya verilen süre o uygulamanın, grubunun
  * ve telefonun sınırını; gruba verilen süre grubun ve telefonun sınırını; telefona verilen süre yalnızca
  * toplam sınırı aşar. Saat kilidini yalnızca yöneticinin verdiği süre aşar, kendiliğinden açılan 5 dakika aşmaz.
+ * Anlık kilidi ve anlık kapatmayı ([RemoteControl]) hiçbir süre aşmaz, yöneticinin açması gerekir.
  */
 object RuleEngine {
     fun evaluate(
@@ -102,6 +117,7 @@ object RuleEngine {
         consumedByGrant: Map<String, Long> = emptyMap(),
         foreground: Set<String> = emptySet(),
         usageAccessOk: Boolean = true,
+        control: RemoteControl = RemoteControl(),
     ): Evaluation {
         val day = UsageDay.at(now, policy.resetMinute, zone)
         val today = usage.mapNotNull { it.clip(day.start.toEpochMilli(), now.toEpochMilli()) }
@@ -114,13 +130,21 @@ object RuleEngine {
         val totalLimit = policy.totalLimit.forDay(day.dayOfWeek)
         val activeWindows = policy.windows.mapNotNull { w -> w.activeUntil(now, zone)?.let { ActiveWindow(w, it) } }
 
+        val nowMillis = now.toEpochMilli()
+        val lock = control.lock?.takeIf { it.isInForce(nowMillis) }
+        val lockActive = lock?.isActive(nowMillis) == true
+        val activeBlocks = control.blocks.filter { it.isActive(nowMillis) }
+
         val decisions = apps.filter { it.installed }.associate { app ->
             val limits = limitsFor(app, policy, day, usedByPackage, usedByGroup, totalUsed)
-            val reasons = blockingReasons(app, policy, usageAccessOk, limits, activeWindows)
+            val reasons = commandReasons(app, policy, lock?.takeIf { lockActive }, activeBlocks) +
+                blockingReasons(app, policy, usageAccessOk, limits, activeWindows)
             app.packageName to decide(app, policy, now, limits, reasons, grants, consumedByGrant)
         }
 
-        val boundaries = policy.windows.flatMap { listOfNotNull(it.activeUntil(now, zone), it.nextStart(now, zone)) } + day.end
+        val boundaries = policy.windows.flatMap { listOfNotNull(it.activeUntil(now, zone), it.nextStart(now, zone)) } + day.end +
+            (listOfNotNull(lock?.startsAtMillis, lock?.untilMillis) + activeBlocks.mapNotNull { it.untilMillis })
+                .filter { it > nowMillis }.map(Instant::ofEpochMilli)
         val untilBoundary = boundaries.minOf { it.toEpochMilli() - now.toEpochMilli() }
         val untilLimit = foreground.mapNotNull { decisions[it]?.takeIf { d -> !d.blocked }?.remainingMillis }.minOrNull()
 
@@ -132,6 +156,10 @@ object RuleEngine {
             totalUsedMillis = totalUsed,
             totalLimitMillis = totalLimit?.let { it * MILLIS_PER_MINUTE },
             activeWindows = activeWindows,
+            lock = lock,
+            lockActive = lockActive,
+            activeBlocks = activeBlocks,
+            alwaysOpenPackages = apps.filter(policy::isAlwaysOpen).mapTo(HashSet()) { it.packageName },
             recheckInMillis = minOf(untilBoundary, untilLimit ?: Long.MAX_VALUE).coerceAtLeast(0),
         )
     }
@@ -195,6 +223,18 @@ object RuleEngine {
         }
     }
 
+    private fun commandReasons(
+        app: AppEntry,
+        policy: Policy,
+        lock: InstantLock?,
+        blocks: List<InstantBlock>,
+    ): List<BlockReason> = buildList {
+        if (lock != null && !policy.isOpenInLock(app)) add(lock.reason)
+        if (app.kind != AppKind.CORE && app.kind != AppKind.PHONE) {
+            blocks.filter { it.target.includes(app, policy) }.forEach { add(it.reason) }
+        }
+    }
+
     private fun blockingReasons(
         app: AppEntry,
         policy: Policy,
@@ -234,7 +274,7 @@ object RuleEngine {
         val uncovered = reasons.toMutableList()
         val used = ArrayList<Grant>()
         val candidates = grants
-            .filter { it.appliesTo(app, policy) && it.millis > (consumed[it.id] ?: 0) }
+            .filter { it.target.includes(app, policy) && it.millis > (consumed[it.id] ?: 0) }
             .sortedWith(compareBy({ it.target.type }, { it.source == GrantSource.MANAGER }, { it.grantedAtMillis }))
         for (grant in candidates) {
             if (uncovered.removeAll { grant.covers(it, now) }) used += grant
@@ -255,14 +295,16 @@ object RuleEngine {
     /** Saat kilidi içinde verilen süre saat olarak işler; sabaha saklanamaz. */
     private val Grant.clockEndMillis: Long get() = grantedAtMillis + millis
 
-    private fun Grant.appliesTo(app: AppEntry, policy: Policy): Boolean = when (target.type) {
-        TargetType.APP -> target.id == app.packageName
-        TargetType.GROUP -> policy.group(target.id)?.packages?.contains(app.packageName) == true
+    private fun TimeTarget.includes(app: AppEntry, policy: Policy): Boolean = when (type) {
+        TargetType.APP -> id == app.packageName
+        TargetType.GROUP -> policy.group(id)?.packages?.contains(app.packageName) == true
         TargetType.DEVICE -> true
     }
 
     private fun Grant.covers(reason: BlockReason, now: Instant): Boolean = when (reason) {
-        BlockReason.NotApproved, BlockReason.BlockedByManager, BlockReason.UsageAccessLost -> false
+        BlockReason.NotApproved, BlockReason.BlockedByManager, BlockReason.UsageAccessLost,
+        is BlockReason.Locked, is BlockReason.ClosedNow,
+        -> false
         is BlockReason.AppLimit -> target.type == TargetType.APP
         is BlockReason.GroupLimit ->
             target.type == TargetType.APP || (target.type == TargetType.GROUP && target.id == reason.groupId)

@@ -13,6 +13,24 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
     }
 
+    // Kilit, süresi geçmediyse ve kodla açılmadıysa sürüyordur. Geri sayımdaki kilit de sayılır.
+    function lockInForce(lock, device) {
+      return lock != null
+        && (lock.untilMillis == null || request.time.toMillis() < lock.untilMillis)
+        && device.get('ack', {}).get('opened', '') != lock.id
+        && device.protection == 'active';
+    }
+
+    // Karşılıklı yönetim: telefonu kilitli olan (veya kilitlenmek üzere olan) başkasını kilitleyemez.
+    // Yoksa iki kişi birbirini kilitler ve ikisi de açamazdı.
+    function ownPhoneLocked() {
+      let own = /databases/$(database)/documents/devices/$(request.auth.uid);
+      return exists(/databases/$(database)/documents/devices/$(request.auth.uid)/state/control)
+        && lockInForce(
+             get(/databases/$(database)/documents/devices/$(request.auth.uid)/state/control).data.get('lock', null),
+             get(own).data);
+    }
+
     // Eşleşme kodu. Denetlenecek telefon üretir, yönetici elle girer. Kodlar listelenemez.
     match /pairings/{code} {
       allow get: if signedIn();
@@ -49,7 +67,7 @@ service cloud.firestore {
 
       allow create: if isDevice()
         && request.resource.data.keys().hasOnly(
-             ['name', 'managerUid', 'managerName', 'protection', 'lastSeenAt', 'appVersion', 'usageAccess', 'releaseRequestedAt'])
+             ['name', 'managerUid', 'managerName', 'protection', 'lastSeenAt', 'appVersion', 'usageAccess', 'releaseRequestedAt', 'ack'])
         && request.resource.data.managerUid == null;
 
       allow update: if deviceReports() || managerClaims() || managerRequestsRelease() || managerForgets();
@@ -57,7 +75,7 @@ service cloud.firestore {
       // Telefon kendi durumunu bildirir. Çıkış isteğini yalnızca temizleyebilir.
       function deviceReports() {
         return isDevice()
-          && changedOnly(['name', 'protection', 'lastSeenAt', 'appVersion', 'usageAccess', 'releaseRequestedAt'])
+          && changedOnly(['name', 'protection', 'lastSeenAt', 'appVersion', 'usageAccess', 'releaseRequestedAt', 'ack'])
           && request.resource.data.protection in ['setup', 'active', 'released']
           && request.resource.data.get('releaseRequestedAt', null) in [null, resource.data.get('releaseRequestedAt', null)];
       }
@@ -99,6 +117,31 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time;
       }
 
+      // Anlık komutlar: kilit, uygulama kapatma, çaldırma.
+      match /state/control {
+        function newLock() {
+          return request.resource.data.get('lock', null);
+        }
+
+        function setsLock() {
+          return newLock() != null && (resource == null || resource.data.get('lock', null) != newLock());
+        }
+
+        allow read: if isDevice() || managesThis();
+        allow create, update: if managesThis()
+          && request.resource.data.keys().hasOnly(['lock', 'blocks', 'ring', 'updatedAt'])
+          && request.resource.data.updatedAt == request.time
+          && (newLock() == null || (newLock().keys().hasOnly(['id', 'sentAtMillis', 'startsAtMillis', 'untilMillis', 'note'])
+                && newLock().id is string && newLock().note.size() <= 200))
+          && (!setsLock() || !ownPhoneLocked());
+      }
+
+      // İnternetsiz açma kodunun ortak anahtarı. Telefon üretir.
+      match /state/secret {
+        allow read: if isDevice() || managesThis();
+        allow create, update: if isDevice();
+      }
+
       match /state/apps {
         allow read: if isDevice() || managesThis();
         allow create, update: if isDevice();
@@ -129,6 +172,33 @@ service cloud.firestore {
           && changedOnly(['status', 'grantedMinutes', 'decidedAt'])
           && request.resource.data.status in ['APPROVED', 'DENIED']
           && request.resource.data.decidedAt == request.time;
+      }
+
+      // İstenmeden verilen süre. Telefon kendine yazamaz.
+      match /bonuses/{bonusId} {
+        allow read: if isDevice() || managesThis();
+        allow create: if managesThis()
+          && request.resource.data.keys().hasOnly(['targetType', 'targetId', 'label', 'minutes', 'note', 'at'])
+          && request.resource.data.minutes is int
+          && request.resource.data.minutes > 0
+          && request.resource.data.minutes <= 1440
+          && request.resource.data.at == request.time;
+      }
+
+      // Kısa mesajlar. Sonraki yönetici, öncekiyle yazışmayı göremez. 7 günden eskiler silinebilir.
+      match /messages/{messageId} {
+        allow read: if isDevice() || (managesThis() && resource.data.managerUid == request.auth.uid);
+        allow create: if (isDevice() || managesThis())
+          && request.resource.data.keys().hasOnly(['from', 'managerUid', 'text', 'at'])
+          && request.resource.data.from == (isDevice() ? 'device' : 'manager')
+          && request.resource.data.managerUid
+               == get(/databases/$(database)/documents/devices/$(deviceId)).data.managerUid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 500
+          && request.resource.data.at == request.time;
+        allow delete: if (isDevice() || managesThis())
+          && resource.data.at < request.time - duration.value(7, 'd');
       }
 
       // Yöneticinin bilmesi gereken olaylar (ADB çıkışı gibi). Sonradan değiştirilemez, silinemez.

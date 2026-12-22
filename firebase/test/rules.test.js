@@ -196,6 +196,108 @@ describe('eşleşmiş telefon', () => {
     await assertSucceeds(updateDoc(ref, { managerUid: null, managerName: null }));
   });
 
+  const lock = (over = {}) => ({
+    id: 'k1', sentAtMillis: Date.now(), startsAtMillis: Date.now(), untilMillis: null, note: '', ...over,
+  });
+  const control = (over = {}) => ({ lock: lock(), updatedAt: serverTimestamp(), ...over });
+  const mutual = (over = {}) => seed('devices/parent', device({ managerUid: 'child', protection: 'active', ...over }));
+  const lockChild = () => setDoc(doc(parent, 'devices/child/state/control'), control({ lock: lock({ id: 'k2' }) }), { merge: true });
+
+  test('anlık kilidi yalnızca yönetici gönderir, telefon kendi kilidini açamaz', async () => {
+    const path = 'devices/child/state/control';
+    await assertSucceeds(setDoc(doc(parent, path), control()));
+    await assertSucceeds(getDoc(doc(child, path)));
+    await assertFails(getDoc(doc(stranger, path)));
+    await assertFails(setDoc(doc(child, path), control({ lock: null })));
+    await assertFails(deleteDoc(doc(child, path)));
+    await assertFails(setDoc(doc(stranger, path), control()));
+    await assertFails(setDoc(doc(parent, path), control({ lock: lock({ note: 'a'.repeat(201) }) })));
+    await assertSucceeds(setDoc(doc(parent, path), { ring: { id: 'c', sentAtMillis: 1 }, updatedAt: serverTimestamp() }, { merge: true }));
+    await assertSucceeds(setDoc(doc(parent, path), control({ lock: null }), { merge: true }));
+  });
+
+  test('seni kilitleyeni sen kilitleyemezsin, ama açabilir ve çaldırabilirsin', async () => {
+    await mutual();
+    await assertSucceeds(lockChild());
+    await seed('devices/child/state/control', { lock: lock() });
+    await seed('devices/parent/state/control', { lock: lock() });
+    await assertFails(lockChild());
+    const ref = doc(parent, 'devices/child/state/control');
+    await assertSucceeds(setDoc(ref, { ring: { id: 'c', sentAtMillis: 1 }, updatedAt: serverTimestamp() }, { merge: true }));
+    await assertSucceeds(setDoc(ref, control({ lock: null }), { merge: true }));
+  });
+
+  test('geri sayımdaki kilit de karşılık vermeyi engeller', async () => {
+    await mutual();
+    await seed('devices/parent/state/control', { lock: lock({ startsAtMillis: Date.now() + 120_000 }) });
+    await assertFails(lockChild());
+  });
+
+  test('süresi geçmiş, kodla açılmış veya koruması kalkmış kilit engel değildir', async () => {
+    await mutual();
+    await seed('devices/parent/state/control', { lock: lock({ untilMillis: Date.now() - 1000 }) });
+    await assertSucceeds(lockChild());
+    await seed('devices/parent/state/control', { lock: lock({ untilMillis: Date.now() + 60_000 }) });
+    await assertFails(lockChild());
+    await mutual({ ack: { opened: 'k1' } });
+    await assertSucceeds(lockChild());
+    await mutual({ protection: 'released' });
+    await assertSucceeds(lockChild());
+  });
+
+  test('açma kodunun anahtarını telefon yazar, yönetici okur', async () => {
+    const path = 'devices/child/state/secret';
+    await assertSucceeds(setDoc(doc(child, path), { secret: 'x' }));
+    await assertSucceeds(getDoc(doc(parent, path)));
+    await assertFails(getDoc(doc(stranger, path)));
+    await assertFails(setDoc(doc(parent, path), { secret: 'y' }));
+  });
+
+  test('telefon komutun ulaştığını bildirir', async () => {
+    await assertSucceeds(updateDoc(doc(child, 'devices/child'), { ack: { lock: 'k1' } }));
+    await assertFails(updateDoc(doc(parent, 'devices/child'), { ack: { lock: 'k1' } }));
+  });
+
+  test('bonus süreyi yalnızca yönetici verir', async () => {
+    const bonus = (over = {}) => ({
+      targetType: 'DEVICE', targetId: '', label: 'Telefon', minutes: 30, note: '', at: serverTimestamp(), ...over,
+    });
+    await assertSucceeds(setDoc(doc(parent, 'devices/child/bonuses/b1'), bonus()));
+    await assertSucceeds(getDoc(doc(child, 'devices/child/bonuses/b1')));
+    await assertFails(setDoc(doc(child, 'devices/child/bonuses/b2'), bonus()));
+    await assertFails(updateDoc(doc(child, 'devices/child/bonuses/b1'), { minutes: 300 }));
+    await assertFails(setDoc(doc(parent, 'devices/child/bonuses/b3'), bonus({ minutes: 5000 })));
+  });
+
+  test('iki taraf mesajlaşır, kimse başkası adına yazamaz', async () => {
+    const message = (from, over = {}) => ({ from, managerUid: 'parent', text: 'Yemek hazır', at: serverTimestamp(), ...over });
+    const at = (db, id) => doc(db, `devices/child/messages/${id}`);
+    await assertSucceeds(setDoc(at(parent, 'm1'), message('manager')));
+    await assertSucceeds(setDoc(at(child, 'm2'), message('device')));
+    await assertFails(setDoc(at(child, 'm3'), message('manager')));
+    await assertFails(setDoc(at(parent, 'm4'), message('device')));
+    await assertFails(setDoc(at(stranger, 'm5'), message('manager')));
+    await assertFails(setDoc(at(parent, 'm6'), message('manager', { text: 'a'.repeat(501) })));
+    await assertFails(updateDoc(at(parent, 'm1'), { text: 'başka' }));
+    const list = (db) => getDocs(query(collection(db, 'devices/child/messages'), where('managerUid', '==', 'parent')));
+    assert.equal((await assertSucceeds(list(parent))).size, 2);
+    assert.equal((await assertSucceeds(list(child))).size, 2);
+    await assertFails(list(stranger));
+  });
+
+  test('mesaj 7 gün dolmadan silinemez, yeni yönetici eskileri göremez', async () => {
+    const old = (days, over = {}) => ({
+      from: 'manager', managerUid: 'parent', text: 'x', at: Timestamp.fromMillis(Date.now() - days * 86_400_000), ...over,
+    });
+    await seed('devices/child/messages/yeni', old(6));
+    await seed('devices/child/messages/eski', old(8));
+    await assertFails(deleteDoc(doc(child, 'devices/child/messages/yeni')));
+    await assertSucceeds(deleteDoc(doc(child, 'devices/child/messages/eski')));
+    await seed('devices/child', device({ managerUid: 'stranger', protection: 'active' }));
+    await assertFails(getDoc(doc(stranger, 'devices/child/messages/yeni')));
+    await assertFails(getDoc(doc(parent, 'devices/child/messages/yeni')));
+  });
+
   test('karşılıklı yönetim: iki kişi birbirini yönetebilir', async () => {
     await seed('devices/parent', device({ managerUid: 'child', protection: 'active' }));
     await assertSucceeds(setDoc(doc(child, 'devices/parent/state/policy'), policy));

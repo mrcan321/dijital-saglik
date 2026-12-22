@@ -23,6 +23,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mrcan321.dijitalsaglik.App
 import io.github.mrcan321.dijitalsaglik.BuildConfig
 import io.github.mrcan321.dijitalsaglik.GuardService
@@ -50,10 +51,17 @@ sealed interface Screen {
     data object AddDevice : Screen
 
     @Serializable
-    data class Device(val id: String) : Screen
+    data class Device(val id: String, val tab: DeviceTab = DeviceTab.CONTROL) : Screen
 
     @Serializable
     data class EditRules(val deviceId: String) : Screen
+
+    /** [deviceId] yoksa denetlenen kişinin yöneticisiyle yazışması. */
+    @Serializable
+    data class Messages(val deviceId: String? = null) : Screen
+
+    @Serializable
+    data object EnterCode : Screen
 }
 
 class Navigator(initial: List<Screen>) {
@@ -120,7 +128,15 @@ class MainActivity : ComponentActivity() {
     private fun targetOf(intent: Intent): List<Screen>? {
         val uri = intent.data ?: return null
         return when (uri.host) {
-            HOST_DEVICE -> uri.lastPathSegment?.let { listOf(Screen.Managed, Screen.Device(it)) }
+            HOST_DEVICE -> uri.lastPathSegment?.let { id ->
+                val tab = DeviceTab.entries.firstOrNull { it.name == uri.getQueryParameter("sekme") } ?: DeviceTab.CONTROL
+                listOf(Screen.Managed, Screen.Device(id, tab))
+            }
+            HOST_MESSAGES -> when (val id = uri.lastPathSegment) {
+                null -> listOf(Screen.MyTime, Screen.Messages())
+                else -> listOf(Screen.Managed, Screen.Device(id), Screen.Messages(id))
+            }
+            HOST_CODE -> listOf(Screen.MyTime, Screen.EnterCode)
             HOST_ASK -> listOf(
                 Screen.MyTime,
                 Screen.AskTime(uri.getQueryParameter("hedef")?.let { CoreJson.decodeFromString(TimeTarget.serializer(), it) }),
@@ -132,10 +148,18 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val HOST_DEVICE = "telefon"
         private const val HOST_ASK = "ek-sure"
+        private const val HOST_MESSAGES = "mesajlar"
+        private const val HOST_CODE = "acma-kodu"
 
-        fun intent(context: Context, deviceId: String? = null): Intent = base(context).apply {
-            data = (if (deviceId != null) "dijitalsaglik://$HOST_DEVICE/$deviceId" else "dijitalsaglik://ana").toUri()
+        fun intent(context: Context, deviceId: String? = null, tab: DeviceTab = DeviceTab.CONTROL): Intent = base(context).apply {
+            data = (if (deviceId != null) "dijitalsaglik://$HOST_DEVICE/$deviceId?sekme=$tab" else "dijitalsaglik://ana").toUri()
         }
+
+        fun messagesIntent(context: Context, deviceId: String? = null): Intent = base(context).apply {
+            data = "dijitalsaglik://$HOST_MESSAGES${deviceId?.let { "/$it" }.orEmpty()}".toUri()
+        }
+
+        fun enterCodeIntent(context: Context): Intent = base(context).apply { data = "dijitalsaglik://$HOST_CODE".toUri() }
 
         fun askTimeIntent(context: Context, target: TimeTarget): Intent = base(context).apply {
             data = Uri.Builder().scheme("dijitalsaglik").authority(HOST_ASK)
@@ -150,13 +174,20 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Content(app: App, nav: Navigator) {
     BackHandler(enabled = nav.stack.size > 1) { nav.back() }
+    val evaluation by app.supervisor.evaluation.collectAsStateWithLifecycle()
+    if (evaluation?.lockActive == true && nav.stack.first() == Screen.Managed) {
+        ManagingLockedScreen(nav)
+        return
+    }
     when (val screen = nav.current) {
         Screen.MyTime -> MyTimeScreen(app, nav)
         is Screen.AskTime -> AskTimeScreen(app, nav, screen.target)
         Screen.ProposeRules -> ProposeRulesScreen(app, nav)
         Screen.Managed -> ManagedScreen(app, nav)
         Screen.AddDevice -> AddDeviceScreen(app, nav)
-        is Screen.Device -> DeviceScreen(app, nav, screen.id)
+        is Screen.Device -> DeviceScreen(app, nav, screen.id, screen.tab)
+        is Screen.Messages -> MessagesScreen(app, nav, screen.deviceId)
+        Screen.EnterCode -> EnterCodeScreen(app, nav)
         is Screen.EditRules -> EditRulesScreen(app, nav, screen.deviceId)
     }
 }
@@ -173,7 +204,7 @@ fun RoleBar(nav: Navigator) {
             label = { Text("Benim sürelerim") },
         )
         NavigationBarItem(
-            selected = nav.current == Screen.Managed,
+            selected = nav.stack.first() == Screen.Managed,
             onClick = { nav.root(Screen.Managed) },
             icon = { Icon(Icons.Default.Person, null) },
             label = { Text("Yönettiklerim") },

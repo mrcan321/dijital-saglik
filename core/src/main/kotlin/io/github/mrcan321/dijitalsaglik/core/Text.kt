@@ -22,6 +22,16 @@ fun formatRemaining(millis: Long): String = when {
     else -> formatMinutes((millis / MILLIS_PER_MINUTE).toInt())
 }
 
+/** [5, 1] -> "5 ve 1 dk kala" */
+fun formatWarnings(minutes: List<Int>): String {
+    val sorted = minutes.distinct().sortedDescending()
+    return when (sorted.size) {
+        0 -> "yok"
+        1 -> "${sorted[0]} dk kala"
+        else -> "${sorted.dropLast(1).joinToString(", ")} ve ${sorted.last()} dk kala"
+    }
+}
+
 /** 1380 -> "23.00" */
 fun formatClock(minuteOfDay: Int): String = "%02d.%02d".format(minuteOfDay / 60, minuteOfDay % 60)
 

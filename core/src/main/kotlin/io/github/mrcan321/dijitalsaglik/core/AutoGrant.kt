@@ -4,7 +4,7 @@ import java.time.Instant
 
 /**
  * Yönetici cevap vermediyse günde bir kez [AUTO_GRANT_MINUTES] dakika açılır. Şu an açılması gereken
- * isteği döner. Saat kilidi sürerken açılmaz; kilit aynı gün içinde biterse sıra yeniden gelir.
+ * isteği döner. Saat kilidi veya anlık kilit sürerken açılmaz; kilit aynı gün içinde biterse sıra yeniden gelir.
  */
 fun autoGrantCandidate(
     now: Instant,
@@ -26,8 +26,16 @@ fun autoGrantCandidate(
                 now.toEpochMilli() - it.createdAtMillis >= waitMillis
         }
         .sortedBy { it.createdAtMillis }
-        .firstOrNull { !isWindowLocked(it.target!!, policy, evaluation) }
+        .firstOrNull { !isLocked(it.target!!, policy, evaluation) }
 }
+
+private fun isLocked(target: TimeTarget, policy: Policy, evaluation: Evaluation): Boolean =
+    evaluation.lockActive ||
+        evaluation.activeBlocks.any { block ->
+            block.target == target || (block.target.type == TargetType.GROUP && target.type == TargetType.APP &&
+                target.id in policy.group(block.target.id)?.packages.orEmpty())
+        } ||
+        isWindowLocked(target, policy, evaluation)
 
 private fun isWindowLocked(target: TimeTarget, policy: Policy, evaluation: Evaluation): Boolean =
     evaluation.activeWindows.any { (window, _) ->
