@@ -513,10 +513,10 @@ fun TimeDialog(title: String, minuteOfDay: Int, onDismiss: () -> Unit, onDone: (
 }
 
 /** Sınırın birimi ve artı/eksi düğmelerinin adımı. En üstte "sınırsız" vardır. */
-enum class LimitUnit(val usual: Int, private val max: Int, private val steps: List<Pair<Int, Int>>) {
+enum class LimitUnit(val usual: Int, val quick: List<Int>, private val max: Int, private val steps: List<Pair<Int, Int>>) {
     /** Kısa sürelerde 5, uzun sürelerde 15 dakika. */
-    MINUTES(30, MINUTES_PER_DAY / 3, listOf(30 to 5, Int.MAX_VALUE to 15)),
-    OPENINGS(10, 200, listOf(20 to 1, 100 to 5, Int.MAX_VALUE to 10)),
+    MINUTES(30, listOf(15, 30, 60, 120), MINUTES_PER_DAY / 3, listOf(30 to 5, Int.MAX_VALUE to 15)),
+    OPENINGS(10, listOf(5, 10, 20, 30), 200, listOf(20 to 1, 100 to 5, Int.MAX_VALUE to 10)),
     ;
 
     fun format(value: Int): String = if (this == MINUTES) formatMinutes(value) else "$value kez"
@@ -530,6 +530,7 @@ enum class LimitUnit(val usual: Int, private val max: Int, private val steps: Li
 }
 
 /** Haftanın her günü için ayrı sınır. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WeekLimitDialog(
     title: String,
@@ -546,6 +547,12 @@ fun WeekLimitDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Note(listOfNotNull(if (unit == LimitUnit.MINUTES) "Günlük süre." else "Günde en çok kaç kez açılabilir?", hint).joinToString(" "))
+                Text("Her gün", Modifier.padding(top = 8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    unit.quick.map { it to WeekLimit.everyDay(it) }.forEach { (value, week) ->
+                        FilterChip(limit == week, onClick = { limit = week }, label = { Text(unit.format(value)) })
+                    }
+                }
                 DayOfWeek.entries.forEach { day ->
                     DayLimitRow(shortDayName(day.value), limit.forDay(day), unit) { limit = limit.with(day, it) }
                 }

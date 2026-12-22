@@ -298,6 +298,9 @@ private fun AppTime(summary: ActivitySummary, usage: AppActivity, period: Activi
     }
 }
 
+private fun formatShort(millis: Long): String =
+    if (millis < MILLIS_PER_MINUTE) "${millis / 1000} sn" else formatUsed(millis)
+
 @Composable
 private fun AppOpenings(summary: ActivitySummary, usage: AppActivity, period: ActivityPeriod) = Section("Açma sayısı") {
     Column {
@@ -308,7 +311,7 @@ private fun AppOpenings(summary: ActivitySummary, usage: AppActivity, period: Ac
     if (period != ActivityPeriod.DAY) {
         DayColumns(summary, "Açma sayısı", ::countTicks, { "$it kez" }) { (it.openings[usage.packageName] ?: 0).toLong() }
     }
-    if (usage.openings > 0) Note("Bir açılış ortalama ${formatUsed(usage.millis / usage.openings)} sürüyor. 30 saniye içinde geri dönmek yeni açma sayılmaz.")
+    if (usage.openings > 0) Note("Bir açılış ortalama ${formatShort(usage.millis / usage.openings)} sürüyor. 30 saniye içinde geri dönmek yeni açma sayılmaz.")
 }
 
 @Composable
