@@ -106,8 +106,22 @@ adb shell am broadcast --receiver-foreground -n io.github.mrcan321.dijitalsaglik
 **Acil çıkış.** Uygulama bozulmuş ve normal çıkış cevap vermiyorsa:
 
 ```bash
+./araclar/telefon.sh acil-cikis
+```
+
+Betik olmadan aynısı iki komuttur ve **sıra önemlidir**:
+
+```bash
+adb shell am broadcast --receiver-foreground -n io.github.mrcan321.dijitalsaglik/.RescueReceiver
+```
+
+```bash
 adb shell dpm remove-active-admin io.github.mrcan321.dijitalsaglik/.AdminReceiver
 ```
+
+Birincisi kilitleri açar ve yetkiyi bırakır. İkincisi yalnızca birincisi cevap vermezse gerekir; yetki zaten kalkmışsa hata verir, sorun değildir.
+
+> `dpm remove-active-admin` tek başına kilitli uygulamaları **açmaz** ve sonrasında onları ADB de açamaz. Bu duruma düşülürse hesapları kaldırıp `./araclar/telefon.sh kur`, ardından `./araclar/telefon.sh cikis` çalıştırmak uygulamaları açar.
 
 ## Geliştirme
 

@@ -94,7 +94,7 @@ fun ManagedScreen(app: App, nav: Navigator) {
         if (!app.cloud.available) item { ErrorText("Firebase ayarı yok. google-services.json eklenip uygulama yeniden derlenmeli.") }
         if (state.isManager) item { DeliveryCard() }
         when {
-            devices == null -> item { Note("Yükleniyor…") }
+            devices == null -> item { LoadingNote() }
             devices.isEmpty() -> item {
                 Section("Henüz telefon yok") {
                     Text("Kurallarını belirleyeceğin telefonda Dijital Sağlık'ı aç, orada çıkan kodu buraya ekle.")
@@ -282,7 +282,7 @@ private fun LazyListScope.usageTab(reports: List<UsageReport>?, day: String?, la
     }
     item {
         when {
-            reports == null -> Note("Yükleniyor…")
+            reports == null -> LoadingNote()
             report == null -> Note("Telefon henüz süre göndermedi.")
             else -> Section {
                 Text(formatUsed(report.totalMillis), style = MaterialTheme.typography.displaySmall)
@@ -386,7 +386,7 @@ private fun PendingRequest(app: App, deviceId: String, request: SupervisionReque
 @Composable
 private fun RulesSummary(policy: Policy?, labels: Map<String, String>, onEdit: () -> Unit) = Section("Kurallar") {
     if (policy == null) {
-        Note("Yükleniyor…")
+        LoadingNote()
         return@Section
     }
     UsageRow("Toplam", "", detail = formatLimit(policy.totalLimit))
@@ -433,7 +433,7 @@ fun EditRulesScreen(app: App, nav: Navigator, deviceId: String) {
         },
     ) {
         if (error != null) item { ErrorText(error) }
-        if (draft == null) item { Note("Yükleniyor…") } else policyEditor(draft, apps) { draftJson = it.toJson() }
+        if (draft == null) item { LoadingNote() } else policyEditor(draft, apps) { draftJson = it.toJson() }
     }
 }
 

@@ -39,6 +39,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -113,6 +115,16 @@ fun Section(title: String? = null, highlight: Boolean = false, content: @Composa
             content()
         }
     }
+}
+
+/** Uzun sürerse nedenini de söyler; ekran sessizce beklemesin. */
+@Composable
+fun LoadingNote() {
+    val slow by produceState(false) {
+        delay(10_000)
+        value = true
+    }
+    Note(if (slow) "Henüz yüklenemedi, deneniyor. İnternet bağlantısını kontrol et." else "Yükleniyor…")
 }
 
 @Composable

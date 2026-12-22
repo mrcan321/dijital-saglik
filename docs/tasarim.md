@@ -61,7 +61,9 @@ Erişilebilirlik servisi, ekran üstü pencere veya sıradan cihaz yöneticisi k
 
 ### Süre hesabı
 
-`core/` modülü Android'den bağımsızdır ve durum tutmaz: kullanım olayları, kurallar ve saat girer, "hangi uygulama kapalı olmalı" kararı çıkar. Ekran açıkken en geç 10 saniyede bir hesaplanır; bir sınırın dolmasına daha az kaldıysa tam o anda. Gün içinde kaldırılan bir uygulamanın süresi toplamda kalır.
+`core/` modülü Android'den bağımsızdır ve durum tutmaz: kullanım olayları, kurallar ve saat girer, "hangi uygulama kapalı olmalı" kararı çıkar. Ekran açıkken en geç 10 saniyede bir hesaplanır; bir sınırın dolmasına daha az kaldıysa tam o anda.
+
+Günün kullanımı telefonda ayrıca saklanır. Android, kaldırılan bir uygulamanın geçmişini en geç 20 dakika içinde siler; yalnızca sistem kaydına bakılsaydı süresi dolan uygulamayı silip yeniden yüklemek süreyi geri verirdi. `LostUsage.kt` eksileni geri koyar.
 
 Kullanım erişimi kapatılırsa süre ölçülemez. Bu durumda yalnızca her zaman açık olanlar çalışır ve yöneticiye haber gider; erişim açılınca her şey normale döner.
 
@@ -85,7 +87,28 @@ Kimin neyi yazabildiği `firebase/firestore.rules` içindedir ve testlidir. Uygu
 - **Yönetici telefonu** kalıcı bildirimle dinler. Bu kapatılırsa yaklaşık 15 dakikada bir bakar.
 - **Yönetici telefonu kaybolursa** kimliği de kaybolur. Denetlenen telefonda ADB çıkışı yapılıp yeniden eşleştirilmelidir.
 
-@@ADB@@
+### ADB çıkış kapısı
+
+| | Normal çıkış | Acil çıkış |
+|---|---|---|
+| Komut | `telefon.sh cikis` | `telefon.sh acil-cikis` |
+| Ne zaman | Her zaman ilk seçenek | Uygulama açılırken çöküyorsa |
+| Nasıl | `ReleaseReceiver`: yöneticiye haber ver (en çok 5 sn bekle), kilitleri aç, kısıtlamaları temizle, Device Owner yetkisini bırak | `RescueReceiver`: ayrı süreçte aynı temizlik. Cevap vermezse `dpm remove-active-admin` |
+| Yöneticiye haber | Çıkıştan önce gider. İnternet yoksa sonra. | Uygulama çalışıyorsa hemen, çalışmıyorsa "haber alınamıyor" uyarısıyla |
+
+İki alıcıyı da yalnızca ADB çağırabilir: `android.permission.DUMP` izniyle korunurlar ve sıradan uygulamalar bu izni alamaz.
+
+**Neden ayrı bir kurtarma süreci var?** İlk tasarımda acil çıkış yalnızca `dpm remove-active-admin` idi. Android 15'te denenince yetkinin ve kısıtlamaların kalktığı, ama **kilitli uygulamaların kilitli kaldığı** görüldü. Yetki gittikten sonra `pm unsuspend`, devre dışı bırakıp açma ve kaldırıp geri yükleme de işe yaramadı. Bu yüzden kilitler yetki bırakılmadan önce açılmalıdır. `RescueReceiver` bunu kayıt dosyası, Firebase ve arayüz bozuk olsa bile yapar; açılışta çöken bir sürümle denendi.
+
+`dpm remove-active-admin` yalnızca `android:testOnly="true"` olan uygulamada çalışır. Bu yüzden `denetlenen` APK'sı dosyaya dokunarak kurulamaz, `adb install -t` ister.
+
+## Ne denendi
+
+Android 15 emülatöründe, yerel Firebase emülatörüyle:
+
+@@DENEME@@
+
+Gerçek bir telefonda ve gerçek Firebase projesinde henüz denenmedi.
 
 ## Bilinen sınırlar
 

@@ -7,6 +7,7 @@ import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
@@ -28,6 +29,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import java.security.SecureRandom
+import java.time.LocalDate
 import kotlin.time.Duration.Companion.seconds
 
 /** Kullanıcıya olduğu gibi gösterilebilecek hata. */
@@ -226,10 +228,10 @@ class Cloud(context: Context) {
     /** Son [days] günün raporları, yeniden eskiye. */
     fun usage(deviceUid: String, days: Long = 7): Flow<List<UsageReport>> =
         device(deviceUid).collection("usage")
-            .orderBy(com.google.firebase.firestore.FieldPath.documentId(), Query.Direction.DESCENDING)
-            .limit(days)
+            // Firestore belge kimliğine göre tersten sıralayamaz; tarih aralığı istenip burada çevrilir.
+            .whereGreaterThanOrEqualTo(FieldPath.documentId(), LocalDate.now().minusDays(days).toString())
             .snapshots { result ->
-                result.documents.mapNotNull { doc ->
+                result.documents.asReversed().mapNotNull { doc ->
                     doc.getString("json")
                         ?.let { runCatching { CoreJson.decodeFromString(UsageReport.serializer(), it) }.getOrNull() }
                 }

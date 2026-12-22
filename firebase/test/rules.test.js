@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import {
@@ -6,7 +7,7 @@ import {
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
-  collection, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, Timestamp, updateDoc, where,
+  collection, deleteDoc, doc, documentId, getDoc, getDocs, query, serverTimestamp, setDoc, Timestamp, updateDoc, where,
 } from 'firebase/firestore';
 
 const CODE = 'ABCD2345';
@@ -136,6 +137,14 @@ describe('eşleşmiş telefon', () => {
       await assertSucceeds(getDoc(doc(parent, path)));
       await assertFails(setDoc(doc(parent, path), { json: '{}' }));
     }
+  });
+
+  test('yönetici son günlerin sürelerini uygulamanın kullandığı sorguyla okur', async () => {
+    for (const day of ['2026-12-20', '2027-01-03', '2027-01-04']) await seed(`devices/child/usage/${day}`, { json: '{}' });
+    const recent = (db) => getDocs(query(collection(db, 'devices/child/usage'), where(documentId(), '>=', '2026-12-28')));
+    const result = await assertSucceeds(recent(parent));
+    assert.deepEqual(result.docs.map((d) => d.id), ['2027-01-03', '2027-01-04']);
+    await assertFails(recent(stranger));
   });
 
   test('istek onaylanmış olarak açılamaz ve telefon kendine süre veremez', async () => {
