@@ -70,7 +70,7 @@ durum() {
 }
 
 cikis() {
-    "$ADB" shell am broadcast --receiver-foreground -n "$PAKET/.ReleaseReceiver"
+    "$ADB" shell am broadcast -n "$PAKET/.ReleaseReceiver"
     durum
     if yetkili_mi; then
         echo "Normal çıkış tamamlanmadı, uygulama bozuk olabilir. Şunu çalıştır: $0 acil-cikis" >&2
@@ -80,7 +80,7 @@ cikis() {
 
 # Sıra önemli: "dpm remove-active-admin" kilitli uygulamaları açmaz ve ondan sonra açacak yetki kalmaz.
 acil_cikis() {
-    "$ADB" shell am broadcast --receiver-foreground -n "$PAKET/.RescueReceiver" || true
+    "$ADB" shell am broadcast -n "$PAKET/.RescueReceiver" || true
     if yetkili_mi; then
         local kalan; kalan=$(kilitliler)
         if [[ -n $kalan && ${1:-} != --zorla ]]; then

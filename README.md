@@ -100,7 +100,7 @@ Yeni sürüm yüklemek için `./araclar/telefon.sh guncelle`, durumu görmek iç
 Betik olmadan aynısı:
 
 ```bash
-adb shell am broadcast --receiver-foreground -n io.github.mrcan321.dijitalsaglik/.ReleaseReceiver
+adb shell am broadcast -n io.github.mrcan321.dijitalsaglik/.ReleaseReceiver
 ```
 
 **Acil çıkış.** Uygulama bozulmuş ve normal çıkış cevap vermiyorsa:
@@ -112,7 +112,7 @@ adb shell am broadcast --receiver-foreground -n io.github.mrcan321.dijitalsaglik
 Betik olmadan aynısı iki komuttur ve **sıra önemlidir**:
 
 ```bash
-adb shell am broadcast --receiver-foreground -n io.github.mrcan321.dijitalsaglik/.RescueReceiver
+adb shell am broadcast -n io.github.mrcan321.dijitalsaglik/.RescueReceiver
 ```
 
 ```bash

@@ -93,7 +93,7 @@ Kimin neyi yazabildiği `firebase/firestore.rules` içindedir ve testlidir. Uygu
 |---|---|---|
 | Komut | `telefon.sh cikis` | `telefon.sh acil-cikis` |
 | Ne zaman | Her zaman ilk seçenek | Uygulama açılırken çöküyorsa |
-| Nasıl | `ReleaseReceiver`: yöneticiye haber ver (en çok 5 sn bekle), kilitleri aç, kısıtlamaları temizle, Device Owner yetkisini bırak | `RescueReceiver`: ayrı süreçte aynı temizlik. Cevap vermezse `dpm remove-active-admin` |
+| Nasıl | `ReleaseReceiver`: yöneticiye haber ver (internet varsa en çok 4 sn bekle), kilitleri aç, kısıtlamaları temizle, Device Owner yetkisini bırak | `RescueReceiver`: ayrı süreçte aynı temizlik. Cevap vermezse `dpm remove-active-admin` |
 | Yöneticiye haber | Çıkıştan önce gider. İnternet yoksa sonra. | Uygulama çalışıyorsa hemen, çalışmıyorsa "haber alınamıyor" uyarısıyla |
 
 İki alıcıyı da yalnızca ADB çağırabilir: `android.permission.DUMP` izniyle korunurlar ve sıradan uygulamalar bu izni alamaz.
@@ -106,7 +106,15 @@ Kimin neyi yazabildiği `firebase/firestore.rules` içindedir ve testlidir. Uygu
 
 Android 15 emülatöründe, yerel Firebase emülatörüyle:
 
-@@DENEME@@
+- Eşleşme, kuralların iletilmesi, karşılıklı kullanım (aynı telefon hem denetlenen hem yönetici)
+- Uygulama, grup ve toplam süre sınırı, tüm telefona saat kilidi, süre dolunca kilit ekranı
+- Ek süre isteği, cevap gelmeyince açılan 5 dakika, yöneticinin istenenden az süre vermesi
+- Yeni yüklenen uygulamanın kilitlenmesi ve onayla açılması
+- Süreyi sıfırlama girişimleri: uygulamayı silip yeniden yükleme, kullanım erişimini kapatma, yeniden başlatma
+- Normal çıkış (internetli ve internetsiz), acil çıkış (açılışta çöken sürümle ve takılı uygulamayla), yöneticinin denetimi bitirmesi
+- Yöneticiye giden uyarılar: ADB çıkışı, kullanım erişimi kapatıldı, haber alınamıyor
+
+Kullanılan emülatör imajında Ayarlar uygulaması ve telefon çevirici yoktu. Kilitli uygulamaya dokununca çıkan Android penceresi, arama ve SMS'in açık kalması ve kaldırma engeli gerçek telefonda ayrıca denenmelidir.
 
 Gerçek bir telefonda ve gerçek Firebase projesinde henüz denenmedi.
 

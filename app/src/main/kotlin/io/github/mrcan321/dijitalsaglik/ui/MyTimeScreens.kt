@@ -147,7 +147,7 @@ private fun PairingCard(app: App, state: LocalState, enabled: Boolean) {
         ) { Text(if (code == null) "Kabul ediyorum, kod oluştur" else "Yeni kod oluştur") }
         val oldManager = state.managerUid
         if (state.released && oldManager != null) {
-            OutlinedButton(onClick = { app.supervisor.startProtection(oldManager, state.managerName) }) {
+            OutlinedButton(onClick = { app.scope.launch { app.supervisor.startProtection(oldManager, state.managerName) } }) {
                 Text("${state.managerName ?: "Eski yönetici"} ile devam et")
             }
         }
