@@ -9,6 +9,7 @@ enum class UsageEventType {
     SCREEN_OFF,
     SHUTDOWN,
     STARTUP,
+    UNLOCKED,
 }
 
 data class UsageEvent(
@@ -33,6 +34,7 @@ class UsageTracker(private val homePackages: Set<String> = emptySet()) {
     private val activities = HashMap<String, HashMap<String, ActivityState>>()
     private val openSince = LinkedHashMap<String, Long>()
     private val closed = ArrayList<UsageInterval>()
+    private val unlocks = ArrayList<Long>()
 
     var lastEventMillis: Long = Long.MIN_VALUE
         private set
@@ -69,6 +71,8 @@ class UsageTracker(private val homePackages: Set<String> = emptySet()) {
 
             UsageEventType.SCREEN_OFF, UsageEventType.SHUTDOWN -> closeAll(event.timeMillis)
 
+            UsageEventType.UNLOCKED -> unlocks += event.timeMillis
+
             // Pil bitmesi gibi ani kapanmada SHUTDOWN gelmez; telefonun kapalı olduğu süre sayılmamalı.
             UsageEventType.STARTUP -> closeAll(lastEventMillis.coerceAtMost(event.timeMillis))
         }
@@ -81,9 +85,13 @@ class UsageTracker(private val homePackages: Set<String> = emptySet()) {
             .mapNotNull { it.clip(from, to) }
             .toList()
 
+    /** Telefonun kilidi [from] anından beri kaç kez açıldı. */
+    fun unlocksSince(from: Long): Int = unlocks.count { it >= from }
+
     /** Artık gerekmeyen eski kayıtları bellekten atar. */
     fun forgetBefore(millis: Long) {
         closed.removeAll { it.endMillis <= millis }
+        unlocks.removeAll { it < millis }
     }
 
     private fun state(pkg: String, activity: String?) =

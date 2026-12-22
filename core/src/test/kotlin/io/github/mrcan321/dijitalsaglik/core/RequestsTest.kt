@@ -56,7 +56,7 @@ class RequestsTest {
     @Test
     fun `dunden kalan istek icin otomatik sure acilmaz`() {
         assertNull(candidate(at(TUE, "15:00"), listOf(request)))
-        assertEquals(listOf(request), listOf(request).staleExtraTime(UsageDay.at(at(TUE, "15:00"), 0, IST)))
+        assertEquals(listOf(request), listOf(request).staleExtras(UsageDay.at(at(TUE, "15:00"), 0, IST)))
     }
 
     @Test

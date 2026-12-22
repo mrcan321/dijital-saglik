@@ -21,7 +21,7 @@ fun autoGrantCandidate(
     val waitMillis = policy.noAnswerWaitMinutes * MILLIS_PER_MINUTE
     return requests
         .filter {
-            it.kind == RequestKind.EXTRA_TIME && it.status == RequestStatus.PENDING && it.target != null &&
+            it.kind.isExtra && it.status == RequestStatus.PENDING && it.target != null &&
                 Instant.ofEpochMilli(it.createdAtMillis) in day &&
                 now.toEpochMilli() - it.createdAtMillis >= waitMillis
         }

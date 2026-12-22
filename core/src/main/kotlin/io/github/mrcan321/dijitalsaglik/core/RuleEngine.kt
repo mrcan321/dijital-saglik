@@ -46,6 +46,9 @@ sealed interface BlockReason {
     data class AppLimit(val limitMinutes: Int) : BlockReason
     data class GroupLimit(val groupId: String, val name: String, val limitMinutes: Int) : BlockReason
     data class TotalLimit(val limitMinutes: Int) : BlockReason
+
+    /** Bugünkü açma hakkı bitti. */
+    data class OpeningLimit(val allowed: Int) : BlockReason
     data class Window(val windowId: String, val name: String, val until: Instant) : BlockReason
 
     /** Yönetici telefonu kilitledi. [until] yoksa yönetici açana kadar sürer. */
@@ -73,6 +76,8 @@ data class Evaluation(
     val decisions: Map<String, Decision>,
     val usedByPackage: Map<String, Long>,
     val usedByGroup: Map<String, Long>,
+    /** Açma sınırı olan uygulamaların bugünkü sayıları. */
+    val openings: Map<String, OpeningCount>,
     /** Toplam süreye sayılan kullanım. Her zaman açık uygulamalar (arama, harita, banka) sayılmaz. */
     val totalUsedMillis: Long,
     val totalLimitMillis: Long?,
@@ -118,6 +123,7 @@ object RuleEngine {
         foreground: Set<String> = emptySet(),
         usageAccessOk: Boolean = true,
         control: RemoteControl = RemoteControl(),
+        extraOpenings: List<ExtraOpenings> = emptyList(),
     ): Evaluation {
         val day = UsageDay.at(now, policy.resetMinute, zone)
         val today = usage.mapNotNull { it.clip(day.start.toEpochMilli(), now.toEpochMilli()) }
@@ -135,10 +141,15 @@ object RuleEngine {
         val lockActive = lock?.isActive(nowMillis) == true
         val activeBlocks = control.blocks.filter { it.isActive(nowMillis) }
 
+        val openings = apps.filter { it.kind != AppKind.CORE && it.kind != AppKind.PHONE }.mapNotNull { app ->
+            val limit = policy.openingLimits[app.packageName]?.forDay(day.dayOfWeek) ?: return@mapNotNull null
+            app.packageName to countOpenings(app.packageName, limit, today, day.start.toEpochMilli(), nowMillis, extraOpenings)
+        }.toMap()
+
         val decisions = apps.filter { it.installed }.associate { app ->
             val limits = limitsFor(app, policy, day, usedByPackage, usedByGroup, totalUsed)
             val reasons = commandReasons(app, policy, lock?.takeIf { lockActive }, activeBlocks) +
-                blockingReasons(app, policy, usageAccessOk, limits, activeWindows)
+                blockingReasons(app, policy, usageAccessOk, limits, activeWindows, openings[app.packageName])
             app.packageName to decide(app, policy, now, limits, reasons, grants, consumedByGrant)
         }
 
@@ -148,11 +159,17 @@ object RuleEngine {
         val untilBoundary = boundaries.minOf { it.toEpochMilli() - now.toEpochMilli() }
         val untilLimit = foreground.mapNotNull { decisions[it]?.takeIf { d -> !d.blocked }?.remainingMillis }.minOrNull()
 
+        // Son hakkıyla açılan uygulamadan çıkıldıysa, geri dönme süresi bitince kapanır.
+        val untilLastOpeningEnds = openings
+            .filter { (pkg, count) -> pkg !in foreground && count.used >= count.allowed && !count.exhausted }
+            .minOfOrNull { (_, count) -> count.currentUntilMillis!! + 1 - nowMillis } ?: Long.MAX_VALUE
+
         return Evaluation(
             day = day,
             decisions = decisions,
             usedByPackage = usedByPackage,
             usedByGroup = usedByGroup,
+            openings = openings,
             totalUsedMillis = totalUsed,
             totalLimitMillis = totalLimit?.let { it * MILLIS_PER_MINUTE },
             activeWindows = activeWindows,
@@ -160,7 +177,7 @@ object RuleEngine {
             lockActive = lockActive,
             activeBlocks = activeBlocks,
             alwaysOpenPackages = apps.filter(policy::isAlwaysOpen).mapTo(HashSet()) { it.packageName },
-            recheckInMillis = minOf(untilBoundary, untilLimit ?: Long.MAX_VALUE).coerceAtLeast(0),
+            recheckInMillis = minOf(untilBoundary, untilLimit ?: Long.MAX_VALUE, untilLastOpeningEnds).coerceAtLeast(0),
         )
     }
 
@@ -241,6 +258,7 @@ object RuleEngine {
         usageAccessOk: Boolean,
         limits: List<Limit>,
         activeWindows: List<ActiveWindow>,
+        openings: OpeningCount?,
     ): List<BlockReason> = buildList {
         // Onay denetimi önce gelir: sonradan yüklenen bir uygulama kendini SMS veya ana ekran uygulaması
         // olarak seçtirip onaydan kaçamasın.
@@ -251,6 +269,7 @@ object RuleEngine {
         if (app.packageName in policy.blockedApps) add(BlockReason.BlockedByManager)
         if (!usageAccessOk && !alwaysOpen) add(BlockReason.UsageAccessLost)
         limits.filter { it.remainingMillis <= 0 }.forEach { add(it.reason) }
+        if (openings?.exhausted == true) add(BlockReason.OpeningLimit(openings.allowed))
         activeWindows.filter { (window, _) ->
             if (window.wholePhone) {
                 !alwaysOpen
@@ -305,7 +324,7 @@ object RuleEngine {
         BlockReason.NotApproved, BlockReason.BlockedByManager, BlockReason.UsageAccessLost,
         is BlockReason.Locked, is BlockReason.ClosedNow,
         -> false
-        is BlockReason.AppLimit -> target.type == TargetType.APP
+        is BlockReason.AppLimit, is BlockReason.OpeningLimit -> target.type == TargetType.APP
         is BlockReason.GroupLimit ->
             target.type == TargetType.APP || (target.type == TargetType.GROUP && target.id == reason.groupId)
         is BlockReason.TotalLimit -> true

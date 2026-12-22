@@ -47,11 +47,16 @@ fun formatDays(days: Set<Int>): String = when (days) {
     else -> days.sorted().joinToString(" ") { shortDayName(it) }
 }
 
-fun formatLimit(limit: WeekLimit?): String {
+fun formatLimit(limit: WeekLimit?): String = formatWeek(limit, ::formatMinutes)
+
+/** "her gün 10 kez" */
+fun formatOpeningLimit(limit: WeekLimit?): String = formatWeek(limit) { "$it kez" }
+
+private fun formatWeek(limit: WeekLimit?, format: (Int) -> String): String {
     if (limit == null || limit.isUnlimited) return "sınırsız"
-    fun one(v: Int?) = if (v == null) "sınırsız" else if (v == 0) "kapalı" else formatMinutes(v)
-    val byValue = limit.minutes.withIndex().groupBy({ it.value }, { it.index + 1 })
-    if (byValue.size == 1) return "her gün ${one(limit.minutes.first())}"
+    fun one(v: Int?) = if (v == null) "sınırsız" else if (v == 0) "kapalı" else format(v)
+    val byValue = limit.values.withIndex().groupBy({ it.value }, { it.index + 1 })
+    if (byValue.size == 1) return "her gün ${one(limit.values.first())}"
     return byValue.entries.joinToString(", ") { (value, days) -> "${formatDays(days.toSet())} ${one(value)}" }
 }
 

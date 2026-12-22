@@ -16,6 +16,12 @@ sealed interface TimeWarning {
     data class WindowStarting(val window: TimeWindow, val startsAt: Instant, override val isLast: Boolean) : TimeWarning {
         override val key get() = "window:${window.id}"
     }
+
+    /** Uygulama bugünkü son açma hakkıyla açıldı; çıkınca kapanır. */
+    data class LastOpening(val packageName: String) : TimeWarning {
+        override val key get() = "openings:$packageName"
+        override val isLast get() = false
+    }
 }
 
 data class WarningResult(val warnings: List<TimeWarning>, val shown: Map<String, Int>)
@@ -34,10 +40,18 @@ fun dueWarnings(
     foreground: Set<String>,
     shown: Map<String, Int>,
 ): WarningResult {
-    val thresholds = policy.warnMinutes.filter { it > 0 }.sorted()
-    if (thresholds.isEmpty()) return WarningResult(emptyList(), emptyMap())
     val next = HashMap(shown)
     val warnings = ArrayList<TimeWarning>()
+    // Açma hakkı dakikayla ilgili değildir, süre uyarıları kapalıyken de söylenir.
+    foreground.forEach { pkg ->
+        val count = evaluation.openings[pkg] ?: return@forEach
+        val warning = TimeWarning.LastOpening(pkg)
+        val last = !count.exhausted && count.used == count.allowed
+        if (last && shown[warning.key] != count.allowed) warnings += warning
+        if (last) next[warning.key] = count.allowed else next -= warning.key
+    }
+    val thresholds = policy.warnMinutes.filter { it > 0 }.sorted()
+    if (thresholds.isEmpty()) return WarningResult(warnings, next.filterKeys { it.startsWith("openings:") })
 
     fun check(key: String, remaining: Long?, create: (isLast: Boolean) -> TimeWarning) {
         val due = remaining?.takeIf { it > 0 }?.let { left -> thresholds.firstOrNull { left <= it * MILLIS_PER_MINUTE } }

@@ -10,7 +10,10 @@ enum class TargetType { APP, GROUP, DEVICE }
 data class TimeTarget(val type: TargetType, val id: String = "")
 
 @Serializable
-enum class RequestKind { EXTRA_TIME, RULE_PROPOSAL, APP_APPROVAL }
+enum class RequestKind { EXTRA_TIME, EXTRA_OPENINGS, RULE_PROPOSAL, APP_APPROVAL }
+
+/** Bir gün için geçerli olan ve cevapsız kalınca [AUTO_GRANT_MINUTES] dakika açılan istekler. */
+val RequestKind.isExtra: Boolean get() = this == RequestKind.EXTRA_TIME || this == RequestKind.EXTRA_OPENINGS
 
 @Serializable
 enum class RequestStatus { PENDING, APPROVED, DENIED, EXPIRED }
@@ -26,15 +29,17 @@ data class SupervisionRequest(
     val reason: String = "",
     /** Yöneticiye gösterilecek ad ("Instagram", "Sosyal medya"). */
     val label: String = "",
-    /** EXTRA_TIME: neye süre istendiği. */
+    /** EXTRA_TIME ve EXTRA_OPENINGS: ne için istendiği. */
     val target: TimeTarget? = null,
     val requestedMinutes: Int? = null,
+    val requestedOpenings: Int? = null,
     /** RULE_PROPOSAL: önerilen kuralların tamamı ([Policy.toJson]). */
     val proposedPolicy: String? = null,
     /** APP_APPROVAL: yeni yüklenen uygulama. */
     val packageName: String? = null,
     /** Yöneticinin verdiği süre; istenen süreden farklı olabilir. */
     val grantedMinutes: Int? = null,
+    val grantedOpenings: Int? = null,
     val decidedAtMillis: Long? = null,
     /** Cevap gelmediği için telefonun kendiliğinden süre açtığı an. İstek yine yöneticiyi bekler. */
     val autoGrantedAtMillis: Long? = null,
@@ -57,7 +62,7 @@ const val MILLIS_PER_MINUTE = 60_000L
 /** [day] içinde verilmiş ek süreler. Süre, isteğin yapıldığı değil **onaylandığı** güne yazılır. */
 fun List<SupervisionRequest>.grantsFor(day: UsageDay): List<Grant> = flatMap { request ->
     val target = request.target
-    if (request.kind != RequestKind.EXTRA_TIME || target == null) return@flatMap emptyList()
+    if (!request.kind.isExtra || target == null) return@flatMap emptyList()
     buildList {
         request.autoGrantedAtMillis?.let { at ->
             add(Grant("${request.id}#auto", target, AUTO_GRANT_MINUTES, at, GrantSource.AUTO))
@@ -70,8 +75,8 @@ fun List<SupervisionRequest>.grantsFor(day: UsageDay): List<Grant> = flatMap { r
     }
 }.filter { java.time.Instant.ofEpochMilli(it.grantedAtMillis) in day }
 
-/** Önceki günden kalan, artık anlamı olmayan ek süre istekleri. */
-fun List<SupervisionRequest>.staleExtraTime(day: UsageDay): List<SupervisionRequest> = filter {
-    it.kind == RequestKind.EXTRA_TIME && it.status == RequestStatus.PENDING &&
+/** Önceki günden kalan, artık anlamı olmayan ek süre ve ek açma istekleri. */
+fun List<SupervisionRequest>.staleExtras(day: UsageDay): List<SupervisionRequest> = filter {
+    it.kind.isExtra && it.status == RequestStatus.PENDING &&
         it.createdAtMillis < day.start.toEpochMilli()
 }

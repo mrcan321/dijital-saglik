@@ -1,23 +1,24 @@
 package io.github.mrcan321.dijitalsaglik.core
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.time.DayOfWeek
 
-/** Haftanın her günü için ayrı süre. `null` sınırsız, `0` o gün tamamen kapalı demektir. */
+/** Haftanın her günü için ayrı sınır: dakika veya açma sayısı. `null` sınırsız, `0` o gün tamamen kapalı demektir. */
 @Serializable
-data class WeekLimit(val minutes: List<Int?>) {
+data class WeekLimit(@SerialName("minutes") val values: List<Int?>) {
     init {
-        require(minutes.size == 7) { "Yedi gün bekleniyor, gelen: ${minutes.size}" }
-        require(minutes.all { it == null || it in 0..MINUTES_PER_DAY }) { "Süre 0-1440 dakika olmalı" }
+        require(values.size == 7) { "Yedi gün bekleniyor, gelen: ${values.size}" }
+        require(values.all { it == null || it in 0..MINUTES_PER_DAY }) { "Sınır 0-1440 arasında olmalı" }
     }
 
-    fun forDay(day: DayOfWeek): Int? = minutes[day.value - 1]
+    fun forDay(day: DayOfWeek): Int? = values[day.value - 1]
 
     fun with(day: DayOfWeek, value: Int?): WeekLimit =
-        WeekLimit(minutes.toMutableList().also { it[day.value - 1] = value })
+        WeekLimit(values.toMutableList().also { it[day.value - 1] = value })
 
-    val isUnlimited: Boolean get() = minutes.all { it == null }
+    val isUnlimited: Boolean get() = values.all { it == null }
 
     companion object {
         val NONE = WeekLimit(List(7) { null })
@@ -62,6 +63,8 @@ data class Policy(
     val resetMinute: Int = 0,
     val totalLimit: WeekLimit = WeekLimit.NONE,
     val appLimits: Map<String, WeekLimit> = emptyMap(),
+    /** Uygulamanın günde kaç kez açılabileceği. */
+    val openingLimits: Map<String, WeekLimit> = emptyMap(),
     val groups: List<AppGroup> = emptyList(),
     val windows: List<TimeWindow> = emptyList(),
     /** Yöneticinin "süre dolsa da açık kalsın" dedikleri. */

@@ -15,6 +15,9 @@ fun describePolicyChanges(old: Policy, new: Policy, appLabel: (String) -> String
     (old.appLimits.keys + new.appLimits.keys).sortedBy(appLabel).forEach {
         changed(appLabel(it), formatLimit(old.appLimits[it]), formatLimit(new.appLimits[it]))
     }
+    (old.openingLimits.keys + new.openingLimits.keys).sortedBy(appLabel).forEach {
+        changed("${appLabel(it)} açma sayısı", formatOpeningLimit(old.openingLimits[it]), formatOpeningLimit(new.openingLimits[it]))
+    }
 
     val oldGroups = old.groups.associateBy { it.id }
     val newGroups = new.groups.associateBy { it.id }
