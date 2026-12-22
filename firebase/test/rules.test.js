@@ -315,3 +315,47 @@ describe('eşleşmiş telefon', () => {
     await assertFails(setDoc(doc(parent, 'devices/parent/state/policy'), policy));
   });
 });
+
+describe('konum ve güvenlik', () => {
+  const spot = (over = {}) => ({ managerUid: 'parent', json: '{}', updatedAt: serverTimestamp(), ...over });
+
+  beforeEach(async () => {
+    await seed('devices/child', device({ managerUid: 'parent', protection: 'active' }));
+  });
+
+  for (const path of ['state/location', 'routes/2027-01-04']) {
+    test(`${path}: telefon yazar, yalnızca yöneticisi okur`, async () => {
+      await assertSucceeds(getDoc(doc(parent, `devices/child/${path}`)));
+      await assertSucceeds(setDoc(doc(child, `devices/child/${path}`), spot()));
+      await assertSucceeds(getDoc(doc(parent, `devices/child/${path}`)));
+      await assertFails(getDoc(doc(stranger, `devices/child/${path}`)));
+      await assertFails(setDoc(doc(parent, `devices/child/${path}`), spot()));
+      await assertFails(setDoc(doc(child, `devices/child/${path}`), spot({ managerUid: 'stranger' })));
+    });
+
+    test(`${path}: sonraki yönetici önceki dönemi göremez, telefon silebilir`, async () => {
+      await seed(`devices/child/${path}`, { managerUid: 'parent', json: '{}', updatedAt: Timestamp.now() });
+      await seed('devices/child', device({ managerUid: 'stranger', protection: 'active' }));
+      await assertFails(getDoc(doc(stranger, `devices/child/${path}`)));
+      await assertFails(getDoc(doc(parent, `devices/child/${path}`)));
+      await assertFails(deleteDoc(doc(stranger, `devices/child/${path}`)));
+      await assertSucceeds(deleteDoc(doc(child, `devices/child/${path}`)));
+    });
+  }
+
+  test('yönetici rotaları topluca listeleyemez, telefon eskileri silmek için listeler', async () => {
+    await assertFails(getDocs(collection(parent, 'devices/child/routes')));
+    await assertSucceeds(getDocs(collection(child, 'devices/child/routes')));
+  });
+
+  test('konumu yönetici sorar, acil durumu gördüğünü yazar', async () => {
+    const control = { updatedAt: serverTimestamp(), locate: { id: 'k', sentAtMillis: 1 }, sosSeen: 's' };
+    await assertSucceeds(setDoc(doc(parent, 'devices/child/state/control'), control, { merge: true }));
+    await assertFails(setDoc(doc(child, 'devices/child/state/control'), control, { merge: true }));
+  });
+
+  test('rızayı yalnızca denetlenen telefon yazar', async () => {
+    await assertSucceeds(updateDoc(doc(child, 'devices/child'), { consent: 2 }));
+    await assertFails(updateDoc(doc(parent, 'devices/child'), { consent: 2 }));
+  });
+});

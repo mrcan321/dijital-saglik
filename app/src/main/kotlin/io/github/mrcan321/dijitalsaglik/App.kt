@@ -9,6 +9,7 @@ import io.github.mrcan321.dijitalsaglik.device.AppCatalog
 import io.github.mrcan321.dijitalsaglik.device.Protection
 import io.github.mrcan321.dijitalsaglik.device.Supervisor
 import io.github.mrcan321.dijitalsaglik.device.UsageReader
+import io.github.mrcan321.dijitalsaglik.ui.TileStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,6 +26,8 @@ class App : Application() {
     val notifier by lazy { Notifier(this) }
     val supervisor by lazy { Supervisor(this) }
     val managerWatcher by lazy { ManagerWatcher(this) }
+    val sosAlarm by lazy { SosAlarm(this) }
+    val tiles by lazy { TileStore(this) }
 
     override fun onCreate() {
         super.onCreate()

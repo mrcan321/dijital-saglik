@@ -271,10 +271,11 @@ fun LazyListScope.controlTab(
         item { Note("Komutlar, telefonda koruma açıkken gönderilebilir.") }
         return
     }
+    if (device.ack.sos != null) item { SosSection(app, device, control) { nav.open(Screen.Map(device.id)) } }
     item { LockSection(app, device, control) }
     item { BlocksSection(app, device, control, policy, apps) }
     item { BonusSection(app, device, policy, apps) }
-    item { MoreSection(app, nav, device, control) }
+    item { MoreSection(app, nav, device, control, policy) }
 }
 
 @Composable
@@ -426,12 +427,15 @@ private fun BonusDialog(policy: Policy, apps: List<InstalledApp>, onDismiss: () 
 }
 
 @Composable
-private fun MoreSection(app: App, nav: Navigator, device: DeviceDoc, control: RemoteControl?) {
+private fun MoreSection(app: App, nav: Navigator, device: DeviceDoc, control: RemoteControl?, policy: Policy?) {
     val action = rememberAction()
     var showCode by remember { mutableStateOf(false) }
     val ring = control?.ring
     val ringing = ring != null && ring.id != device.ack.ringStopped
     Section("Diğer") {
+        SettingRow("Konum", if (policy?.locationOn == true) "" else "kapalı", detail = "Son yeri, rotası ve yerlere bağlı kurallar.") {
+            nav.open(Screen.Map(device.id))
+        }
         SettingRow("Mesaj gönder", "") { nav.open(Screen.Messages(device.id)) }
         SettingRow(
             if (ringing) "Çalmayı durdur" else "Telefonu çaldır",

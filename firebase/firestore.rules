@@ -67,7 +67,7 @@ service cloud.firestore {
 
       allow create: if isDevice()
         && request.resource.data.keys().hasOnly(
-             ['name', 'managerUid', 'managerName', 'protection', 'lastSeenAt', 'appVersion', 'usageAccess', 'releaseRequestedAt', 'ack'])
+             ['name', 'managerUid', 'managerName', 'protection', 'lastSeenAt', 'appVersion', 'usageAccess', 'releaseRequestedAt', 'ack', 'consent'])
         && request.resource.data.managerUid == null;
 
       allow update: if deviceReports() || managerClaims() || managerRequestsRelease() || managerForgets();
@@ -75,7 +75,7 @@ service cloud.firestore {
       // Telefon kendi durumunu bildirir. Çıkış isteğini yalnızca temizleyebilir.
       function deviceReports() {
         return isDevice()
-          && changedOnly(['name', 'protection', 'lastSeenAt', 'appVersion', 'usageAccess', 'releaseRequestedAt', 'ack'])
+          && changedOnly(['name', 'protection', 'lastSeenAt', 'appVersion', 'usageAccess', 'releaseRequestedAt', 'ack', 'consent'])
           && request.resource.data.protection in ['setup', 'active', 'released']
           && request.resource.data.get('releaseRequestedAt', null) in [null, resource.data.get('releaseRequestedAt', null)];
       }
@@ -117,7 +117,7 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time;
       }
 
-      // Anlık komutlar: kilit, uygulama kapatma, çaldırma.
+      // Anlık komutlar: kilit, uygulama kapatma, çaldırma, konum sorma, acil durumu gördüm.
       match /state/control {
         function newLock() {
           return request.resource.data.get('lock', null);
@@ -129,7 +129,7 @@ service cloud.firestore {
 
         allow read: if isDevice() || managesThis();
         allow create, update: if managesThis()
-          && request.resource.data.keys().hasOnly(['lock', 'blocks', 'ring', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['lock', 'blocks', 'ring', 'locate', 'sosSeen', 'updatedAt'])
           && request.resource.data.updatedAt == request.time
           && (newLock() == null || (newLock().keys().hasOnly(['id', 'sentAtMillis', 'startsAtMillis', 'untilMillis', 'note'])
                 && newLock().id is string && newLock().note.size() <= 200))
@@ -145,6 +145,31 @@ service cloud.firestore {
       match /state/apps {
         allow read: if isDevice() || managesThis();
         allow create, update: if isDevice();
+      }
+
+      // Konum ve rota. Sonraki yönetici, önceki dönemin konumlarını göremez.
+      function ownPeriod() {
+        return managesThis() && (resource == null || resource.data.managerUid == request.auth.uid);
+      }
+
+      function writesForManager() {
+        return isDevice()
+          && request.resource.data.keys().hasOnly(['managerUid', 'json', 'updatedAt'])
+          && request.resource.data.managerUid
+               == get(/databases/$(database)/documents/devices/$(deviceId)).data.managerUid;
+      }
+
+      match /state/location {
+        allow get: if isDevice() || ownPeriod();
+        allow create, update: if writesForManager();
+        allow delete: if isDevice();
+      }
+
+      match /routes/{day} {
+        allow get: if isDevice() || ownPeriod();
+        allow list: if isDevice();
+        allow create, update: if writesForManager();
+        allow delete: if isDevice();
       }
 
       match /usage/{day} {

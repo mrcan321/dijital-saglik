@@ -79,7 +79,7 @@ class LockActivity : ComponentActivity() {
         val policy = state.policy
         val open = apps.filter {
             val entry = AppEntry(it.packageName, it.kind)
-            it.kind != AppKind.CORE && (if (lock != null) policy.isOpenInLock(entry) else policy.isAlwaysOpen(entry)) &&
+            it.kind != AppKind.CORE && (if (lock != null || wholePhone is BlockReason.AtPlace) policy.isOpenInLock(entry) else policy.isAlwaysOpen(entry)) &&
                 evaluation?.decisions?.get(it.packageName)?.blocked != true
         }
 
@@ -132,6 +132,7 @@ class LockActivity : ComponentActivity() {
                     finish()
                 }) { Text("Ana ekran") }
             }
+            SosCard(app, state)
             if (wholePhone != null && open.isNotEmpty()) {
                 Text("Açık kalanlar", style = MaterialTheme.typography.titleMedium)
                 LazyColumn {
@@ -169,5 +170,6 @@ fun reasonTitle(reason: BlockReason): String = when (reason) {
     is BlockReason.Window -> "${reason.name} kilidi sürüyor"
     is BlockReason.TotalLimit -> "Bugünkü ekran süren doldu"
     is BlockReason.Locked -> "Telefonun kilitli"
+    is BlockReason.AtPlace -> "${reason.name} bölgesinde telefon kilitli"
     else -> reasonText(reason)
 }

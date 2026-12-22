@@ -74,7 +74,7 @@ fun dueWarnings(
             check("app:$pkg", decision.remainingMillis) { TimeWarning.AppEnding(pkg, decision.remainingMillis!!, it) }
         }
     }
-    policy.windows.forEach { window ->
+    if (!evaluation.limitsOff) policy.windows.forEach { window ->
         val affected = foreground.any { pkg ->
             if (window.wholePhone) {
                 evaluation.decisions[pkg] != null && pkg !in evaluation.alwaysOpenPackages

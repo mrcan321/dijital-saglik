@@ -2,7 +2,7 @@
 
 Aile içi kullanım için Android dijital sağlık uygulaması. Bir kişinin ekran süresi kurallarını, başka biri kendi telefonundan belirler. İki yetişkin birbirini de yönetebilir. Root gerekmez.
 
-Uygulama gizli çalışmaz. Denetlenen kişi uygulamayı, kurallarını ve kalan sürelerini görür, kurulumu kendi telefonunda onaylar. Yönetici yüklü uygulamaları, hangisinin ne kadar, kaç kez ve hangi saatlerde kullanıldığını görür; başkalarıyla mesajları, konumu veya ekranı görmez.
+Uygulama gizli çalışmaz. Denetlenen kişi uygulamayı, kurallarını ve kalan sürelerini görür, kurulumu kendi telefonunda onaylar. Yönetici yüklü uygulamaları, hangisinin ne kadar, kaç kez ve hangi saatlerde kullanıldığını görür. Konumu açarsa son yeri ve 7 günlük rotayı da görür; kişi bunu önceden okuyup kabul eder. Başkalarıyla mesajları veya ekranı görmez.
 
 ## Ne yapar
 
@@ -18,7 +18,10 @@ Uygulama gizli çalışmaz. Denetlenen kişi uygulamayı, kurallarını ve kalan
 - Yeni yüklenen uygulama, yönetici onaylayana kadar kilitlidir.
 - Ek süre isteği: kişi süreyi ve sebebini yazar, ne kadar verileceğine yönetici karar verir. Cevap gelmezse günde bir kez 5 dakika açılır, saat kilidi sürerken açılmaz.
 - Denetlenen kişi kural değişikliği önerebilir.
-- Yöneticiye uyarı: ADB ile çıkış yapıldı, kullanım erişimi kapatıldı, telefondan haber alınamıyor.
+- Konum: haritada son yer ve günlük rota, belirlenen yerlere giriş ve çıkış haberi.
+- Yere göre kural: haritada daire veya serbest şekil çizilir, istenirse okulun Wi-Fi'ı eklenir (görmek yeter, bağlanmak gerekmez). Oradayken uygulamalar kapanır, telefon veya kamera kilitlenir ya da süreler uzar.
+- Acil durum düğmesi: yöneticinin telefonu sessizdeyken de çalar, konum 15 dakika canlı izlenir, internet yoksa SMS gider.
+- Yöneticiye uyarı: ADB ile çıkış yapıldı, kullanım erişimi kapatıldı, telefondan haber alınamıyor, pil bitmek üzere, SIM değişti, telefon kapatıldı.
 
 Kararların gerekçeleri ve bilinen sınırlar: [docs/tasarim.md](docs/tasarim.md). Sıradaki özellikler: [docs/yol-haritasi.md](docs/yol-haritasi.md)
 

@@ -35,7 +35,16 @@ private fun isLocked(target: TimeTarget, policy: Policy, evaluation: Evaluation)
             block.target == target || (block.target.type == TargetType.GROUP && target.type == TargetType.APP &&
                 target.id in policy.group(block.target.id)?.packages.orEmpty())
         } ||
-        isWindowLocked(target, policy, evaluation)
+        isWindowLocked(target, policy, evaluation) ||
+        isPlaceLocked(target, policy, evaluation)
+
+private fun isPlaceLocked(target: TimeTarget, policy: Policy, evaluation: Evaluation): Boolean = evaluation.activePlaces.any { place ->
+    place.lockPhone || when (target.type) {
+        TargetType.APP -> target.id in place.closedApps || place.closedGroups.any { target.id in policy.group(it)?.packages.orEmpty() }
+        TargetType.GROUP -> target.id in place.closedGroups
+        TargetType.DEVICE -> false
+    }
+}
 
 private fun isWindowLocked(target: TimeTarget, policy: Policy, evaluation: Evaluation): Boolean =
     evaluation.activeWindows.any { (window, _) ->

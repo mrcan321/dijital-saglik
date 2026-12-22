@@ -33,6 +33,10 @@ data class RemoteControl(
     val lock: InstantLock? = null,
     val blocks: List<InstantBlock> = emptyList(),
     val ring: RingCommand? = null,
+    /** "Şimdi nerede?" Telefon o anki yerini gönderir. */
+    val locate: RingCommand? = null,
+    /** Yöneticinin gördüğünü söylediği acil durum çağrısı. */
+    val sosSeen: String? = null,
 )
 
 /** Kişi istemeden verilen süre. İnternetsiz açma koduyla açılan süre de böyle kaydedilir. */

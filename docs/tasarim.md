@@ -21,6 +21,7 @@ Bu belge neyin neden böyle yapıldığını anlatır. Kurulum için [README](..
 | Her zaman açık | Arama, SMS, rehber, saat (alarm çalabilsin), ayarlar, klavye. Harita ve banka da varsayılan olarak açıktır, yönetici çıkarabilir. WhatsApp varsayılan olarak açık değildir. |
 | Anlık kilit | Yönetici açana veya seçtiği süre dolana kadar. Hiçbir ek süre açmaz. Açık kalacakların listesi ayrıdır. |
 | Açma sınırı | Uygulama başına günlük açma sayısı, her gün ayrı. Son açılış çıkana kadar sürer. 30 saniye içinde geri dönmek yeni açma sayılmaz. |
+| Yer | Haritada çizilen alan veya görünen Wi-Fi ağı. Oradayken uygulama ve grup kapanır, telefon kilitlenir, kamera kapanır ya da süreler gevşer. |
 | Tarayıcı | Kilitli uygulamanın sitesi tarayıcıdan açılabilir. Bunu yalnızca toplam süre ve saat kilidi durdurur. |
 
 ### Ek süre
@@ -46,7 +47,11 @@ Bunlar varsayımdır, değiştirilebilir.
 | Yeni açma sayılması için geçmesi gereken süre | 30 saniye | `Openings.kt` |
 | Özette "dikkat çeken" sayılma | Günde 15 açma, %30 artış ve 15 dk, gece 15 dk | `Activity.kt` |
 | Açma kodunun geçerliliği | En az 5 dakika, bir kez. 5 yanlıştan sonra 5 dakika bekleme | `OfflineCode.kt`, `Supervisor.kt` |
-| 5 dakikanın saat kilidinde açılmaması | Evet | `AutoGrant.kt` |
+| 5 dakikanın saat ve yer kilidinde açılmaması | Evet | `AutoGrant.kt` |
+| Yerden ayrılmış sayılma | Alanın 60 metre dışı; Wi-Fi 6 dakika görülmezse | `Places.kt` |
+| Konumun yenilenmesi | 3 dakikada bir, acil durumda 10 saniyede bir | `Whereabouts.kt` |
+| Pil uyarısı | %10 | `core/Safety.kt` |
+| Acil durum SMS'i | Çağrı sunucuya 15 saniyede ulaşmazsa veya 2 dakikada görülmezse | `core/Safety.kt` |
 
 ## Nasıl çalışır
 
@@ -60,6 +65,7 @@ Erişilebilirlik servisi, ekran üstü pencere veya sıradan cihaz yöneticisi k
 | Kilitleme | `setPackagesSuspended()` |
 | Kaldırma, zorla durdurma, veri silme engeli | `setUninstallBlocked()`, `setUserControlDisabledPackages()` |
 | Güvenli mod, sıfırlama, saat değiştirme | `DISALLOW_SAFE_BOOT`, `DISALLOW_FACTORY_RESET`, `DISALLOW_CONFIG_DATE_TIME` |
+| Konumu açık tutma, kamerayı kapatma | `setLocationEnabled()`, `DISALLOW_CONFIG_LOCATION`, `setCameraDisabled()` |
 | Kuralların geçmediği ikinci bir alan açma | `DISALLOW_ADD_USER`, `DISALLOW_ADD_PRIVATE_PROFILE`, `no_add_clone_profile` |
 
 **Toplam süre dolunca kiosk modu kullanılmaz.** İlk tasarımda Lock Task (kiosk) düşünülmüştü. Bunun yerine açık kalması gerekenler dışındaki her uygulama askıya alınır ve bir bilgi ekranı gösterilir. Sonuç aynıdır, ama kiosk modunda uygulama çökerse telefon tek ekranda takılır, gelen arama ve acil arama ekranlarının üreticiye göre değişen paketlerini tek tek izin listesine koymak gerekirdi.
@@ -90,6 +96,22 @@ Kilit, uygulama kapatma ve çaldırma kurallardan ayrı bir belgededir (`state/c
 
 Açma kodu iki telefonun bildiği bir anahtardan ve saatten üretilir (HMAC-SHA256). Kod ne yapacağını da taşır: "30 dakika ver" kodu kilidi açmaz.
 
+### Konum
+
+Konumu Android'in kendi `LocationManager` hizmeti verir; Device Owner yetkisi izni otomatik verir ve konumun kapatılmasını engeller. Yönetici konumu açmadıkça izin alınmaz, hiçbir şey dinlenmez.
+
+- **Onay.** Kişi eşleşirken konumun görülebileceğini okur ve kabul eder. Daha eski bir metni kabul etmiş telefonda konum ancak yeni bir onayla başlar; yönetici açsa bile o ana kadar toplanmaz.
+- **Saklama.** Son konum ve gün gün rota ayrı belgelerdedir. Yedi günden eskiler silinir. Yönetici konumu kapatınca, denetim bitince veya ADB çıkışında telefondaki ve sunucudaki bütün konumlar silinir. Sonraki yönetici önceki dönemi göremez.
+- **Wi-Fi.** Ağı görmek yeter. Ama ağ adı taklit edilebilir ve kişi Wi-Fi taramasını kapatabilir; önemli yerlerde alan da çizilmelidir.
+- **Sahte konum** uygulamalarının verdiği konum yok sayılır. Konum alınamazsa son bilinen yer geçerli kalır.
+- **Harita.** Google Haritalar kart bağlı hesap istediği için OpenStreetMap kullanılır. Karolar OpenStreetMap sunucusundan gelir: bakılan bölge o sunucuya görünür, kişinin adı veya işaretlenen nokta gönderilmez. Sunucu `-PkaroAdresi=...` ile değiştirilebilir. Karolar en az 7 gün telefonda saklanır, toplu indirme yapılmaz ([kullanım koşulları](https://operations.osmfoundation.org/policies/tiles/)).
+
+### Acil durum
+
+Düğmeyi yönetici açar. Basan kişi yöneticinin haber alacağını ve 15 dakika izleneceğini o anda okur, bu yüzden konum kuralı kapalıyken de yalnızca o 15 dakika için konum alınır. Yöneticide sesli uyarı sessiz modda da çalar. Anlık kilidi açmaz: kilitli telefonda da acil arama ve arama uygulaması açıktır.
+
+Düğme 112'nin yerine geçmez. Yöneticinin telefonu kapalı veya internetsiz olabilir; ekran bunu "henüz görmedi" diye gösterir.
+
 ### Firebase
 
 Ücretsiz Spark planı yeterlidir, Cloud Functions kullanılmaz. Her telefon anonim giriş yapar.
@@ -101,6 +123,8 @@ devices/{uid}/state/policy    kurallar. Yalnızca yönetici yazar.
 devices/{uid}/state/control   anlık kilit, uygulama kapatma, çaldırma. Yalnızca yönetici yazar.
 devices/{uid}/state/secret    açma kodunun anahtarı
 devices/{uid}/state/apps      yüklü uygulamalar
+devices/{uid}/state/location  son konum, pil, görünen Wi-Fi ağları
+devices/{uid}/routes/{gün}    rota, 7 gün sonra silinir
 devices/{uid}/usage/{gün}     süreler, açma sayıları, saat dağılımı
 devices/{uid}/requests/{id}   ek süre ve ek açma isteği, kural önerisi, yeni uygulama onayı
 devices/{uid}/bonuses/{id}    istenmeden verilen süre
@@ -145,7 +169,10 @@ Android 15 emülatöründe, yerel Firebase emülatörüyle:
 - Tek uygulamayı kapatma, bonus süre, telefonu çaldırma, kısa mesaj
 - Açma sınırı: son açılış uyarısı, hak bitince kilit, ek açma isteği ve verilmesi
 - Aktivite özeti: hafta ve ay (40 günlük örnek raporla), uygulama ayrıntısından sınır koyma
-- Yöneticiye giden uyarılar: ADB çıkışı, kullanım erişimi kapatıldı, haber alınamıyor
+- Konum: onay verilmeden toplanmaması, "Şimdi sor", rota, haritada daire ve serbest şekil çizme
+- Yer kuralları: alana girince ve Wi-Fi görülünce grup, telefon ve kamera kilidi; giriş ve çıkış haberi
+- Acil durum: yöneticide alarm ve "Sustur", canlı konum, 2 dakika görülmeyince SMS, "Gördüm", anlık kilitteyken düğme
+- Yöneticiye giden uyarılar: ADB çıkışı, kullanım erişimi kapatıldı, haber alınamıyor, pil azaldı
 
 Kullanılan emülatör imajında Ayarlar uygulaması ve telefon çevirici yoktu. Kilitli uygulamaya dokununca çıkan Android penceresi, arama ve SMS'in açık kalması ve kaldırma engeli gerçek telefonda ayrıca denenmelidir.
 

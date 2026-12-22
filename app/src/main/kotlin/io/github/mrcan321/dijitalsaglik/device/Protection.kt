@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.UserManager
 import android.util.Log
 import io.github.mrcan321.dijitalsaglik.AdminReceiver
@@ -54,6 +55,49 @@ class Protection(private val context: Context) {
         }
     }
 
+    /** Konum açıkken kişi telefonun konumunu kapatamaz. */
+    fun setLocationForced(on: Boolean) {
+        if (!isDeviceOwner) return
+        LOCATION_PERMISSIONS.forEach { permission(it, on) }
+        if (on) {
+            step("konumu açma") { dpm.setLocationEnabled(admin, true) }
+            step("konum kısıtlaması") { dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_LOCATION) }
+        } else {
+            step("konum kısıtlaması") { dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_LOCATION) }
+        }
+    }
+
+    /** Artık gerekmeyen konum iznini bırakır. Android bunu uygulama bir sonraki kapanışında yapar. */
+    fun dropLocationPermission() = drop(LOCATION_PERMISSIONS)
+
+    /** Denetim bitti: hiçbir izne gerek kalmadı. */
+    fun dropAllPermissions() = drop(LOCATION_PERMISSIONS + Manifest.permission.SEND_SMS + Manifest.permission.READ_PHONE_STATE)
+
+    private fun drop(permissions: List<String>) = step("izinleri bırakma") {
+        val held = permissions.filter { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+        if (held.isNotEmpty()) context.revokeSelfPermissionsOnKill(held)
+    }
+
+    /** Acil durum SMS'i ve SIM uyarısı için. */
+    fun setPhonePermissions(sms: Boolean, sim: Boolean) {
+        if (!isDeviceOwner) return
+        permission(Manifest.permission.SEND_SMS, sms)
+        permission(Manifest.permission.READ_PHONE_STATE, sim)
+    }
+
+    /**
+     * Verilen izni kişi değiştiremez. Geri alırken DENIED kullanılmaz: Android, izni reddedilen uygulamayı
+     * o anda kapatır ve ADB çıkışı yarıda kalırdı.
+     */
+    private fun permission(name: String, granted: Boolean) = step("izin $name") {
+        val state = if (granted) DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED else DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT
+        if (!dpm.setPermissionGrantState(admin, context.packageName, name, state)) Log.w(TAG, "İzin değiştirilemedi: $name")
+    }
+
+    var cameraOff: Boolean
+        get() = runCatching { dpm.getCameraDisabled(admin) }.getOrDefault(false)
+        set(off) = step("kamera") { dpm.setCameraDisabled(admin, off) }
+
     /** Uygulamaları kilitler veya açar. Sistemin kilitlemeyi reddettiği paketleri döner. */
     fun setSuspended(packages: Collection<String>, suspended: Boolean): Set<String> {
         if (packages.isEmpty()) return emptySet()
@@ -79,6 +123,9 @@ class Protection(private val context: Context) {
         step("kaldırma engeli") { dpm.setUninstallBlocked(admin, context.packageName, false) }
         step("zorla durdurma engeli") { dpm.setUserControlDisabledPackages(admin, emptyList()) }
         step("destek mesajı") { dpm.setShortSupportMessage(admin, null) }
+        cameraOff = false
+        setLocationForced(false)
+        setPhonePermissions(sms = false, sim = false)
         // Bu sırada başka bir hesap yeniden kilitlemiş olabilir. Yetki bırakıldıktan sonra kilitli kalan
         // uygulamayı ADB dahil hiçbir şey açamaz, o yüzden son anda bir kez daha bakılır.
         openAll()
@@ -104,6 +151,12 @@ class Protection(private val context: Context) {
     companion object {
         /** Android bu adı genel API'ye koymamış; tanımayan sürüm yok sayar. */
         private const val DISALLOW_ADD_CLONE_PROFILE = "no_add_clone_profile"
+
+        private val LOCATION_PERMISSIONS = listOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+        )
 
         val RESTRICTIONS = listOf(
             UserManager.DISALLOW_SAFE_BOOT,

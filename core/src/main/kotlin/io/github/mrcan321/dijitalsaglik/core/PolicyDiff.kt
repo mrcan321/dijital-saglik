@@ -50,6 +50,27 @@ fun describePolicyChanges(old: Policy, new: Policy, appLabel: (String) -> String
         }
     }
 
+    val oldPlaces = old.places.associateBy { it.id }
+    val newPlaces = new.places.associateBy { it.id }
+    (oldPlaces.keys + newPlaces.keys).forEach { id ->
+        val before = oldPlaces[id]
+        val after = newPlaces[id]
+        when {
+            before == null && after != null -> add("Yeni yer: ${after.name}, ${describePlace(after, new, appLabel)}")
+            before != null && after == null -> add("Yer silinir: ${before.name}")
+            before != null && after != null -> {
+                if (before.name != after.name) add("Yerin adı: ${before.name} → ${after.name}")
+                if (before.area != after.area) add("${after.name}: haritadaki alan değişir")
+                changed("${after.name} ağları", before.wifiNames.names(), after.wifiNames.names())
+                changed(after.name, describePlace(before, old, appLabel), describePlace(after, new, appLabel))
+            }
+        }
+    }
+    changed("Konum", onOff(old.locationOn), onOff(new.locationOn))
+    changed("Acil durum düğmesi", onOff(old.sosButton), onOff(new.sosButton))
+    changed("Acil durum SMS numarası", old.sosNumber.ifEmpty { "yok" }, new.sosNumber.ifEmpty { "yok" })
+    changed("Pil, SIM ve kapanma uyarısı", onOff(old.phoneAlerts), onOff(new.phoneAlerts))
+
     addSetChanges("Her zaman açık", old.alwaysOpen, new.alwaysOpen, "eklenir", "çıkar", appLabel)
     addSetChanges("Her zaman açık", new.notAlwaysOpen, old.notAlwaysOpen, "eklenir", "çıkar", appLabel)
     addSetChanges("Anlık kilitte açık", old.lockOpen, new.lockOpen, "eklenir", "çıkar", appLabel)
@@ -57,6 +78,21 @@ fun describePolicyChanges(old: Policy, new: Policy, appLabel: (String) -> String
     addSetChanges("Yeni uygulama onayı", old.approvedApps, new.approvedApps, "onaylanır", "onayı kalkar", appLabel)
     addSetChanges("Tümüyle kapalı", old.blockedApps, new.blockedApps, "eklenir", "çıkar", appLabel)
 }
+
+private fun onOff(on: Boolean) = if (on) "açık" else "kapalı"
+
+private fun Set<String>.names() = if (isEmpty()) "yok" else sorted().joinToString(", ")
+
+/** "Sosyal medya kapanır, kamera kapanır" */
+fun describePlace(place: Place, policy: Policy, appLabel: (String) -> String): String = buildList {
+    val closed = place.closedGroups.mapNotNull { policy.group(it)?.name } + place.closedApps.map(appLabel).sorted()
+    if (place.lockPhone) add("telefon kilitlenir")
+    if (closed.isNotEmpty()) add("${closed.joinToString(", ")} kapanır")
+    if (place.cameraOff) add("kamera kapanır")
+    if (place.limitsOff) add("süre ve saat kuralları işlemez")
+    if (place.extraMinutes > 0 && !place.limitsOff) add("süreler ${formatMinutes(place.extraMinutes)} artar")
+    if (place.notify) add("giriş ve çıkış bildirilir")
+}.ifEmpty { listOf("kural yok") }.joinToString(", ")
 
 private fun describeWindow(window: TimeWindow, policy: Policy): String {
     if (!window.enabled) return "kapalı"

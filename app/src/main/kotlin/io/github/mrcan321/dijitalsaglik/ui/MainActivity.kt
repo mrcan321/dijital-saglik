@@ -56,6 +56,14 @@ sealed interface Screen {
     @Serializable
     data class EditRules(val deviceId: String) : Screen
 
+    /** Son konum, rota ve yerler. */
+    @Serializable
+    data class Map(val deviceId: String) : Screen
+
+    /** [placeId] yoksa yeni yer. */
+    @Serializable
+    data class EditPlace(val deviceId: String, val placeId: String? = null) : Screen
+
     /** [deviceId] yoksa denetlenen kişinin yöneticisiyle yazışması. */
     @Serializable
     data class Messages(val deviceId: String? = null) : Screen
@@ -146,6 +154,7 @@ class MainActivity : ComponentActivity() {
                 null -> listOf(Screen.MyTime, Screen.Messages())
                 else -> listOf(Screen.Managed, Screen.Device(id), Screen.Messages(id))
             }
+            HOST_MAP -> uri.lastPathSegment?.let { listOf(Screen.Managed, Screen.Device(it), Screen.Map(it)) }
             HOST_ASK_OPENINGS -> uri.lastPathSegment?.let { listOf(Screen.MyTime, Screen.AskOpenings(it)) }
             HOST_CODE -> listOf(Screen.MyTime, Screen.EnterCode)
             HOST_ASK -> listOf(
@@ -159,12 +168,17 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val HOST_DEVICE = "telefon"
         private const val HOST_ASK = "ek-sure"
+        private const val HOST_MAP = "konum"
         private const val HOST_MESSAGES = "mesajlar"
         private const val HOST_ASK_OPENINGS = "ek-acma"
         private const val HOST_CODE = "acma-kodu"
 
         fun intent(context: Context, deviceId: String? = null, tab: DeviceTab = DeviceTab.CONTROL): Intent = base(context).apply {
             data = (if (deviceId != null) "dijitalsaglik://$HOST_DEVICE/$deviceId?sekme=$tab" else "dijitalsaglik://ana").toUri()
+        }
+
+        fun mapIntent(context: Context, deviceId: String): Intent = base(context).apply {
+            data = "dijitalsaglik://$HOST_MAP/$deviceId".toUri()
         }
 
         fun messagesIntent(context: Context, deviceId: String? = null): Intent = base(context).apply {
@@ -191,7 +205,9 @@ class MainActivity : ComponentActivity() {
 private fun Content(app: App, nav: Navigator) {
     BackHandler(enabled = nav.stack.size > 1) { nav.back() }
     val evaluation by app.supervisor.evaluation.collectAsStateWithLifecycle()
-    if (evaluation?.lockActive == true && nav.stack.first() == Screen.Managed) {
+    val locked = evaluation?.lockActive == true
+    // Kendi telefonu kilitli olan da acil durumda karşısındakinin yerini görebilmeli.
+    if (locked && nav.stack.first() == Screen.Managed && nav.current !is Screen.Map) {
         ManagingLockedScreen(nav)
         return
     }
@@ -203,6 +219,8 @@ private fun Content(app: App, nav: Navigator) {
         Screen.AddDevice -> AddDeviceScreen(app, nav)
         is Screen.Device -> DeviceScreen(app, nav, screen.id, screen.tab)
         is Screen.Messages -> MessagesScreen(app, nav, screen.deviceId)
+        is Screen.Map -> MapScreen(app, nav, screen.deviceId, readOnly = locked)
+        is Screen.EditPlace -> EditPlaceScreen(app, nav, screen.deviceId, screen.placeId)
         Screen.EnterCode -> EnterCodeScreen(app, nav)
         is Screen.AskOpenings -> AskOpeningsScreen(app, nav, screen.packageName)
         Screen.MyActivity -> MyActivityScreen(app, nav)

@@ -83,6 +83,15 @@ data class Policy(
     val lockNotOpen: Set<String> = emptySet(),
     /** Süre bitmeden veya saat kilidi başlamadan kaç dakika kala uyarılacağı. Boşsa uyarı yok. */
     val warnMinutes: List<Int> = listOf(5, 1),
+    /** Konum yalnızca yönetici açtığında okunur. Açıkken kişi telefonun konumunu kapatamaz. */
+    val locationOn: Boolean = false,
+    val places: List<Place> = emptyList(),
+    /** Denetlenen kişide acil durum düğmesi görünsün mü. */
+    val sosButton: Boolean = false,
+    /** İnternet yokken acil durum SMS'inin gideceği numara. Boşsa SMS gitmez. */
+    val sosNumber: String = "",
+    /** Pil bitmek üzereyken, SIM değişince ve telefon kapanınca yöneticiye haber verilir. */
+    val phoneAlerts: Boolean = true,
 ) {
     init {
         require(resetMinute in 0 until MINUTES_PER_DAY)

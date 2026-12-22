@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.mrcan321.dijitalsaglik.core.AppEntry
@@ -73,6 +75,32 @@ fun LazyListScope.policyEditor(policy: Policy, apps: List<InstalledApp>, onChang
     item { LockOpenSection(policy, apps.filter { it.kind != AppKind.CORE }, onChange) }
     if (apps.any { !it.preinstalled }) item { NewAppsSection(policy, apps.filter { !it.preinstalled }, onChange) }
     item { BlockedSection(policy, limitable, ::label, onChange) }
+    item { AlertsSection(policy, onChange) }
+}
+
+@Composable
+private fun AlertsSection(policy: Policy, onChange: (Policy) -> Unit) = Section("Acil durum ve uyarılar") {
+    SwitchRow(
+        "Acil durum düğmesi",
+        policy.sosButton,
+        detail = "Denetlenen kişide görünür. Basınca yöneticiye haber gider ve konumu 15 dakika izlenir. Anlık kilidi açmaz.",
+    ) { onChange(policy.copy(sosButton = it)) }
+    if (policy.sosButton) {
+        OutlinedTextField(
+            policy.sosNumber,
+            { text -> onChange(policy.copy(sosNumber = text.filter { it.isDigit() || it == '+' }.take(16))) },
+            label = { Text("SMS gidecek numara") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Note("İnternet yoksa veya çağrı 2 dakika içinde görülmezse konumlu SMS gider. Ücreti denetlenen telefonun tarifesinden işler. Boşsa SMS gitmez.")
+    }
+    SwitchRow(
+        "Pil, SIM ve kapanma uyarısı",
+        policy.phoneAlerts,
+        detail = "Pil %10'a inince, SIM değişince ve telefon kapanınca yöneticiye haber verilir.",
+    ) { onChange(policy.copy(phoneAlerts = it)) }
 }
 
 @Composable
@@ -154,6 +182,7 @@ private fun GroupsSection(policy: Policy, apps: List<InstalledApp>, onChange: (P
                         groups = policy.groups.filter { it.id != group.id },
                         windows = policy.windows.map { it.copy(groupIds = it.groupIds - group.id) }
                             .filter { it.wholePhone || it.groupIds.isNotEmpty() },
+                        places = policy.places.map { it.copy(closedGroups = it.closedGroups - group.id) },
                     ),
                 )
             },

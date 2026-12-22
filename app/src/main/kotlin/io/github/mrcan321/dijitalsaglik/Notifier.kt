@@ -26,6 +26,9 @@ class Notifier(private val context: Context) {
                 channel(WARNING, "Süre bitmeden uyarı", NotificationManager.IMPORTANCE_HIGH).silent(vibrate = false),
                 channel(LAST_WARNING, "Son dakika uyarısı", NotificationManager.IMPORTANCE_HIGH).silent(vibrate = true),
                 channel(RING, "Telefonu çaldırma", NotificationManager.IMPORTANCE_HIGH).silent(vibrate = false),
+                channel(PLACES, "Yer bildirimleri", NotificationManager.IMPORTANCE_DEFAULT),
+                // Ses açıksa alarmı uygulama çalar; kapalıysa çağrı "Koruma uyarıları" kanalından gelir.
+                channel(SOS, "Acil durum", NotificationManager.IMPORTANCE_HIGH).silent(vibrate = false),
             ),
         )
     }
@@ -57,6 +60,20 @@ class Notifier(private val context: Context) {
     /** Yöneticiye: koruma kalktı, haber alınamıyor. */
     fun alert(deviceId: String, id: String, title: String, text: String) =
         post(ALERTS, id, title, text, MainActivity.intent(context, deviceId))
+
+    /** Yöneticiye: telefon bir yere geldi veya ayrıldı. */
+    fun place(deviceId: String, id: String, title: String, text: String) =
+        post(PLACES, id, title, text, MainActivity.mapIntent(context, deviceId))
+
+    /** Yöneticiye: acil durum düğmesine basıldı. */
+    fun sos(deviceId: String, id: String, title: String, text: String, withSound: Boolean) {
+        val stop = PendingIntent.getBroadcast(context, 0, Intent(context, SosStopReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val notification = builder(if (withSound) SOS else ALERTS, title, text, MainActivity.mapIntent(context, deviceId))
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setAutoCancel(true)
+        if (withSound) notification.setDeleteIntent(stop).addAction(Notification.Action.Builder(null, "Sustur", stop).build())
+        manager.notify(id, EVENT_ID, notification.build())
+    }
 
     /** Denetlenen kişiye: süre doldu, istek cevaplandı. */
     fun info(id: String, title: String, text: String) = post(INFO, id, title, text, MainActivity.intent(context))
@@ -148,6 +165,8 @@ class Notifier(private val context: Context) {
         private const val WARNING = "sure-uyarisi"
         private const val LAST_WARNING = "son-uyari"
         private const val RING = "caldirma"
+        private const val PLACES = "yerler"
+        private const val SOS = "acil-durum"
         private const val WARNING_VISIBLE_MILLIS = 60_000L
     }
 }

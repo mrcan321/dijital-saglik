@@ -30,6 +30,10 @@ android {
         // Geliştirme: ./gradlew assembleDebug -PfirebaseEmulator=10.0.2.2
         val emulator = providers.gradleProperty("firebaseEmulator").getOrElse("")
         buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"$emulator\"")
+
+        // Harita karoları. Başka bir sunucu için: -PkaroAdresi=https://sunucu/{z}/{x}/{y}.png
+        val tiles = providers.gradleProperty("karoAdresi").getOrElse("https://tile.openstreetmap.org/{z}/{x}/{y}.png")
+        buildConfigField("String", "TILE_URL", "\"$tiles\"")
     }
 
     flavorDimensions += "rol"

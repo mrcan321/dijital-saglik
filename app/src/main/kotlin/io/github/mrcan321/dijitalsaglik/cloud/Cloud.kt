@@ -15,15 +15,18 @@ import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import io.github.mrcan321.dijitalsaglik.BuildConfig
+import io.github.mrcan321.dijitalsaglik.DayRoute
 import io.github.mrcan321.dijitalsaglik.TAG
 import io.github.mrcan321.dijitalsaglik.core.Bonus
 import io.github.mrcan321.dijitalsaglik.core.CoreJson
 import io.github.mrcan321.dijitalsaglik.core.InstantBlock
 import io.github.mrcan321.dijitalsaglik.core.InstantLock
+import io.github.mrcan321.dijitalsaglik.core.LocationReport
 import io.github.mrcan321.dijitalsaglik.core.Policy
 import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
 import io.github.mrcan321.dijitalsaglik.core.RingCommand
+import io.github.mrcan321.dijitalsaglik.core.RoutePoint
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.UsageReport
 import io.github.mrcan321.dijitalsaglik.core.isActive
@@ -86,11 +89,11 @@ class Cloud(context: Context) {
     // --- Denetlenen telefon ---
 
     /** Kısa ömürlü eşleşme kodu üretir. Kodu gören yönetici bu telefonu yönetmeye başlayabilir. */
-    suspend fun createPairingCode(deviceName: String): String {
+    suspend fun createPairingCode(deviceName: String, consent: Int): String {
         val uid = signIn()
         val ref = device(uid)
         if (ref.get(Source.SERVER).await().exists()) {
-            ref.update("name", deviceName).await()
+            ref.update(mapOf("name" to deviceName, "consent" to consent)).await()
         } else {
             ref.set(
                 mapOf(
@@ -102,6 +105,7 @@ class Cloud(context: Context) {
                     "appVersion" to BuildConfig.VERSION_CODE,
                     "usageAccess" to true,
                     "releaseRequestedAt" to null,
+                    "consent" to consent,
                 ),
             ).await()
         }
@@ -154,6 +158,25 @@ class Cloud(context: Context) {
             .set(mapOf("json" to CoreJson.encodeToString(UsageReport.serializer(), report), "updatedAt" to now))
     }
 
+    /** Kişi yeni özellikleri de anlatan metni kabul etti. */
+    fun reportConsent(consent: Int) = quietly { device(it).update("consent", consent) }
+
+    fun publishLocation(managerUid: String, report: LocationReport) = quietly {
+        locationRef(it).set(locationMap(managerUid, CoreJson.encodeToString(LocationReport.serializer(), report)))
+    }
+
+    fun publishRoute(managerUid: String, route: DayRoute) = quietly {
+        routes(it).document(route.day).set(locationMap(managerUid, CoreJson.encodeToString(DayRoute.serializer(), route)))
+    }
+
+    /** Eski rotaları siler. @param keepFrom bu günden öncekiler silinir; `null` ise son konum dahil hepsi */
+    suspend fun deleteLocations(keepFrom: String?) {
+        val uid = uid ?: return
+        val old = if (keepFrom == null) routes(uid) else routes(uid).whereLessThan(FieldPath.documentId(), keepFrom)
+        old.get().await().documents.forEach { it.reference.delete() }
+        if (keepFrom == null) locationRef(uid).delete()
+    }
+
     fun sendRequest(request: SupervisionRequest) = quietly {
         device(it).collection("requests").document(request.id).set(request.toMap())
     }
@@ -201,7 +224,7 @@ class Cloud(context: Context) {
         val policy = policyRef(deviceUid)
         if (!policy.get(Source.SERVER).await().exists()) savePolicy(deviceUid, Policy())
         // Önceki yönetici döneminden kalmış bir kilit yeni eşleşmede geri gelmesin.
-        controlRef(deviceUid).set(mapOf("lock" to null, "blocks" to "[]", "ring" to null, "updatedAt" to now)).await()
+        controlRef(deviceUid).set(mapOf("lock" to null, "blocks" to "[]", "ring" to null, "locate" to null, "sosSeen" to null, "updatedAt" to now)).await()
         return pairing.getString("deviceName") ?: "Telefon"
     }
 
@@ -297,7 +320,19 @@ class Cloud(context: Context) {
 
     /** @param ring `null` ise susturur */
     suspend fun setRing(deviceUid: String, ring: RingCommand?) =
-        control(deviceUid) { mapOf("ring" to ring?.let { mapOf("id" to it.id, "sentAtMillis" to it.sentAtMillis) }) }
+        control(deviceUid) { mapOf("ring" to ring?.toMap()) }
+
+    suspend fun askLocation(deviceUid: String, command: RingCommand) = control(deviceUid) { mapOf("locate" to command.toMap()) }
+
+    suspend fun markSosSeen(deviceUid: String, sosId: String) = control(deviceUid) { mapOf("sosSeen" to sosId) }
+
+    fun location(deviceUid: String): Flow<LocationReport?> = locationRef(deviceUid).snapshots { doc ->
+        doc.getString("json")?.let { runCatching { CoreJson.decodeFromString(LocationReport.serializer(), it) }.getOrNull() }
+    }
+
+    fun route(deviceUid: String, day: String): Flow<List<RoutePoint>> = routes(deviceUid).document(day).snapshots { doc ->
+        doc.getString("json")?.let { runCatching { CoreJson.decodeFromString(DayRoute.serializer(), it).points }.getOrNull() }.orEmpty()
+    }
 
     suspend fun changeBlocks(deviceUid: String, change: (List<InstantBlock>) -> List<InstantBlock>) = control(deviceUid) { current ->
         val live = current().blocks.filter { it.isActive(System.currentTimeMillis()) }
@@ -399,13 +434,16 @@ class Cloud(context: Context) {
     private fun device(uid: String) = db.document("devices/$uid")
     private fun policyRef(uid: String) = device(uid).collection("state").document("policy")
     private fun controlRef(uid: String) = device(uid).collection("state").document("control")
+    private fun locationRef(uid: String) = device(uid).collection("state").document("location")
+    private fun routes(uid: String) = device(uid).collection("routes")
+    private fun locationMap(managerUid: String, json: String) = mapOf("managerUid" to managerUid, "json" to json, "updatedAt" to now)
     private fun policyMap(policy: Policy) = mapOf("json" to policy.toJson(), "updatedAt" to now)
     private fun managedQuery(uid: String) = db.collection("devices").whereEqualTo("managerUid", uid)
     private fun requestQuery(uid: String) =
         device(uid).collection("requests").orderBy("createdAt", Query.Direction.DESCENDING).limit(50)
 
     private fun eventQuery(uid: String) =
-        device(uid).collection("events").orderBy("at", Query.Direction.DESCENDING).limit(20)
+        device(uid).collection("events").orderBy("at", Query.Direction.DESCENDING).limit(50)
 
     private fun quietly(write: (uid: String) -> com.google.android.gms.tasks.Task<*>) {
         val uid = uid ?: return

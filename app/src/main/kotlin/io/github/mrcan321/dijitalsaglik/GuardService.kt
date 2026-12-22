@@ -28,6 +28,8 @@ class GuardService : Service() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = when (intent.action) {
             Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> supervisor.onUserPresent()
+            Intent.ACTION_SHUTDOWN -> supervisor.safety.onShutdown()
+            ACTION_SIM_STATE_CHANGED -> supervisor.safety.onSimChanged()
             else -> supervisor.wake()
         }
     }
@@ -60,6 +62,8 @@ class GuardService : Service() {
                 addAction(Intent.ACTION_USER_PRESENT)
                 addAction(Intent.ACTION_TIMEZONE_CHANGED)
                 addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_SHUTDOWN)
+                addAction(ACTION_SIM_STATE_CHANGED)
             },
         )
         registerReceiver(
@@ -130,6 +134,9 @@ class GuardService : Service() {
 
     companion object {
         private const val RETRY_MILLIS = 30_000L
+
+        /** Android bu adı genel API'ye koymamış. */
+        private const val ACTION_SIM_STATE_CHANGED = "android.intent.action.SIM_STATE_CHANGED"
 
         /** startForeground çağrıldıktan sonra true. */
         @Volatile

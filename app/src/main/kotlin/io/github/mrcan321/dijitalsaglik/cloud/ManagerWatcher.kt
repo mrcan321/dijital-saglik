@@ -2,9 +2,11 @@ package io.github.mrcan321.dijitalsaglik.cloud
 
 import io.github.mrcan321.dijitalsaglik.App
 import io.github.mrcan321.dijitalsaglik.core.RequestKind
+import io.github.mrcan321.dijitalsaglik.core.SOS_LIVE_MILLIS
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
+import io.github.mrcan321.dijitalsaglik.ui.dateTime
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -74,9 +76,44 @@ class ManagerWatcher(private val app: App) {
         else -> request.reason
     }
 
-    private fun notifyEvents(device: DeviceDoc, events: List<DeviceEvent>) = events.forEach { event ->
+    private fun notifyEvents(device: DeviceDoc, all: List<DeviceEvent>) {
         // Önceki yönetici dönemine ait olaylar yeni yöneticiyi ilgilendirmez.
-        if (event.atMillis < (device.pairedAtMillis ?: 0)) return@forEach
+        val events = all.filter { it.atMillis >= (device.pairedAtMillis ?: 0) }
+        val ended = events.filter { it.type == EventType.SOS_ENDED }.mapTo(HashSet()) { it.detail }
+        events.asReversed().forEach { event ->
+            when (event.type) {
+                EventType.SOS -> notifySos(device, event, ended = event.detail in ended)
+                EventType.SOS_ENDED -> once("olay-${event.id}") { app.sosAlarm.stop() }
+                EventType.PLACE_ENTER, EventType.PLACE_EXIT -> once("olay-${event.id}") {
+                    val what = if (event.type == EventType.PLACE_ENTER) "bölgesine girdi" else "bölgesinden çıktı"
+                    val id = "yer-${device.id}-${event.detail}"
+                    app.notifier.place(device.id, id, "${device.name}: ${event.detail} $what", dateTime(event.atMillis))
+                }
+                else -> notifyEvent(device, event)
+            }
+        }
+    }
+
+    private fun notifySos(device: DeviceDoc, event: DeviceEvent, ended: Boolean) {
+        val id = "acil-${device.id}"
+        if (ended) {
+            once("acil-bitti-${event.id}") {
+                app.notifier.sos(device.id, id, "${device.name}: güvende olduğunu bildirdi", "Acil durum çağrısı bitti.", withSound = false)
+            }
+            return
+        }
+        once("olay-${event.id}") {
+            val fresh = System.currentTimeMillis() - event.atMillis < SOS_LIVE_MILLIS
+            val sound = fresh && app.store.value.sosSound
+            if (sound) app.sosAlarm.start()
+            app.notifier.sos(
+                device.id, id, "${device.name}: ACİL DURUM",
+                "${dateTime(event.atMillis)}: yardım istedi. Konumu görmek için dokun.", sound,
+            )
+        }
+    }
+
+    private fun notifyEvent(device: DeviceDoc, event: DeviceEvent) {
         val (title, text) = when (event.type) {
             EventType.ADB_RELEASE ->
                 "${device.name}: koruma ADB ile kaldırıldı" to "Bilgisayardan çıkış komutu çalıştırıldı. Kurallar artık uygulanmıyor."
@@ -85,7 +122,11 @@ class ManagerWatcher(private val app: App) {
             EventType.USAGE_ACCESS_OFF ->
                 "${device.name}: kullanım erişimi kapatıldı" to "Süre ölçülemediği için erişim açılana kadar uygulamalar kilitli."
             EventType.CODE_USED -> "${device.name}: açma kodu kullanıldı" to event.detail
-            EventType.MANAGER_RELEASE -> return@forEach
+            EventType.BATTERY_LOW ->
+                "${device.name}: pili bitmek üzere" to "${dateTime(event.atMillis)}: ${event.detail}. Kapanırsa kuralları ve konumu göremezsin."
+            EventType.SIM_CHANGED -> "${device.name}: SIM kart değişti" to "${dateTime(event.atMillis)}: ${event.detail}"
+            EventType.SHUTDOWN -> "${device.name}: telefon kapatıldı" to "${dateTime(event.atMillis)}. Yeniden başlatılmış da olabilir."
+            EventType.MANAGER_RELEASE, EventType.PLACE_ENTER, EventType.PLACE_EXIT, EventType.SOS, EventType.SOS_ENDED -> return
         }
         once("olay-${event.id}") { app.notifier.alert(device.id, event.id, title, text) }
     }

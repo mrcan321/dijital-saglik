@@ -31,6 +31,7 @@ data class DeviceDoc(
     val releaseRequested: Boolean,
     val pairedAtMillis: Long?,
     val ack: Ack,
+    val consent: Int,
 )
 
 /** Telefonun aldığı ve uyguladığı komutların kimlikleri. Yönetici komutun ulaşıp ulaşmadığını buradan görür. */
@@ -41,6 +42,9 @@ data class Ack(
     val ringStopped: String? = null,
     /** İnternetsiz açma koduyla açılmış kilit. */
     val opened: String? = null,
+    /** Süren acil durum çağrısı. */
+    val sos: String? = null,
+    val sosAtMillis: Long? = null,
 )
 
 data class Message(val id: String, val fromManager: Boolean, val text: String, val atMillis: Long)
@@ -60,6 +64,17 @@ enum class EventType {
 
     /** İnternetsiz açma kodu kullanıldı. */
     CODE_USED,
+
+    /** Ayrıntı: yerin adı. */
+    PLACE_ENTER,
+    PLACE_EXIT,
+
+    /** Acil durum düğmesi. Ayrıntı: çağrının kimliği. */
+    SOS,
+    SOS_ENDED,
+    BATTERY_LOW,
+    SIM_CHANGED,
+    SHUTDOWN,
 }
 
 data class DeviceEvent(val id: String, val type: EventType, val atMillis: Long, val detail: String)
@@ -78,11 +93,17 @@ internal fun DocumentSnapshot.toDevice() = DeviceDoc(
     releaseRequested = get("releaseRequestedAt") != null,
     pairedAtMillis = estimatedMillis("pairedAt"),
     ack = (get("ack") as? Map<*, *>).orEmpty().let {
-        Ack(it["lock"] as? String, it["ring"] as? String, it["ringStopped"] as? String, it["opened"] as? String)
+        Ack(
+            it["lock"] as? String, it["ring"] as? String, it["ringStopped"] as? String, it["opened"] as? String,
+            it["sos"] as? String, (it["sosAtMillis"] as? Number)?.toLong(),
+        )
     },
+    consent = getLong("consent")?.toInt() ?: 0,
 )
 
-internal fun Ack.toMap() = mapOf("lock" to lock, "ring" to ring, "ringStopped" to ringStopped, "opened" to opened)
+internal fun Ack.toMap() = mapOf(
+    "lock" to lock, "ring" to ring, "ringStopped" to ringStopped, "opened" to opened, "sos" to sos, "sosAtMillis" to sosAtMillis,
+)
 
 internal val BLOCKS = ListSerializer(InstantBlock.serializer())
 
@@ -100,10 +121,16 @@ internal fun DocumentSnapshot.toControl() = RemoteControl(
         }
     }.getOrNull(),
     blocks = getString("blocks")?.let { runCatching { CoreJson.decodeFromString(BLOCKS, it) }.getOrNull() }.orEmpty(),
-    ring = runCatching {
-        (get("ring") as? Map<*, *>)?.let { RingCommand(it["id"] as String, (it["sentAtMillis"] as Number).toLong()) }
-    }.getOrNull(),
+    ring = toCommand("ring"),
+    locate = toCommand("locate"),
+    sosSeen = getString("sosSeen"),
 )
+
+private fun DocumentSnapshot.toCommand(field: String): RingCommand? = runCatching {
+    (get(field) as? Map<*, *>)?.let { RingCommand(it["id"] as String, (it["sentAtMillis"] as Number).toLong()) }
+}.getOrNull()
+
+internal fun RingCommand.toMap() = mapOf("id" to id, "sentAtMillis" to sentAtMillis)
 
 internal fun InstantLock.toMap() = mapOf(
     "id" to id,

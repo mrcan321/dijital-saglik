@@ -51,6 +51,7 @@ import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RequestKind
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
+import io.github.mrcan321.dijitalsaglik.core.describePlace
 import io.github.mrcan321.dijitalsaglik.core.describePolicyChanges
 import io.github.mrcan321.dijitalsaglik.core.formatLimit
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
@@ -125,6 +126,11 @@ fun ManagedScreen(app: App, nav: Navigator) {
                         app.store.update { it.copy(instantNotifications = on) }
                         GuardService.startIfNeeded(app)
                     }
+                    SwitchRow(
+                        "Acil durumda yüksek sesle çal",
+                        state.sosSound,
+                        detail = "Bu telefon sessizdeyken de çalar. İstekler hemen gelmiyorsa çağrı 15 dakika gecikebilir.",
+                    ) { on -> app.store.update { it.copy(sosSound = on) } }
                     Text("Telefondan bu kadar süre haber gelmezse uyar:")
                     MinuteChoice(state.silentAfterHours * 60, listOf(6, 12, 24, 48).map { it * 60 }) { minutes ->
                         app.store.update { it.copy(silentAfterHours = minutes / 60) }
@@ -140,6 +146,9 @@ private fun DeviceCard(app: App, nav: Navigator, device: DeviceDoc, control: Rem
     val action = rememberAction()
     val now = rememberNow()
     val lock = currentLock(device, control, now)
+    if (openSos(device, control, now)) {
+        SosSection(app, device, control) { nav.open(Screen.Map(device.id)) }
+    }
     Section(highlight = lock != null) {
         UsageRow(device.name, "", detail = lock?.let { lockStatus(device, it, now) } ?: statusOf(device, silentAfterHours)) {
             nav.open(Screen.Device(device.id))
@@ -410,6 +419,9 @@ private fun RulesSummary(policy: Policy?, labels: Map<String, String>, onEdit: (
     policy.appLimits.forEach { (pkg, limit) -> UsageRow(labels[pkg] ?: pkg, "", pkg, detail = formatLimit(limit)) }
     policy.openingLimits.forEach { (pkg, limit) -> UsageRow("${labels[pkg] ?: pkg}, açma sayısı", "", pkg, detail = formatOpeningLimit(limit)) }
     policy.windows.filter { it.enabled }.forEach { UsageRow("${it.name} kilidi", "", detail = formatWindow(it)) }
+    policy.places.filter { it.hasRules }.forEach { place ->
+        UsageRow("${place.name} bölgesinde", "", detail = describePlace(place, policy) { labels[it] ?: it })
+    }
     Button(onClick = onEdit) { Text("Kuralları düzenle") }
 }
 

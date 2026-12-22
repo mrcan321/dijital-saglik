@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Yedekleme ve telefondan telefona aktarım kapalı: taşınan kimlik iki telefonun aynı telefon sanılmasına yol açar. -->
     <application
@@ -38,6 +39,10 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Aile içi dijital sağlık: ekran süresi kurallarını uygular ve istekleri iletir" />
         </service>
+
+        <receiver
+            android:name=".SosStopReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".BootReceiver"

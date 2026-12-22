@@ -3,10 +3,15 @@ package io.github.mrcan321.dijitalsaglik
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import io.github.mrcan321.dijitalsaglik.core.BatteryWatch
 import io.github.mrcan321.dijitalsaglik.core.Bonus
 import io.github.mrcan321.dijitalsaglik.core.CoreJson
+import io.github.mrcan321.dijitalsaglik.core.LocationFix
 import io.github.mrcan321.dijitalsaglik.core.Policy
+import io.github.mrcan321.dijitalsaglik.core.Presence
 import io.github.mrcan321.dijitalsaglik.core.RemoteControl
+import io.github.mrcan321.dijitalsaglik.core.RoutePoint
+import io.github.mrcan321.dijitalsaglik.core.Sos
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.UsageInterval
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,6 +48,19 @@ data class LocalState(
     val usedCodes: Set<String> = emptySet(),
     val wrongCodes: Int = 0,
     val codesBlockedUntil: Long = 0,
+    /** Kişinin okuyup kabul ettiği metnin sürümü; bkz. [CONSENT_LOCATION]. */
+    val consent: Int = 0,
+    val presence: Presence = Presence(),
+    val lastFix: LocationFix? = null,
+    val answeredLocateId: String? = null,
+    val sos: Sos? = null,
+    /** Sunucuya ulaşmış çağrı. */
+    val sosReached: String? = null,
+    /** SMS'i gönderilmiş çağrı. */
+    val sosSmsSent: String? = null,
+    val battery: BatteryWatch = BatteryWatch(),
+    /** Son bilinen SIM kartlar. `null`: henüz okunmadı. */
+    val sims: Set<String>? = null,
 
     // Yönetici telefonu
     val isManager: Boolean = false,
@@ -51,15 +69,32 @@ data class LocalState(
     val instantNotifications: Boolean = true,
     /** Bir telefondan bu kadar saat haber gelmezse uyarı çıkar. */
     val silentAfterHours: Int = 12,
+    /** Acil durum çağrısında bu telefon sessizde olsa da çalar. */
+    val sosSound: Boolean = true,
     /** Bildirimi gösterilmiş istek ve olaylar. */
     val notified: Set<String> = emptySet(),
 ) {
     val isSupervised: Boolean get() = managerUid != null && !released
     val activeControl: RemoteControl get() = if (control.lock?.id == openedLockId) control.copy(lock = null) else control
 
+    /** Konum yalnızca yönetici açtıysa ve kişi bunu kabul ettiyse okunur. */
+    val sharesLocation: Boolean get() = isSupervised && policy.locationOn && consent >= CONSENT_LOCATION
+
+    /** Telefonun şu an bulunduğu yerler. */
+    val placeIds: Set<String> get() = if (sharesLocation) presence.placeIds else emptySet()
+
     /** Koruma kalktı. O sırada süren anlık kilit de bitmiştir, telefon yeniden eşleşince geri gelmemeli. */
-    fun afterRelease(): LocalState = copy(released = true, openedLockId = control.lock?.id)
+    fun afterRelease(): LocalState = 
+        copy(released = true, openedLockId = control.lock?.id, presence = Presence(), lastFix = null, sos = null)
+
+    companion object {
+        /** Eşleşme metninin konumu da anlatan sürümü. Eski sürümü kabul edenlerde konum yeni bir onay bekler. */
+        const val CONSENT_LOCATION = 2
+    }
 }
+
+@Serializable
+data class DayRoute(val day: String, val points: List<RoutePoint>)
 
 class LocalStore(context: Context) {
     private val file = AtomicFile(File(context.filesDir, "durum.json"))
@@ -81,6 +116,21 @@ class LocalStore(context: Context) {
     }
 
     fun writeUsage(usage: List<UsageInterval>) = write(usageFile, CoreJson.encodeToString(usageSerializer, usage))
+
+    private val routeFile = AtomicFile(File(context.filesDir, "rota.json"))
+
+    /** Bugünkü rota. */
+    fun readRoute(): DayRoute? = try {
+        CoreJson.decodeFromString(DayRoute.serializer(), routeFile.readFully().decodeToString())
+    } catch (_: java.io.FileNotFoundException) {
+        null
+    } catch (e: Exception) {
+        Log.e(TAG, "Rota okunamadı", e)
+        null
+    }
+
+    fun writeRoute(route: DayRoute?) =
+        if (route == null) routeFile.delete() else write(routeFile, CoreJson.encodeToString(DayRoute.serializer(), route))
 
     @Synchronized
     fun update(change: (LocalState) -> LocalState) {

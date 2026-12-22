@@ -74,6 +74,7 @@ suspend fun release(app: App, reason: EventType): Boolean {
     } finally {
         if (locked) app.protection.lock.unlock()
     }
+    app.protection.dropAllPermissions()
     app.supervisor.wake()
     GuardService.startIfNeeded(app)
     return notified

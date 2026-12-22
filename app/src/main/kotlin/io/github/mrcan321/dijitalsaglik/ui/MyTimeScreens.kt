@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -40,11 +41,13 @@ import io.github.mrcan321.dijitalsaglik.core.BlockReason
 import io.github.mrcan321.dijitalsaglik.core.Evaluation
 import io.github.mrcan321.dijitalsaglik.core.MILLIS_PER_MINUTE
 import io.github.mrcan321.dijitalsaglik.core.Policy
+import io.github.mrcan321.dijitalsaglik.core.ROUTE_DAYS
 import io.github.mrcan321.dijitalsaglik.core.RequestKind
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.TargetType
 import io.github.mrcan321.dijitalsaglik.core.TimeTarget
+import io.github.mrcan321.dijitalsaglik.core.describePlace
 import io.github.mrcan321.dijitalsaglik.core.describePolicyChanges
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
 import io.github.mrcan321.dijitalsaglik.core.formatRemaining
@@ -77,7 +80,8 @@ fun MyTimeScreen(app: App, nav: Navigator) {
             }
             else -> {
                 if (!usageAccess) item { UsageAccessCard() }
-                evaluation?.let { supervised(it, state, apps, nav) }
+                if (state.policy.locationOn && state.consent < LocalState.CONSENT_LOCATION) item { LocationConsentCard(app, state) }
+                evaluation?.let { supervised(app, it, state, apps, nav) }
             }
         }
     }
@@ -110,7 +114,7 @@ private fun PairingCard(app: App, state: LocalState, enabled: Boolean) {
 
     Section("Yöneticinle eşleş") {
         Text("Bu telefonun kurallarını başka biri kendi telefonundan belirleyecek. Eşleşince:")
-        Text("• Hangi uygulamayı ne kadar, kaç kez ve hangi saatlerde kullandığını, yüklü uygulamalarını görür.\n• İstediği an telefonunu kilitleyebilir, bir uygulamayı kapatabilir ve telefonunu çaldırabilir.\n• Başkalarıyla mesajlarını, konumunu, ekranını veya girdiğin siteleri görmez.\n• Kuralları tek başına değiştiremezsin, ama değişiklik önerebilirsin.")
+        Text("• Hangi uygulamayı ne kadar, kaç kez ve hangi saatlerde kullandığını, yüklü uygulamalarını görür.\n• İstediği an telefonunu kilitleyebilir, bir uygulamayı kapatabilir ve telefonunu çaldırabilir.\n• Konumu açarsa son yerini ve $ROUTE_DAYS günlük rotanı görür. O zaman konumunu kapatamazsın.\n• Başkalarıyla mesajlarını, ekranını veya girdiğin siteleri görmez.\n• Kuralları tek başına değiştiremezsin, ama değişiklik önerebilirsin.")
         if (!app.cloud.available) {
             ErrorText("Firebase ayarı yok. google-services.json eklenip uygulama yeniden derlenmeli.")
             return@Section
@@ -134,8 +138,8 @@ private fun PairingCard(app: App, state: LocalState, enabled: Boolean) {
                 error = null
                 scope.launch {
                     try {
-                        app.store.update { it.copy(deviceName = name.trim()) }
-                        code = app.cloud.createPairingCode(name.trim())
+                        app.store.update { it.copy(deviceName = name.trim(), consent = LocalState.CONSENT_LOCATION) }
+                        code = app.cloud.createPairingCode(name.trim(), LocalState.CONSENT_LOCATION)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -155,7 +159,49 @@ private fun PairingCard(app: App, state: LocalState, enabled: Boolean) {
     }
 }
 
-private fun LazyListScope.supervised(evaluation: Evaluation, state: LocalState, apps: List<InstalledApp>, nav: Navigator) {
+@Composable
+private fun LocationConsentCard(app: App, state: LocalState) = Section("Konum için onayın gerekiyor", highlight = true) {
+    Text("${state.managerName ?: "Yöneticin"} konumu açtı. Kabul edersen son yerini ve $ROUTE_DAYS günlük rotanı görür, konumunu kapatamazsın. Kabul edene kadar konumun alınmaz.")
+    Button(onClick = { app.supervisor.acceptLocation() }) { Text("Kabul ediyorum") }
+}
+
+/** Acil durum düğmesi. Yönetici açmadıysa görünmez. */
+@Composable
+fun SosCard(app: App, state: LocalState) {
+    if (!state.policy.sosButton) return
+    var asking by remember { mutableStateOf(false) }
+    val sos = state.sos
+    val manager = state.managerName ?: "Yöneticin"
+    if (sos == null) {
+        Button(
+            onClick = { asking = true },
+            colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError),
+        ) { Text("Acil durum") }
+    } else {
+        Section("Yardım istendi", highlight = true) {
+            Text(
+                when {
+                    state.control.sosSeen == sos.id -> "$manager çağrını gördü."
+                    state.sosSmsSent == sos.id -> "$manager için SMS gönderildi, henüz görmedi."
+                    state.sosReached == sos.id -> "Çağrı gitti, $manager henüz görmedi."
+                    else -> "Çağrı gönderiliyor. İnternet yoksa SMS denenecek."
+                },
+            )
+            Text("Hayati tehlike varsa 112'yi ara.")
+            OutlinedButton(onClick = { app.supervisor.safety.endSos() }) { Text("Güvendeyim, bitir") }
+        }
+    }
+    if (asking) {
+        ConfirmDialog(
+            "Yardım istensin mi?",
+            "$manager hemen haber alır ve konumunu 15 dakika boyunca izler. Hayati tehlike varsa önce 112'yi ara.",
+            "Yardım iste",
+            { asking = false },
+        ) { app.supervisor.safety.startSos() }
+    }
+}
+
+private fun LazyListScope.supervised(app: App, evaluation: Evaluation, state: LocalState, apps: List<InstalledApp>, nav: Navigator) {
     val policy = state.policy
     val labels = apps.associate { it.packageName to it.label }
 
@@ -165,6 +211,14 @@ private fun LazyListScope.supervised(evaluation: Evaluation, state: LocalState, 
                 if (lock.note.isNotEmpty()) Text("“${lock.note}”")
                 if (!evaluation.lockActive) Text("Saat ${clock(Instant.ofEpochMilli(lock.startsAtMillis))} olunca kilitlenir.")
                 Text(untilText(lock.untilMillis))
+            }
+        }
+    }
+    if (state.policy.sosButton) item { SosCard(app, state) }
+    evaluation.activePlaces.forEach { place ->
+        item(key = "yer-${place.id}") {
+            Section("${place.name} bölgesindesin", highlight = place.lockPhone) {
+                Text(describePlace(place.copy(notify = false), policy) { labels[it] ?: it }.replaceFirstChar { it.uppercase(TURKISH) } + ".")
             }
         }
     }
@@ -193,8 +247,7 @@ private fun LazyListScope.supervised(evaluation: Evaluation, state: LocalState, 
             Section("Gruplar") {
                 policy.groups.forEach { group ->
                     val used = evaluation.usedByGroup[group.id] ?: 0
-                    val limit = group.limit.forDay(evaluation.day.dayOfWeek)?.let { it * MILLIS_PER_MINUTE }
-                    LimitRow(group.name, null, used, limit)
+                    LimitRow(group.name, null, used, evaluation.groupLimitMillis[group.id])
                 }
             }
         }
@@ -244,7 +297,8 @@ private fun LazyListScope.supervised(evaluation: Evaluation, state: LocalState, 
         item { Section("İsteklerim") { state.requests.take(8).forEach { RequestSummary(it) } } }
     }
     item {
-        Note("Kurallarını ${state.managerName ?: "yöneticin"} belirliyor. Kullanım özetini ve yüklü uygulamalarını görür; başkalarıyla mesajlarını, konumunu ve ekranını görmez.")
+        val sees = if (state.sharesLocation) "Kullanım özetini, yüklü uygulamalarını, son yerini ve $ROUTE_DAYS günlük rotanı görür" else "Kullanım özetini ve yüklü uygulamalarını görür, konumunu görmez"
+        Note("Kurallarını ${state.managerName ?: "yöneticin"} belirliyor. $sees. Başkalarıyla mesajlarını ve ekranını görmez.")
     }
 }
 
@@ -349,7 +403,7 @@ fun AskTimeScreen(app: App, nav: Navigator, initial: TimeTarget?) {
                         nav.root(Screen.MyTime)
                     },
                 ) { Text("Gönder") }
-                Note("Ne kadar verileceğine yöneticin karar verir. ${formatMinutes(state.policy.noAnswerWaitMinutes)} içinde cevap gelmezse günde bir kez $AUTO_GRANT_MINUTES dakika açılır, saat kilidi varken açılmaz.")
+                Note("Ne kadar verileceğine yöneticin karar verir. ${formatMinutes(state.policy.noAnswerWaitMinutes)} içinde cevap gelmezse günde bir kez $AUTO_GRANT_MINUTES dakika açılır, saat veya yer kilidi varken açılmaz.")
             }
         }
         item {
@@ -401,7 +455,7 @@ fun AskOpeningsScreen(app: App, nav: Navigator, packageName: String) {
                         nav.root(Screen.MyTime)
                     },
                 ) { Text("Gönder") }
-                Note("Kaç açma verileceğine yöneticin karar verir. ${formatMinutes(state.policy.noAnswerWaitMinutes)} içinde cevap gelmezse günde bir kez $AUTO_GRANT_MINUTES dakika açılır, saat kilidi varken açılmaz.")
+                Note("Kaç açma verileceğine yöneticin karar verir. ${formatMinutes(state.policy.noAnswerWaitMinutes)} içinde cevap gelmezse günde bir kez $AUTO_GRANT_MINUTES dakika açılır, saat veya yer kilidi varken açılmaz.")
             }
         }
     }
@@ -462,6 +516,7 @@ fun reasonText(reason: BlockReason): String = when (reason) {
     is BlockReason.OpeningLimit -> if (reason.allowed == 0) "Bugün kapalı." else "Bugünkü ${reason.allowed} açma hakkı doldu."
     is BlockReason.GroupLimit -> "${reason.name} grubunun bugünkü ${formatMinutes(reason.limitMinutes)} süresi doldu."
     is BlockReason.TotalLimit -> "Bugünkü toplam ${formatMinutes(reason.limitMinutes)} ekran süresi doldu."
+    is BlockReason.AtPlace -> "${reason.name} bölgesinde kapalı."
     is BlockReason.Window -> "${reason.name} kilidi saat ${clock(reason.until)} olunca biter."
 }
 

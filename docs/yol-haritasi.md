@@ -6,7 +6,7 @@
 |---|---|
 | 1. Anlık kilit ve komutlar | Yapıldı |
 | Aktivite özeti ve açma sınırı (5. paketten öne alındı) | Yapıldı |
-| 2. Konum ve güvenlik | Bekliyor |
+| 2. Konum ve güvenlik | Yapıldı |
 | 3. İnternet ve içerik | Bekliyor |
 | 4. Süre kazanma | Bekliyor |
 | 5. Kurallar, raporlar ve aile düzeni | Bekliyor |
@@ -51,7 +51,7 @@
 | Pil ve SIM uyarısı | Pil bitmek üzereyken, SIM değişince veya telefon kapanınca. |
 | Yetişkinde | Eşleşirken neyin görüleceğini okur ve bir kez kabul eder. Daha önce eşleşmiş telefonda konum ancak yeni bir kabulle başlar (varsayım). |
 
-Google haritası kart bağlı bir hesap ister. Kartsız kalmak için OpenStreetMap tabanlı bir harita araştırılacak.
+Google haritası kart bağlı bir hesap istediği için harita OpenStreetMap'tir.
 
 ## 3. İnternet ve içerik
 

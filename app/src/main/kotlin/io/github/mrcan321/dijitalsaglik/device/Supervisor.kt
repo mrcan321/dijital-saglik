@@ -19,6 +19,7 @@ import io.github.mrcan321.dijitalsaglik.core.Evaluation
 import io.github.mrcan321.dijitalsaglik.core.InstantLock
 import io.github.mrcan321.dijitalsaglik.core.OfflineCode
 import io.github.mrcan321.dijitalsaglik.core.Policy
+import io.github.mrcan321.dijitalsaglik.core.Presence
 import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RequestKind
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
@@ -67,6 +68,8 @@ import kotlin.concurrent.withLock
  */
 class Supervisor(private val app: App) {
     val ringer = Ringer(app)
+    val whereabouts = Whereabouts(app)
+    val safety = Safety(app)
     private val wakeUp = Channel<Unit>(Channel.CONFLATED)
     private val _evaluation = MutableStateFlow<Evaluation?>(null)
     val evaluation: StateFlow<Evaluation?> = _evaluation.asStateFlow()
@@ -93,6 +96,7 @@ class Supervisor(private val app: App) {
     private var sentAck: Ack? = null
     private var shownWarnings: Map<String, Int> = emptyMap()
     private var shownLockId: String? = null
+    private var cameraOff: Boolean? = null
 
     @Volatile
     private var userPresent = false
@@ -154,8 +158,15 @@ class Supervisor(private val app: App) {
                 codeBonuses = emptyList(),
                 usedCodes = emptySet(),
                 wrongCodes = 0,
+                presence = Presence(),
+                lastFix = null,
+                sos = null,
+                sims = null,
             )
         }
+        // Önceki yönetici döneminin rotası yenisine kalmasın; kurallar da göstermez.
+        app.store.writeRoute(null)
+        app.scope.launch { runCatching { app.cloud.deleteLocations(keepFrom = null) } }
         appsChanged = true
         syncAllLocks = true
         lastUpload = 0
@@ -175,6 +186,14 @@ class Supervisor(private val app: App) {
         if (!state.isSupervised) return
         announce(before, state.activeControl, state.managerName ?: "Yöneticin")
         ringer.handle(control.ring)
+        whereabouts.locate(control.locate)
+        wake()
+    }
+
+    /** Kişi konumu da anlatan metni kabul etti. */
+    fun acceptLocation() {
+        app.store.update { it.copy(consent = LocalState.CONSENT_LOCATION) }
+        app.cloud.reportConsent(LocalState.CONSENT_LOCATION)
         wake()
     }
 
@@ -290,6 +309,8 @@ class Supervisor(private val app: App) {
             _evaluation.value = null
             suspended.clear()
             syncAllLocks = true
+            cameraOff = null
+            whereabouts.update(state)
             app.notifier.updateStatus(if (state.released) "Koruma kaldırıldı" else "Eşleşme bekleniyor")
             return IDLE_MILLIS
         }
@@ -303,6 +324,8 @@ class Supervisor(private val app: App) {
         val zone = ZoneId.systemDefault()
         val day = UsageDay.at(now, state.policy.resetMinute, zone)
         val apps = refreshApps(state)
+        whereabouts.update(state)
+        safety.update(state)
 
         checkUsageAccess()
         val tracker = app.usage.sync(day.start.toEpochMilli(), nowMillis, app.catalog.homePackages)
@@ -317,7 +340,7 @@ class Supervisor(private val app: App) {
         val bonuses = (state.bonuses + state.codeBonuses).bonusGrantsFor(day)
         fun evaluate(requests: List<SupervisionRequest>) = RuleEngine.evaluate(
             now, zone, state.policy, entries, usage, requests.grantsFor(day) + bonuses, consumed, tracker.foreground, usageAccess,
-            state.activeControl, requests.extraOpeningsFor(day),
+            state.activeControl, requests.extraOpeningsFor(day), app.store.value.placeIds,
         )
 
         var requests = state.requests
@@ -352,6 +375,8 @@ class Supervisor(private val app: App) {
         }
 
         val justClosed = applyLocks(evaluation)
+        if (evaluation.cameraOff != (cameraOff ?: app.protection.cameraOff)) app.protection.cameraOff = evaluation.cameraOff
+        cameraOff = evaluation.cameraOff
         _evaluation.value = evaluation
         val screenOn = app.getSystemService(PowerManager::class.java).isInteractive
         if (evaluation.lockActive) {
@@ -367,7 +392,7 @@ class Supervisor(private val app: App) {
         answerCommands()
         app.notifier.updateStatus(statusText(evaluation))
 
-        val longest = if (screenOn) TICK_SCREEN_ON_MILLIS else TICK_SCREEN_OFF_MILLIS
+        val longest = if (app.store.value.sos != null) TICK_SOS_MILLIS else if (screenOn) TICK_SCREEN_ON_MILLIS else TICK_SCREEN_OFF_MILLIS
         return evaluation.recheckInMillis.coerceIn(MIN_TICK_MILLIS, longest)
     }
 
@@ -479,7 +504,7 @@ class Supervisor(private val app: App) {
             publishedSecret = state.codeSecret
             app.cloud.publishSecret(state.codeSecret!!)
         }
-        val ack = Ack(state.control.lock?.id, state.lastRingId, ringer.stoppedId, state.openedLockId)
+        val ack = Ack(state.control.lock?.id, state.lastRingId, ringer.stoppedId, state.openedLockId, state.sos?.id, state.sos?.startedAtMillis)
         if (ack != sentAck) {
             sentAck = ack
             app.cloud.reportAck(ack)
@@ -578,9 +603,11 @@ class Supervisor(private val app: App) {
 
     private fun statusText(evaluation: Evaluation): String {
         val window = evaluation.activeWindows.firstOrNull { it.window.wholePhone }
+        val place = evaluation.activePlaces.firstOrNull { it.lockPhone }
         val limit = evaluation.totalLimitMillis
         return when {
             evaluation.lockActive -> "${app.store.value.managerName ?: "Yöneticin"} telefonu kilitledi"
+            place != null -> "${place.name}: telefon kilitli"
             window != null -> "${window.window.name} kilidi sürüyor"
             limit == null -> "Kurallar işliyor"
             limit <= evaluation.totalUsedMillis -> "Bugünkü ekran süresi doldu"
@@ -593,6 +620,7 @@ class Supervisor(private val app: App) {
     private companion object {
         const val MIN_TICK_MILLIS = 500L
         const val TICK_SCREEN_ON_MILLIS = 10_000L
+        const val TICK_SOS_MILLIS = 5_000L
         const val TICK_SCREEN_OFF_MILLIS = 60_000L
         const val IDLE_MILLIS = 60_000L
         const val REPORT_TIMEOUT_MILLIS = 30_000L
