@@ -1,0 +1,87 @@
+# Yol haritası
+
+İkinci sürümde eklenecekler. "Karar" sütunundakiler kesinleşti. "Varsayım" yazanlar yapım sırasında seçildi, değiştirilebilir. Bugün çalışan özellikler [README](../README.md) içindedir.
+
+| Paket | Durum |
+|---|---|
+| 1. Anlık kilit ve komutlar | Yapılıyor |
+| 2. Konum ve güvenlik | Bekliyor |
+| 3. İnternet ve içerik | Bekliyor |
+| 4. Süre kazanma | Bekliyor |
+| 5. Kurallar, raporlar ve aile düzeni | Bekliyor |
+
+2-5 arasının sırası kesin değildir.
+
+## 1. Anlık kilit ve komutlar
+
+| Özellik | Karar |
+|---|---|
+| Anlık kilit | Tek dokunuş, yönetici açana kadar kilitler. Basılı tutunca süre seçilir, süre dolunca kendiliğinden açılır. |
+| Geliş şekli | İki düğme: "Hemen kilitle" ve "2 dakika sonra kilitle". İkincisinde kişi geri sayım görür. |
+| Kilitliyken açık kalanlar | Süre dolunca açık kalanlardan ayrı, kişi başına bir liste. Acil arama her durumda açık. Varsayım: liste arama, SMS ve rehberle başlar. |
+| Kilitli kişi ne yapabilir | Kimin, neden ve ne zamana kadar kilitlediğini görür, yöneticiye mesaj yazar. Kilidin açılmasını isteyemez, başkasını yönetemez. |
+| Karşılıklı yönetim | Seni kilitleyen kişiyi sen kilitleyemezsin, ilk basan kazanır. |
+| Diğer komutlar | Herkesi birden kilitleme, tek uygulamayı veya grubu kapatma, sessizdeki telefonu çaldırma, kilide not ekleme. |
+| Bonus süre | Kişi istemeden yönetici süre verebilir. |
+| İnternetsiz açma kodu | Yöneticinin telefonda söylediği kısa kod, internetsiz telefonu açar. |
+| Süre bitmeden uyarı | Kaç dakika kala uyarılacağını yönetici belirler. |
+| Kısa mesaj | Hazır cümleler ve serbest yazı, 7 gün sonra silinir. |
+
+## 2. Konum ve güvenlik
+
+| Özellik | Karar |
+|---|---|
+| Konum | Son konum ve günlük rota. Rota 7 gün saklanır. Denetlenen kişi konumu kapatamaz. |
+| Yer bildirimi | Belirlenen yerlere giriş ve çıkışta yöneticiye haber. |
+| Yere göre kural | Alan haritada serbest şekil veya daire olarak çizilir. Okulun Wi-Fi'ına bağlanmak gerekmez, telefonun ağı görmesi yeter. |
+| Yerde ne olabilir | Uygulama veya grup kapanır, telefon kilitlenir, kamera kapanır, kurallar gevşer. |
+| Acil durum düğmesi | Yalnızca yönetici açarsa görünür. Yöneticide yüksek ses (yönetici kapatabilir), 15 dakika canlı konum, internet yoksa konumlu SMS. Anlık kilidi açmaz. |
+| Pil ve SIM uyarısı | Pil bitmek üzereyken, SIM değişince veya telefon kapanınca. |
+| Yetişkinde | Eşleşirken neyin görüleceğini okur ve bir kez kabul eder. Daha önce eşleşmiş telefonda konum ancak yeni bir kabulle başlar (varsayım). |
+
+Google haritası kart bağlı bir hesap ister. Kartsız kalmak için OpenStreetMap tabanlı bir harita araştırılacak.
+
+## 3. İnternet ve içerik
+
+| Özellik | Karar |
+|---|---|
+| İnterneti durdurma | Arama ve SMS çalışır. İnternetsiz kalmayacak uygulamaları yönetici seçer. |
+| Yetişkin siteleri | Aile filtreli DNS ile bütün uygulamalarda engellenir. |
+| Güvenli arama | Google güvenli arama ve YouTube kısıtlı mod. |
+| Site listesi | Kişiye göre: yalnızca izin verilenler veya engellenenler dışında her şey. |
+| Uygulama ve sitesi | Süre sınırında uygulama başına "sitesi de kapansın" anahtarı, başlangıçta kapalı. |
+| Diğer tarayıcılar | Site listesi açıkken Chrome dışındakiler kilitlenir, yönetici açabilir. |
+| VPN | Kişiye göre açık veya kapalı. |
+
+## 4. Süre kazanma
+
+| Özellik | Karar |
+|---|---|
+| Görevler | Kişi fotoğraf ekler, yönetici bakıp onaylar. |
+| Kendiliğinden | Matematik soruları, İngilizce kelime, yöneticinin kendi soruları, adım sayısı. |
+| Nerede kullanılır | Her görevde yönetici belirler: telefonun tamamı, bir grup veya bir uygulama. |
+| Sınır | Günlük tavan. Kullanılmayan süre ertesi gün silinir. |
+
+Cloud Storage kartlı plan istediği için fotoğraflar küçültülüp Firestore'da tutulacak ve karar verilince silinecek (varsayım).
+
+## 5. Kurallar, raporlar ve aile düzeni
+
+| Özellik | Karar |
+|---|---|
+| Günlük açma sayısı | Dolunca kilitlenir, sebep yazılarak ek açma istenebilir. |
+| Zorunlu mola | Aralıksız kullanımdan sonra. Arama, harita ve banka sayılmaz. |
+| Uygulamaya özel saat | Tek uygulama için saat aralığı. |
+| Otomatik kategori | Yeni uygulama doğru gruba kendiliğinden düşer. |
+| Deneme onayı | Birkaç günlük onay, süre bitince yeniden sorulur. |
+| Simgeyi gizleme | Kapatılan uygulama ana ekrandan kaybolur. |
+| Yükleme ve kamera | Yüklemeyi tümden kapatma, kamerayı kapatma. |
+| Gece siyah-beyaz ekran | Yatma saatine yakın. |
+| Bildirim sessizliği | Saat kilidi sürerken açık kalan uygulamaların bildirimleri susar, aramalar çalar. |
+| Tatil modu, hazır şablonlar | Kurallar silinmeden gevşer; "12 yaş altı", "ergen", "sınav haftası" gibi başlangıçlar. |
+| Raporlar | Haftalık özet, saatlere göre kullanım, iki tarafın da gördüğü değişiklik geçmişi. |
+| Tek kişi, birden çok cihaz | Süre cihazlar arasında ortak sayılır. |
+| Geçici vekil yönetici | Yetkiler verilirken seçilir, süre bitince kalkar. |
+
+## İstenmeyenler
+
+Artan süreyi biriktirme, uygulama açılmadan bekletme, kişinin kendi odak modu, ana ekran kilit düğmesi, hedef ve seri, tanınmayan arama engeli, onaylı kişi listesi, herkesin birlikte kilitlendiği aile saati, internet paylaşımını kapatma, uzaktan ekran kilidi sıfırlama, yeni hesap eklemeyi kapatma.
