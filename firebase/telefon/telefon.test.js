@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
 import {
   adb, APP, Chrome, front, home, isEnabled, isSuspended, launch, record, screen, script, scrollAndTap, setting, shell, sleep,
-  suspendedApps, tap, until, userRestrictions,
+  suspendedApps, tap, tapGreen, until, userRestrictions,
 } from './telefon.js';
 import { Manager } from './yonetici.js';
 
@@ -65,13 +65,10 @@ async function phoneAndSmsWork() {
 
   await adb('emu', 'gsm', 'call', NUMBER);
   await until('telefon çalmalı', async () => (await callState()) === RINGING);
-  // Üstten inen bildirim ekran dökümünde görünmez, bildirim perdesi açılınca görünür.
-  await shell('cmd statusbar expand-notifications');
   await until('cevapla düğmesi görünmeli', async () => {
-    await tap(/^answer$/i);
+    await tapGreen();
     return true;
   });
-  await shell('cmd statusbar collapse');
   await until('arama açılmalı', async () => (await callState()) === IN_CALL);
   await hangUp();
 
@@ -147,6 +144,7 @@ test('anlik kilitte yalnizca arama ve SMS acik kalir', async () => {
   await until('kilit telefona ulaşmalı', async () => (await manager.status()).ack?.lock === id);
   await until('kilit ekranı gelmeli', async () => (await front()).includes('LockActivity'));
   assert.ok((await screen()).some((it) => it.label.includes('Yemek hazır')), 'not görünmeli');
+  assert.ok(!(await shell('dumpsys notification --noredact')).includes('telefonunu kilitliyor'), 'geri sayım bildirimi kalmamalı');
   for (const name of [CHROME, MAPS]) assert.equal(await isSuspended(name), true, name);
   await doesNotOpen(MAPS);
   await phoneAndSmsWork();

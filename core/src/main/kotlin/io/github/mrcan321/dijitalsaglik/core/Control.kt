@@ -68,7 +68,9 @@ data class Bonus(
 /** Süresi geçmemiş kilit; geri sayımdaki de sayılır. */
 fun InstantLock.isInForce(nowMillis: Long): Boolean = untilMillis == null || nowMillis < untilMillis
 
-fun InstantLock.isActive(nowMillis: Long): Boolean = nowMillis >= startsAtMillis && isInForce(nowMillis)
+/** Hemen kilitlenen telefon, saati yöneticininkinden geri olsa bile beklemez. */
+fun InstantLock.isActive(nowMillis: Long): Boolean =
+    (startsAtMillis <= sentAtMillis || nowMillis >= startsAtMillis) && isInForce(nowMillis)
 
 fun InstantBlock.isActive(nowMillis: Long): Boolean = untilMillis == null || nowMillis < untilMillis
 

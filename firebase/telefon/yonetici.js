@@ -44,8 +44,9 @@ export class Manager {
 
   /** @returns kilidin kimliği */
   async lock(note = '') {
-    const id = `kilit-${Date.now()}`;
-    await this.command({ lock: { id, sentAtMillis: Date.now(), startsAtMillis: Date.now(), untilMillis: null, note } });
+    const now = Date.now();
+    const id = `kilit-${now}`;
+    await this.command({ lock: { id, sentAtMillis: now, startsAtMillis: now, untilMillis: null, note } });
     return id;
   }
 

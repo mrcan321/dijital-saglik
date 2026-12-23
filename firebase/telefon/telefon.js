@@ -124,12 +124,33 @@ export async function scrollAndTap(match) {
   assert.fail(`ekranda bulunamadı: ${match}. Görünenler: ${(await screen()).map((it) => it.label).filter(Boolean).join(' | ')}`);
 }
 
+/** Üstten inen arama bildirimindeki yeşil "Cevapla" düğmesine dokunur. Bu bildirim ekran dökümünde görünmez, rengiyle bulunur. */
+export async function tapGreen() {
+  const { stdout: image } = await run(ADB, ['exec-out', 'screencap'], { maxBuffer: 64 << 20, encoding: 'buffer' });
+  const width = image.readUInt32LE(0);
+  const top = Math.floor(image.readUInt32LE(4) / 3);
+  const pixels = image.subarray(image.length - width * image.readUInt32LE(4) * 4);
+  let count = 0;
+  let x = 0;
+  let y = 0;
+  for (let at = 0; at < width * top; at += 1) {
+    const [red, green, blue] = [pixels[at * 4], pixels[at * 4 + 1], pixels[at * 4 + 2]];
+    if (green > 100 && green > red + 60 && green > blue + 40) {
+      count += 1;
+      x += at % width;
+      y += Math.floor(at / width);
+    }
+  }
+  assert.ok(count > 5000, 'ekranın üstünde yeşil düğme yok');
+  await shell(`input tap ${Math.round(x / count)} ${Math.round(y / count)}`);
+}
+
 /** Bir test düştüğünde ne olduğunu anlamak için. */
 export async function record(name) {
   mkdirSync(OUTPUT, { recursive: true });
   const { stdout } = await run(ADB, ['exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20, encoding: 'buffer' });
   writeFileSync(`${OUTPUT}${name}.png`, stdout);
-  writeFileSync(`${OUTPUT}${name}.txt`, await shell('dumpsys activity activities | grep -E "Resumed|Hist"; logcat -d -t 1500'));
+  writeFileSync(`${OUTPUT}${name}.txt`, await shell('dumpsys activity activities | grep -E "Resumed|Hist"; dumpsys notification --noredact | grep -A2 "NotificationRecord("; logcat -d -t 1500'));
 }
 
 // --- Chrome ---

@@ -271,7 +271,7 @@ class Supervisor(private val app: App) {
         val now = System.currentTimeMillis()
         val lock = after.lock?.takeIf { it.isInForce(now) }
         if (lock?.id != before.lock?.id) app.notifier.cancel(LOCK_NOTICE)
-        if (lock != null && lock.id != before.lock?.id && lock.startsAtMillis > now) {
+        if (lock != null && lock.id != before.lock?.id && !lock.isActive(now)) {
             app.notifier.countdown(LOCK_NOTICE, "${lock.by.ifEmpty { manager }} telefonunu kilitliyor", lockNotice(lock), lock.startsAtMillis)
         }
         if (lock == null && before.lock?.isActive(now) == true) {

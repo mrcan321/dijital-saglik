@@ -68,6 +68,11 @@ class ControlTest {
     }
 
     @Test
+    fun `hemen kilitlenen telefon saati geri kalmis olsa da beklemez`() {
+        assertEquals(normalApps, evaluate(RemoteControl(lock()), now = noon.minusSeconds(30)).blockedPackages)
+    }
+
+    @Test
     fun `sureli kilit kendiliginden acilir`() {
         val until = noon.plusSeconds(900)
         val control = RemoteControl(lock(until = until))
