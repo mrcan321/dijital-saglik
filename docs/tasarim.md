@@ -177,7 +177,7 @@ Konumu Android'in kendi `LocationManager` hizmeti verir; Device Owner yetkisi iz
 
 Düğmeyi yönetici açar. Basan kişi yöneticinin haber alacağını ve 15 dakika izleneceğini o anda okur, bu yüzden konum kuralı kapalıyken de yalnızca o 15 dakika için konum alınır. Yöneticide sesli uyarı sessiz modda da çalar. Anlık kilidi açmaz: kilitli telefonda da acil arama ve arama uygulaması açıktır.
 
-Düğme 112'nin yerine geçmez. Yöneticinin telefonu kapalı veya internetsiz olabilir; ekran bunu "henüz görmedi" diye gösterir.
+Düğme 112'nin yerine geçmez. Yöneticinin telefonu kapalı veya internetsiz olabilir; ekran bunu "henüz görmedi" diye gösterir. Telefon çağrı bitince kaydı kendisi siler. Silemeden kapanır veya internetsiz kalırsa uyarı, yönetici "Gördüm" diyene kadar ekranında kalır.
 
 ### Firebase
 
@@ -247,8 +247,17 @@ Android 15 emülatöründe, yerel Firebase emülatörüyle:
 - İnternet kesik ve bütün internet kuralları açıkken normal ve acil çıkış
 - Süre kazanma: fotoğraf çekip gönderme, yöneticinin onaylaması ve fotoğrafın silinmesi, soru turu, tavana kırpılma, toplam süre dolunca kazanılan sürenin kullanılması
 - Yeni kurallar: simge gizleme, yükleme, silme ve kamera kapatma, bildirim sessizliği, şablon uygulama, tatil, deneme onayı
+- Uygulamaya özel saat, zorunlu mola (kendiliğinden bitmesi dahil)
+- Bütün kısıtlamalar aynı anda açıkken normal çıkış, ardından yeniden kurulum ve aynı yöneticiyle devam etme; eski komutların geri gelmemesi
+- Anlık kilit ve internet kesintisi sürerken Android'in yeniden başlaması
+- Herkesi birden kilitleme ve açma, düğmeyi basılı tutunca süre ve not seçimi
+- Birden çok cihaz: ortak süre, ortak kazanma tavanı, birleşik özet, bağlama ve ayırma
+- Geçici vekil: yalnızca verilen yetkiler, süre bitince düşme, bitirilen vekilin kodunun silinmesi
+- Değişiklik geçmişi, önceki kurallara dönme, iki tarafa giden haftalık özet
+- "İstekler hemen gelsin" kapalıyken dönemsel kontrolle gelen bildirim
+- Yalnızca yönetici sürümü: `adb install` ile kurulum, eşleşme, istek bildirimi, kilitleme
 - Yükleme kapalıyken `telefon.sh guncelle`; bu kısıtlamalar açıkken acil çıkış
-- Yöneticiye giden uyarılar: ADB çıkışı, kullanım erişimi kapatıldı, haber alınamıyor, pil azaldı
+- Yöneticiye giden uyarılar: ADB çıkışı, kullanım erişimi kapatıldı, haber alınamıyor, pil azaldı, SIM değişti, telefon kapandı
 
 Kullanılan emülatör imajında Ayarlar uygulaması ve telefon çevirici yoktu. Kilitli uygulamaya dokununca çıkan Android penceresi, arama ve SMS'in açık kalması ve kaldırma engeli gerçek telefonda ayrıca denenmelidir.
 

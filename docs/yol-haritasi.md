@@ -1,6 +1,6 @@
 # Yol haritası
 
-İkinci sürümde eklenecekler. "Karar" sütunundakiler kesinleşti. "Varsayım" yazanlar yapım sırasında seçildi, değiştirilebilir. Bugün çalışan özellikler [README](../README.md) içindedir.
+İkinci sürümde eklenenler; hepsi yapıldı. "Karar" sütunundakiler kesinleşti. "Varsayım" yazanlar yapım sırasında seçildi, değiştirilebilir. Özelliklerin özeti [README](../README.md) içinde, nelerin denendiği [tasarim.md](tasarim.md#ne-denendi) içindedir.
 
 | Paket | Durum |
 |---|---|
