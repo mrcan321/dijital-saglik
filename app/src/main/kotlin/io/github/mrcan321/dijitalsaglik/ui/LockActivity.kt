@@ -67,9 +67,10 @@ class LockActivity : ComponentActivity() {
         val state by app.store.state.collectAsStateWithLifecycle()
         val wholePhone = evaluation?.wholePhoneReason
         val lock = evaluation?.lock?.takeIf { evaluation?.lockActive == true }
-        // Anlık kilit için açılan ekran, kilit kalkınca kendiliğinden kapanır.
-        LaunchedEffect(lock == null) { if (pkg.isEmpty() && lock == null && evaluation != null) finish() }
         val reasons = evaluation?.decisions?.get(pkg)?.takeIf { it.blocked }?.reasons.orEmpty()
+        // Neden ortadan kalkınca ekran kendiliğinden kapanır: anlık kilit açılınca, mola bitince, ek süre gelince.
+        val closed = if (pkg.isEmpty()) lock != null else wholePhone != null || reasons.isNotEmpty()
+        LaunchedEffect(closed) { if (!closed && evaluation != null) finish() }
         // Ek süre bu kilitleri açmaz, istemek boşuna olur.
         val timeHelps = lock == null && reasons.any { it !is BlockReason.OpeningLimit } && reasons.none {
             it is BlockReason.NotApproved || it is BlockReason.BlockedByManager || it is BlockReason.UsageAccessLost ||

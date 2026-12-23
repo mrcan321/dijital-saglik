@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import io.github.mrcan321.dijitalsaglik.core.MILLIS_PER_MINUTE
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
 import kotlinx.coroutines.delay
@@ -67,6 +68,9 @@ val TURKISH: Locale = Locale.forLanguageTag("tr")
 
 fun clock(instant: Instant): String =
     DateTimeFormatter.ofPattern("HH.mm", TURKISH).format(instant.atZone(ZoneId.systemDefault()))
+
+/** Dakika ortasında biten bir şeyin saati. "02.48 olunca biter" yazıp 02.48.40'a kadar bekletmesin diye yukarı yuvarlanır. */
+fun clockUp(instant: Instant): String = clock(instant.plusMillis(MILLIS_PER_MINUTE - 1))
 
 fun dateTime(millis: Long): String =
     DateTimeFormatter.ofPattern("d MMMM HH.mm", TURKISH).format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))

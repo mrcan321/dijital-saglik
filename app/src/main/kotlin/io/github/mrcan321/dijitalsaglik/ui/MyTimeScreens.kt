@@ -250,7 +250,7 @@ private fun LazyListScope.supervised(app: App, evaluation: Evaluation, state: Lo
     }
     item { TotalCard(evaluation, state.siblings.values) }
     evaluation.breakUntil?.let { until ->
-        item { Section("Mola zamanı", highlight = true) { Text("Saat ${clock(until)} olunca açılır. Arama, SMS, harita ve banka açık.") } }
+        item { Section("Mola zamanı", highlight = true) { Text("Saat ${clockUp(until)} olunca açılır. Arama, SMS, harita ve banka açık.") } }
     }
     evaluation.activeWindows.forEach { (window, until) ->
         item(key = "etkin-${window.id}") {
@@ -575,7 +575,7 @@ fun reasonText(reason: BlockReason): String = when (reason) {
     is BlockReason.Window -> "${reason.name} kilidi saat ${clock(reason.until)} olunca biter."
     is BlockReason.OutsideHours ->
         "Yalnızca belirli saatlerde açılıyor." + reason.until?.let { " ${dateTime(it.toEpochMilli())} olunca açılır." }.orEmpty()
-    is BlockReason.Break -> "Mola saat ${clock(reason.until)} olunca biter."
+    is BlockReason.Break -> "Mola saat ${clockUp(reason.until)} olunca biter."
 }
 
 fun userMessage(e: Exception): String =

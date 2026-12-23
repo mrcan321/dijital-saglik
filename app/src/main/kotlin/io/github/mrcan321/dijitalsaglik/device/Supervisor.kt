@@ -59,6 +59,7 @@ import io.github.mrcan321.dijitalsaglik.release
 import io.github.mrcan321.dijitalsaglik.ui.LockActivity
 import io.github.mrcan321.dijitalsaglik.ui.TURKISH
 import io.github.mrcan321.dijitalsaglik.ui.clock
+import io.github.mrcan321.dijitalsaglik.ui.clockUp
 import io.github.mrcan321.dijitalsaglik.ui.dateTime
 import io.github.mrcan321.dijitalsaglik.ui.untilText
 import java.time.Instant
@@ -789,7 +790,7 @@ class Supervisor(private val app: App) {
             evaluation.lockActive -> "${evaluation.lock!!.by.ifEmpty { app.store.value.managerName ?: "Yöneticin" }} telefonu kilitledi"
             place != null -> "${place.name}: telefon kilitli"
             window != null -> "${window.window.name} kilidi sürüyor"
-            evaluation.breakUntil != null -> "Mola, saat ${clock(evaluation.breakUntil!!)} olunca biter"
+            evaluation.breakUntil != null -> "Mola, saat ${clockUp(evaluation.breakUntil!!)} olunca biter"
             evaluation.holiday != null -> "Tatil: ${formatHoliday(evaluation.holiday)}"
             limit == null -> "Kurallar işliyor"
             limit <= evaluation.totalUsedMillis -> evaluation.grantMillisLeft[TimeTarget(TargetType.DEVICE)]
