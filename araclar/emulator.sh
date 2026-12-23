@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Telefon testleri için Android 15 emülatörü kurar ve açar. İçinde Telefon, Mesajlar, Haritalar, Ayarlar ve Chrome vardır.
+# Telefon testleri için Android emülatörü kurar ve açar. İçinde Telefon, Mesajlar, Haritalar, Ayarlar ve Chrome vardır.
+#   ./araclar/emulator.sh [API]    varsayılan 35 (Android 15)
 # ANDROID_HOME ayarlı olmalı. İlk seferde yaklaşık 2 GB indirir.
 set -euo pipefail
 
 : "${ANDROID_HOME:?ANDROID_HOME ayarlı değil}"
-IMAJ='system-images;android-35;google_apis;x86_64'
-AD=dijital-saglik
+API=${1:-35}
+IMAJ="system-images;android-$API;google_apis;x86_64"
+AD=dijital-saglik-$API
 ARACLAR=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | sort | tail -1)
 export PATH=$PATH:$ARACLAR:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator
 GUNLUK=${TMPDIR:-/tmp}/dijital-saglik-emulator.log

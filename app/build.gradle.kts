@@ -73,6 +73,8 @@ android {
             applicationId = "io.github.mrcan321.dijitalsaglik.ebeveyn"
             minSdk = 31
             targetSdk = 36
+            // Play her yüklemede daha büyük bir sayı ister; GitHub'daki "Play" işi kendi sıra numarasını verir.
+            versionCode = providers.gradleProperty("surumKodu").map(String::toInt).getOrElse(1)
             buildConfigField("boolean", "CAN_BE_SUPERVISED", "true")
             buildConfigField("boolean", "PLAY", "true")
         }

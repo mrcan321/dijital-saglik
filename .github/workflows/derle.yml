@@ -41,8 +41,16 @@ jobs:
       - run: npm test
       - run: npm run kurulum
 
-  # Uygulamayı gerçek bir Android'de, baştan sona sınar.
+  # Uygulamayı gerçek bir Android'de, baştan sona sınar. Play sürümü desteklenen en eski ve en yeni Android'de koşar.
   telefon:
+    name: telefon (${{ matrix.surum }}, API ${{ matrix.api }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon }
+          - { surum: play, api: 31, derle: assemblePlayDebug, test: 'telefon:play' }
+          - { surum: play, api: 36, derle: assemblePlayDebug, test: 'telefon:play' }
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -59,7 +67,7 @@ jobs:
           cache: npm
           cache-dependency-path: firebase/package-lock.json
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :app:assembleDenetlenenDebug -PfirebaseEmulator=10.0.2.2
+      - run: ./gradlew :app:${{ matrix.derle }} -PfirebaseEmulator=10.0.2.2
       - run: npm ci
         working-directory: firebase
       - name: Donanım hızlandırmasını aç
@@ -67,13 +75,13 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - run: ./araclar/emulator.sh
-      - run: npm run telefon
+      - run: ./araclar/emulator.sh ${{ matrix.api }}
+      - run: npm run ${{ matrix.test }}
         working-directory: firebase
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: telefon-ciktisi
+          name: telefon-ciktisi-${{ matrix.surum }}-${{ matrix.api }}
           path: firebase/telefon-ciktisi
           retention-days: 7
 

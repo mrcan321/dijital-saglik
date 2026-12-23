@@ -3,6 +3,11 @@ name: Play
 
 on:
   workflow_dispatch:
+    inputs:
+      yukle:
+        description: Yeni sürümü derle ve iç teste yükle
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: [.github/workflows/play.yml, araclar/play.mjs]
@@ -19,6 +24,30 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        if: inputs.yukle
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        if: inputs.yukle
+        with:
+          # Gizli ayarlarla yapılan derleme önbelleğe yazılmaz.
+          cache-read-only: true
+      - name: Firebase ayarı ve yükleme anahtarı
+        if: inputs.yukle
+        env:
+          PLAY_AYARLARI: ${{ secrets.PLAY_AYARLARI }}
+        run: node araclar/play-ayarlari.mjs ac
+      - name: İmzalı paket
+        if: inputs.yukle
+        run: |
+          ./gradlew :app:testPlayDebugUnitTest :app:bundlePlayRelease -PsurumKodu=${{ github.run_number }}
+          mv app/build/outputs/bundle/playRelease/app-play-release.aab dijital-saglik-ebeveyn.aab
+          jarsigner -verify dijital-saglik-ebeveyn.aab | grep -x 'jar verified.'
+
+      # Erişim bir saat geçerli olduğu için derlemeden sonra alınır.
       - uses: google-github-actions/auth@v3
         id: google
         with:
@@ -27,6 +56,20 @@ jobs:
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
           create_credentials_file: false
+      - name: İç teste yükle
+        if: inputs.yukle
+        id: yukle
+        run: node araclar/play.mjs yukle dijital-saglik-ebeveyn.aab internal
+        env:
+          PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
+      # Google ilk paketi elle isterse buradan indirilir.
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.yukle.outcome == 'failure'
+        with:
+          path: dijital-saglik-ebeveyn.aab
+          archive: false
+          retention-days: 7
       - run: node araclar/play.mjs durum
+        if: always() && steps.google.outcome == 'success'
         env:
           PLAY_TOKEN: ${{ steps.google.outputs.access_token }}

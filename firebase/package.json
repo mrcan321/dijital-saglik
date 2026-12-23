@@ -5,7 +5,8 @@
   "scripts": {
     "kurulum": "node --test test/kurulum.test.js test/play-erisim.test.js test/play.test.js",
     "test": "firebase emulators:exec --only firestore --project demo-dijital-saglik \"node --test test/rules.test.js\"",
-    "telefon": "firebase emulators:exec --only auth,firestore --project demo-dijital-saglik \"node --test telefon/telefon.test.js\""
+    "telefon": "firebase emulators:exec --only auth,firestore --project demo-dijital-saglik \"node --test telefon/telefon.test.js\"",
+    "telefon:play": "firebase emulators:exec --only auth,firestore --project demo-dijital-saglik \"node --test telefon/play.test.js\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.0",

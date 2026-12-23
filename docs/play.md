@@ -51,7 +51,9 @@ Aynı projeden çıkan ayrı bir uygulama. Aile sürümü ([README](../README.md
    Herkese açık yayın izni (Release to production) test dönemi bitince eklenir.
 5. Betiğin sonunda yazan iki satır `.github/workflows/play.yml` içindedir. Gizli değiller. Bağlantıyı aynı dosyadaki iş dener.
 
-Bunlardan sonra sürümleri, test kanallarını, mağaza metinlerini ve görsellerini GitHub yükler. Hesap doğrulama, yasal beyanlar, içerik derecelendirme anketi ve üretim başvurusu Play Console'da elle yapılır; cevapları bu belgeye yazılacak.
+**Yükleme:** GitHub'daki [Play](https://github.com/mrcan321/dijital-saglik/actions/workflows/play.yml) işi, **Run workflow** ile ve "iç teste yükle" işaretliyken `main`'i derler, imzalar ve iç test kanalına koyar. İşaretsizken yalnızca kanallardaki sürümleri yazar. Google paketi reddederse sebebi işin kaydında yazar, paket de aynı sayfadan indirilebilir.
+
+Hesap doğrulama, yasal beyanlar, içerik derecelendirme anketi ve üretim başvurusu Play Console'da elle yapılır; cevapları bu belgeye yazılacak.
 
 ## Firebase ve imza
 

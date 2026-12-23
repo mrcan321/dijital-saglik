@@ -182,7 +182,7 @@ Birincisi kilitleri açar ve yetkiyi bırakır. İkincisi yalnızca birincisi ce
 ## Geliştirme
 
 ```bash
-./gradlew :core:test :app:testDenetlenenDebugUnitTest
+./gradlew :core:test :app:testDenetlenenDebugUnitTest :app:testPlayDebugUnitTest
 ```
 
 ```bash
@@ -203,12 +203,14 @@ Uygulamayı emülatörde baştan sona sınamak için (GitHub Actions da her gön
 cd firebase && npm run telefon
 ```
 
+Play sürümü için `:app:assemblePlayDebug` ile derle, testi `npm run telefon:play` ile çalıştır. `./araclar/emulator.sh 31` ve `36`, desteklenen en eski ve en yeni Android'i açar.
+
 - `core/`: kural motoru. Android'e bağlı değildir, bütün süre ve kilit kararları buradadır.
 - `app/`: Android uygulaması.
 - `firebase/`: Firestore güvenlik kuralları ve testleri, emülatördeki telefon testi (`telefon/`).
 - `araclar/telefon.sh`: telefonla ilgili ADB işleri.
 - `araclar/firebase.sh`: Firebase projesini kurar.
 - `araclar/play-kurulum.sh`: Google Play sürümünün Firebase projesini ve yükleme anahtarını hazırlar ([docs/play.md](docs/play.md)).
-- `araclar/emulator.sh`: testler için Android 15 emülatörü.
+- `araclar/emulator.sh`: testler için Android emülatörü.
 
 Gerçek Firebase projesi olmadan denemek için `firebase/` içinde `npx firebase emulators:start --only auth,firestore --project demo-dijital-saglik` çalıştır, uygulamayı `-PfirebaseEmulator=10.0.2.2` ile derle.
