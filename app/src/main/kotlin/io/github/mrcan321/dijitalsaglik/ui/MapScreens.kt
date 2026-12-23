@@ -70,17 +70,27 @@ private val HERE_COLOR = Color(0xFFB3261E)
 private val PLACE_COLOR = Color(0xFF1F5D50)
 private val MAP_HEIGHT = 340.dp
 
-/** Acil durum çağrısı sürüyor ve yönetici henüz "Gördüm" demedi. */
-fun openSos(device: DeviceDoc, control: RemoteControl?, now: Long): Boolean =
-    device.ack.sos != null && now - (device.ack.sosAtMillis ?: 0) < SOS_LIVE_MILLIS && control?.sosSeen != device.ack.sos
+/**
+ * Acil durum çağrısı var ve yönetici henüz "Gördüm" demedi. Telefon çağrı bitince bunu kendisi siler;
+ * silemeden kapandıysa çağrı görülene kadar ekranda kalır.
+ */
+fun openSos(device: DeviceDoc, control: RemoteControl?): Boolean = device.ack.sos != null && control?.sosSeen != device.ack.sos
 
 @Composable
 fun SosSection(app: App, device: DeviceDoc, control: RemoteControl?, onMap: (() -> Unit)? = null) {
     val action = rememberAction()
     val sos = device.ack.sos ?: return
     Section("${device.name} yardım istiyor", highlight = true) {
-        Text("${dateTime(device.ack.sosAtMillis ?: 0)}: acil durum düğmesine bastı. Konumu 15 dakika boyunca sık sık güncellenir.")
-        if (device.access.isOwner && openSos(device, control, rememberNow())) {
+        val startedAt = device.ack.sosAtMillis ?: 0
+        Text("${dateTime(startedAt)}: acil durum düğmesine bastı.")
+        Text(
+            if (rememberNow() - startedAt < SOS_LIVE_MILLIS) {
+                "Konumu 15 dakika boyunca sık sık güncellenir."
+            } else {
+                "Telefon çağrının bittiğini bildirmedi, kapanmış veya internetsiz kalmış olabilir. Ara veya son konumuna bak."
+            },
+        )
+        if (device.access.isOwner && openSos(device, control)) {
             Button(enabled = !action.busy, onClick = {
                 app.sosAlarm.stop()
                 action.run { app.cloud.markSosSeen(device, sos) }
@@ -118,7 +128,7 @@ fun MapScreen(app: App, nav: Navigator, deviceId: String, ownPhoneLocked: Boolea
     val fix = report?.fix
 
     // Harita, elle oynatılana kadar gelen bilgiye göre ortalanır; sonrasında bırakıldığı yerde durur.
-    val sos = device != null && openSos(device, control, rememberNow())
+    val sos = device != null && openSos(device, control)
     LaunchedEffect(sos) {
         if (sos) {
             day = LocalDate.now().toString()

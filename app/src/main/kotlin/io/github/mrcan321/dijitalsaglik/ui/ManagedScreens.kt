@@ -202,7 +202,7 @@ private fun PersonCard(app: App, nav: Navigator, devices: List<DeviceDoc>, contr
     val action = rememberAction()
     val now = rememberNow()
     val locks = devices.associate { it.id to currentLock(it, controls[it.id], now) }
-    devices.filter { openSos(it, controls[it.id], now) }.forEach { device ->
+    devices.filter { openSos(it, controls[it.id]) }.forEach { device ->
         SosSection(app, device, controls[device.id], onMap = { nav.open(Screen.Map(device.id)) }.takeIf { device.can(Power.LOCATION) })
     }
     Section(highlight = locks.values.any { it != null }) {
