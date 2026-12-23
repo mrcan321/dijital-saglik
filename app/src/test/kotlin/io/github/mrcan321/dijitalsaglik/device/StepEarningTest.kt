@@ -33,7 +33,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.SensorEventBuilder
 import org.robolectric.shadows.ShadowSensor
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Emülatörde adım sayacı yok; burada sayaç taklit edilir, gerisi uygulamanın kendi döngüsüdür. */
@@ -106,7 +105,7 @@ class StepEarningTest {
         app.store.update { it.copy(policy = it.policy.copy(earn = EarnPolicy())) }
         app.supervisor.wake()
         waitUntil("sayaç bırakılmalı") { !shadowOf(sensors).hasListener(app.supervisor.pedometer, counter) }
-        assertFalse(grant() == DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
+        waitUntil("izin geri verilmeli") { grant() != DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED }
     }
 
     private fun walkTo(total: Int) {
