@@ -99,9 +99,13 @@ export async function screen() {
   return [...xml.matchAll(/<node ([^>]*)>/g)].map(([, attributes]) => {
     const node = Object.fromEntries([...attributes.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, key, value]) => [key, decode(value)]));
     const [left, top, right, bottom] = node.bounds.match(/\d+/g).map(Number);
-    return { ...node, label: node.text || node['content-desc'], x: (left + right) >> 1, y: (top + bottom) >> 1 };
+    return { ...node, label: node.text || node['content-desc'], left, top, right, bottom, x: (left + right) >> 1, y: (top + bottom) >> 1 };
   });
 }
+
+/** Düğmenin yazısı değil, onu saran kutu kapalı görünür. */
+export const isEnabled = (button, nodes) =>
+  nodes.filter((it) => it.left <= button.x && button.x < it.right && it.top <= button.y && button.y < it.bottom).every((it) => it.enabled === 'true');
 
 export async function tap(match, nodes) {
   const found = (nodes ?? await screen()).find((it) => (match instanceof RegExp ? match.test(it.label) : it.label === match));
@@ -168,7 +172,7 @@ export async function record(name) {
   mkdirSync(OUTPUT, { recursive: true });
   const { stdout } = await run(ADB, ['exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20, encoding: 'buffer' });
   writeFileSync(`${OUTPUT}${name}.png`, stdout);
-  writeFileSync(`${OUTPUT}${name}.txt`, await shell(`dumpsys activity activities | grep -E "Resumed|Hist"; logcat -d -t 1500`));
+  writeFileSync(`${OUTPUT}${name}.txt`, await shell('dumpsys activity activities | grep -E "Resumed|Hist"; dumpsys color_display; dumpsys notification | grep -A60 "Zen Mode"; logcat -d -t 1500'));
 }
 
 // --- Chrome ---

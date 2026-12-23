@@ -19,7 +19,7 @@ nohup emulator -avd "$AD" -no-window -no-audio -no-boot-anim -no-snapshot -no-me
     -memory 4096 -cores 4 >"$GUNLUK" 2>&1 &
 echo "Açılıyor, günlük: $GUNLUK"
 for _ in $(seq 150); do
-    if [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; then echo "Telefon hazır."; exit 0; fi
+    if [[ $(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; then echo "Telefon hazır."; exit 0; fi
     sleep 2
 done
 echo "Emülatör açılmadı:" >&2

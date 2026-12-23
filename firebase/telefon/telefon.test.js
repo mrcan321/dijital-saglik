@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
 import {
-  adb, APP, Chrome, colorfulness, front, home, isSuspended, launch, record, screen, script, scrollAndTap, setting, shell, sleep,
+  adb, APP, Chrome, colorfulness, front, home, isEnabled, isSuspended, launch, record, screen, script, scrollAndTap, setting, shell, sleep,
   suspendedApps, tap, until, userRestrictions,
 } from './telefon.js';
 import { Manager } from './yonetici.js';
@@ -25,7 +25,11 @@ before(async () => {
 });
 after(() => manager.close());
 afterEach(async (context) => {
-  if (context.error || !context.passed) await record(context.name.replace(/\W+/g, '-')).catch(() => {});
+  if (context.passed) return;
+  await record(context.name.replace(/\W+/g, '-')).catch(() => {});
+  // Yarım kalan test sonrakileri de düşürmesin.
+  await shell('input keyevent ENDCALL');
+  if (manager.device) await Promise.allSettled([manager.command({ lock: null }), manager.policy({})]);
 });
 
 async function pair() {
@@ -50,22 +54,29 @@ async function phoneAndSmsWork() {
 
   await shell(`am start -a android.intent.action.CALL -d tel:${NUMBER}`);
   await until('arama başlamalı', async () => (await callState()) === IN_CALL);
-  await adb('emu', 'gsm', 'cancel', NUMBER);
+  await shell('input keyevent ENDCALL');
   await until('arama bitmeli', async () => (await callState()) === IDLE);
 
   await adb('emu', 'gsm', 'call', NUMBER);
   await until('telefon çalmalı', async () => (await callState()) === RINGING);
   await shell('input keyevent CALL');
   await until('arama açılmalı', async () => (await callState()) === IN_CALL);
-  await adb('emu', 'gsm', 'cancel', NUMBER);
+  await shell('input keyevent ENDCALL');
   await until('arama bitmeli', async () => (await callState()) === IDLE);
 
   const text = `merhaba${Date.now()}`;
   await adb('emu', 'sms', 'send', NUMBER, text);
   await until('SMS gelmeli', async () => (await shell('content query --uri content://sms/inbox --projection body')).includes(text));
   await home();
-  await shell(`am start -a android.intent.action.SENDTO -d sms:${NUMBER} --es sms_body cevap`);
+  await shell(`am start -a android.intent.action.SENDTO -d sms:${NUMBER} --es sms_body cevap${text}`);
   await until('Mesajlar açılmalı', async () => (await front()).startsWith(MESSAGES));
+  await until('gönder düğmesi görünmeli', async () => {
+    await tap(/^send\b(?!.*(emoji|gif|photo))/i);
+    return true;
+  }).catch(async (error) => {
+    throw new Error(`${error.message}. Görünenler: ${(await screen()).map((it) => it.label).filter(Boolean).join(' | ')}`);
+  });
+  await until('SMS gitmeli', async () => (await shell('content query --uri content://sms/sent --projection body')).includes(`cevap${text}`));
 }
 
 /** Simgesine dokunulan uygulama öne gelmiyor. */
@@ -93,15 +104,17 @@ test('standart kullanici uygulamayi kaldiramaz ve durduramaz', async () => {
   assert.match(await shell(`pm path ${APP}`), /^package:/);
 
   await home();
-  await shell(`am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:${APP}`);
-  const buttons = await until('uygulama bilgisi açılmalı', async () => {
-    const nodes = await screen();
-    return nodes.some((it) => /force stop/i.test(it.label)) && nodes;
-  });
-  for (const name of [/^uninstall/i, /^force stop/i, /^disable/i]) {
-    const button = buttons.find((it) => name.test(it.label));
-    if (button) assert.equal(button.enabled, 'false', `${button.label} düğmesi basılabilir durumda`);
-  }
+  const canPress = async (app, name) => {
+    await shell(`am start -f 0x10008000 -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:${app}`);
+    return until(`${app}: ${name} düğmesi görünmeli`, async () => {
+      const nodes = await screen();
+      const button = nodes.find((it) => it.label === name);
+      return button && { enabled: isEnabled(button, nodes) };
+    });
+  };
+  assert.equal((await canPress(APP, 'Uninstall')).enabled, false, 'kaldırma düğmesi basılabilir durumda');
+  assert.equal((await canPress(APP, 'Force stop')).enabled, false, 'durdurma düğmesi basılabilir durumda');
+  assert.equal((await canPress(MAPS, 'Disable')).enabled, true, 'başka uygulamanın düğmesi basılabilir olmalı');
 
   const restrictions = await userRestrictions();
   for (const name of ['no_safe_boot', 'no_factory_reset', 'no_config_date_time', 'no_add_user']) assert.ok(restrictions.has(name), `${name} yok`);
@@ -157,14 +170,17 @@ test('Chrome site kurallarina uyar', async () => {
 test('yetiskin filtresi sunucuya baglanir ve siteleri acmaz', async () => {
   // Cloudflare'in filtreyi denemek için ayırdığı adres.
   const ADULT = 'nudity.testcategory.com';
-  const address = async (name) => /PING \S+ \(([\d.]+)\)/.exec(await shell(`ping -c 1 -W 1 ${name}`))?.[1];
-  assert.notEqual(await until('adres filtresizken bulunmalı', () => address(ADULT)), '0.0.0.0');
+  const find = async (name) => (await shell(`ping -c 1 -W 1 ${name}`)).split('\n')[0];
+  const CLOSED = /\((0\.0\.0\.0|::)\)/;
+  assert.doesNotMatch(await until('adres filtresizken bulunmalı', async () => /^PING/.test(await find(ADULT)) && find(ADULT)), CLOSED);
 
   await manager.policy({ web: { adultFilter: true } });
   await until('filtre çalışmalı', async () => (await manager.status()).ack?.filterWorks === true, 90);
   assert.equal(await setting('global', 'private_dns_specifier'), 'family.cloudflare-dns.com');
-  await until('yetişkin sitesi bulunamamalı', async () => (await address(ADULT)) === '0.0.0.0');
-  assert.notEqual(await address('example.org'), '0.0.0.0');
+  let seen;
+  await until('yetişkin sitesi bulunamamalı', async () => CLOSED.test(seen = await find(ADULT))).catch((error) => { throw new Error(`${error.message}: ${seen}`); });
+  assert.match(await find('example.org'), /^PING/);
+  assert.doesNotMatch(await find('example.org'), CLOSED);
   assert.ok((await userRestrictions()).has('no_config_private_dns'), 'kişi DNS ayarını değiştirememeli');
   const chrome = await Chrome.open();
   try {
@@ -176,7 +192,7 @@ test('yetiskin filtresi sunucuya baglanir ve siteleri acmaz', async () => {
 
   await manager.policy({});
   await until('filtre kalkmalı', async () => (await setting('global', 'private_dns_mode')) !== 'hostname');
-  await until('adres yeniden bulunmalı', async () => (await address(ADULT)) !== '0.0.0.0');
+  await until('adres yeniden bulunmalı', async () => /^PING/.test(seen = await find(ADULT)) && !CLOSED.test(seen));
 });
 
 test('renksiz ekran saati gelince ekran grilesir, bitince renkler doner', async () => {
@@ -208,6 +224,8 @@ test('anlik kilit telefon yeniden baslayinca surer', async () => {
 });
 
 test('normal ADB cikisi kilitliyken her seyi acar ve yoneticiye haber verir', async () => {
+  await manager.lock();
+  await until('Chrome kilitlenmeli', () => isSuspended(CHROME));
   assert.match(await script('cikis'), /yoneticiye bildirildi/);
   assert.deepEqual(await suspendedApps(), []);
   assert.match(await shell('dpm list-owners'), /no owners/);
