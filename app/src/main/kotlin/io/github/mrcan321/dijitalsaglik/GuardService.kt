@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -86,6 +87,12 @@ class GuardService : Service() {
         keepTrying("mesajlar") {
             app.store.state.map { it.managerUid }.distinctUntilChanged().collectLatest { manager ->
                 if (manager != null) app.cloud.messages(app.cloud.signIn(), manager).collect(supervisor::onMessages)
+            }
+        }
+        keepTrying("diğer cihazlar") {
+            app.cloud.signIn()
+            app.store.state.map { it.siblings.keys }.distinctUntilChanged().collectLatest { ids ->
+                coroutineScope { ids.forEach { id -> launch { app.cloud.usage(listOf(id), days = 1).collect { supervisor.onSiblingUsage(id, it) } } } }
             }
         }
         keepTrying("istekler") { app.cloud.requests(app.cloud.signIn()).collect(supervisor::onRequests) }

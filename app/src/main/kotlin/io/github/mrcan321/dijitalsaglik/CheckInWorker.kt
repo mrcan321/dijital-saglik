@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Yaklaşık 15 dakikada bir: servis kapanmışsa yeniden başlatır, denetlenen telefonun "buradayım"
- * bilgisini tazeler ve anlık bildirim kapalıysa yönetici için istekleri kontrol eder.
+ * bilgisini tazeler, anlık bildirim kapalıysa yönetici için istekleri kontrol eder ve haftalık özeti gönderir.
  */
 class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
@@ -24,6 +24,7 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             }
             app.cloud.flush()
             if (app.store.value.isManager && app.cloud.available) app.managerWatcher.checkOnce()
+            if (app.cloud.available) app.digests.sendDue()
         } catch (e: Exception) {
             Log.w(TAG, "Arka plan kontrolü başarısız", e)
         }

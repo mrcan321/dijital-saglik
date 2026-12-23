@@ -265,7 +265,7 @@ describe('eşleşmiş telefon', () => {
 
   test('telefon komutun ulaştığını bildirir', async () => {
     await assertSucceeds(updateDoc(doc(child, 'devices/child'), { ack: { lock: 'k1' } }));
-    await assertFails(updateDoc(doc(parent, 'devices/child'), { ack: { lock: 'k1' } }));
+    await assertFails(updateDoc(doc(parent, 'devices/child'), { ack: { lock: 'k2' } }));
   });
 
   test('bonus süreyi yalnızca yönetici verir', async () => {
@@ -356,7 +356,7 @@ describe('konum ve güvenlik', () => {
 
   test('rızayı yalnızca denetlenen telefon yazar', async () => {
     await assertSucceeds(updateDoc(doc(child, 'devices/child'), { consent: 2 }));
-    await assertFails(updateDoc(doc(parent, 'devices/child'), { consent: 2 }));
+    await assertFails(updateDoc(doc(parent, 'devices/child'), { consent: 3 }));
   });
 
   test('görev fotoğrafı: telefon gönderir, yalnızca yöneticisi görür ve kararla birlikte siler', async () => {
@@ -388,5 +388,237 @@ describe('konum ve güvenlik', () => {
     await assertFails(getDoc(doc(parent, 'devices/child/photos/g1')));
     await assertSucceeds(getDocs(collection(child, 'devices/child/photos')));
     await assertSucceeds(deleteDoc(doc(child, 'devices/child/photos/g1')));
+  });
+});
+
+describe('geçici vekil', () => {
+  const INVITE = 'VEKK2345';
+  const HOUR = 3_600_000;
+  const until = Timestamp.fromMillis(Date.now() + 48 * HOUR);
+  let granny;
+
+  const invite = (over = {}) => ({
+    managerUid: 'parent', managerName: 'Ayşe', deviceIds: ['child'], can: ['REQUESTS'], until, createdAt: Timestamp.now(), ...over,
+  });
+  const deputy = (over = {}) => ({ name: 'Büyükanne', can: ['REQUESTS'], until, code: INVITE, ...over });
+  const join = (db, uid, over = {}) => updateDoc(doc(db, 'devices/child'), { [`deputies.${uid}`]: deputy(over) });
+  const appoint = (can, over = {}) =>
+    seed('devices/child', device({ managerUid: 'parent', protection: 'active', deputies: { granny: deputy({ can, ...over }) } }));
+  const decision = { status: 'APPROVED', grantedMinutes: 10, decidedAt: serverTimestamp(), decidedBy: 'Büyükanne' };
+  const at = (db, path) => doc(db, `devices/child/${path}`);
+  const command = (over) => ({ ...over, updatedAt: serverTimestamp() });
+  const lock = { id: 'k1', sentAtMillis: 1, startsAtMillis: 1, untilMillis: null, note: '', by: 'Büyükanne' };
+
+  beforeEach(async () => {
+    granny = env.authenticatedContext('granny').firestore();
+    await seed('devices/child', device({ managerUid: 'parent', protection: 'active' }));
+    await seed('devices/child/state/policy', { json: '{}', updatedAt: Timestamp.now() });
+    await seed('devices/child/requests/sure', request());
+    await seed('devices/child/requests/kural', request({ kind: 'RULE_PROPOSAL' }));
+    await seed(`invites/${INVITE}`, invite());
+  });
+
+  test('daveti yalnızca kendi adına ve listelenemeyecek biçimde açar', async () => {
+    const fresh = invite({ createdAt: serverTimestamp() });
+    await assertSucceeds(setDoc(doc(parent, 'invites/YYYY2222'), fresh));
+    await assertFails(setDoc(doc(stranger, 'invites/YYYY3333'), fresh));
+    await assertFails(setDoc(doc(parent, 'invites/kisa'), fresh));
+    await assertFails(getDocs(collection(stranger, 'invites')));
+    await assertFails(deleteDoc(doc(stranger, 'invites/YYYY2222')));
+    await assertSucceeds(deleteDoc(doc(parent, 'invites/YYYY2222')));
+  });
+
+  test('kodla yalnızca kendini, davetteki yetki ve süreyle ekler', async () => {
+    await assertFails(join(granny, 'granny', { can: ['REQUESTS', 'RULES'] }));
+    await assertFails(join(granny, 'granny', { until: Timestamp.fromMillis(Date.now() + 999 * HOUR) }));
+    await assertFails(join(granny, 'granny', { code: 'YYYY9999' }));
+    await assertFails(join(granny, 'stranger'));
+    await assertFails(updateDoc(doc(granny, 'devices/child'), { 'deputies.granny': deputy(), managerUid: 'granny' }));
+    await assertSucceeds(join(granny, 'granny'));
+    await assertSucceeds(getDoc(doc(granny, 'devices/child')));
+  });
+
+  test('denetlenen kişi kendi telefonuna veya diğer cihazından vekil olamaz', async () => {
+    await assertFails(join(child, 'child'));
+    await seed('devices/child', device({ managerUid: 'parent', protection: 'active', siblings: { tablet: 'Tablet' } }));
+    await assertFails(join(env.authenticatedContext('tablet').firestore(), 'tablet'));
+  });
+
+  test('yöneticisi olmayan birinin daveti veya süresi geçmiş kod işe yaramaz', async () => {
+    await seed(`invites/${INVITE}`, invite({ managerUid: 'stranger' }));
+    await assertFails(join(granny, 'granny'));
+    await seed(`invites/${INVITE}`, invite({ deviceIds: ['baska'] }));
+    await assertFails(join(granny, 'granny'));
+    await seed(`invites/${INVITE}`, invite({ createdAt: Timestamp.fromMillis(Date.now() - 11 * 60_000) }));
+    await assertFails(join(granny, 'granny'));
+  });
+
+  test('istek yetkisi: süre verir, kuralları ve kilidi değiştiremez', async () => {
+    await appoint(['REQUESTS']);
+    await assertSucceeds(getDocs(collection(granny, 'devices/child/requests')));
+    await assertSucceeds(updateDoc(at(granny, 'requests/sure'), decision));
+    await assertFails(updateDoc(at(granny, 'requests/kural'), { ...decision, grantedMinutes: null }));
+    await assertSucceeds(setDoc(at(granny, 'bonuses/b1'), {
+      targetType: 'DEVICE', targetId: '', label: 'Telefon', minutes: 30, note: '', by: 'Büyükanne', at: serverTimestamp(),
+    }));
+    await assertFails(setDoc(at(granny, 'state/policy'), { json: '{}', updatedAt: serverTimestamp() }));
+    await assertFails(setDoc(at(granny, 'state/control'), command({ lock })));
+    await assertFails(getDoc(at(granny, 'usage/2027-01-04')));
+    await assertFails(getDoc(at(granny, 'state/location')));
+  });
+
+  test('kural yetkisi: kuralları yazar ve kural önerisini cevaplar', async () => {
+    await appoint(['RULES']);
+    await assertSucceeds(setDoc(at(granny, 'state/policy'), { json: '{}', updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(at(granny, 'requests/kural'), { ...decision, grantedMinutes: null }));
+    await assertFails(updateDoc(at(granny, 'requests/sure'), decision));
+  });
+
+  test('kilit yetkisi: komut verir ama konum soramaz ve acil çağrıyı görmüş sayılmaz', async () => {
+    await appoint(['LOCK']);
+    const ref = at(granny, 'state/control');
+    await assertSucceeds(setDoc(ref, command({ lock }), { merge: true }));
+    await assertSucceeds(setDoc(ref, command({ lock: null, blocks: '[]', ring: { id: 'r', sentAtMillis: 1 } }), { merge: true }));
+    await assertFails(setDoc(ref, command({ locate: { id: 'l', sentAtMillis: 1 } }), { merge: true }));
+    await assertFails(setDoc(ref, command({ sosSeen: 's' }), { merge: true }));
+    await appoint(['LOCATION']);
+    await assertSucceeds(setDoc(ref, command({ locate: { id: 'l', sentAtMillis: 1 } }), { merge: true }));
+    await assertFails(setDoc(ref, command({ lock }), { merge: true }));
+  });
+
+  test('kendi telefonu kilitli olan vekil de başkasını kilitleyemez', async () => {
+    await appoint(['LOCK']);
+    await seed('devices/granny', device({ managerUid: 'child', protection: 'active' }));
+    await seed('devices/granny/state/control', { lock });
+    await assertFails(setDoc(at(granny, 'state/control'), command({ lock }), { merge: true }));
+  });
+
+  test('özet ve konum yetkisi yalnızca kendi alanını okutur', async () => {
+    await seed('devices/child/state/location', { managerUid: 'parent', json: '{}', updatedAt: Timestamp.now() });
+    await appoint(['REPORTS']);
+    await assertSucceeds(getDoc(at(granny, 'usage/2027-01-04')));
+    await assertFails(getDoc(at(granny, 'state/location')));
+    await appoint(['LOCATION']);
+    await assertSucceeds(getDoc(at(granny, 'state/location')));
+    await assertFails(getDoc(at(granny, 'usage/2027-01-04')));
+  });
+
+  test('hiçbir vekil mesajları, olayları ve açma kodunun anahtarını göremez, denetimi bitiremez', async () => {
+    await appoint(['REQUESTS', 'LOCK', 'RULES', 'REPORTS', 'LOCATION']);
+    await seed('devices/child/messages/m1', { from: 'device', managerUid: 'parent', text: 'x', at: Timestamp.now() });
+    for (const path of ['messages/m1', 'events/e1', 'state/secret']) await assertFails(getDoc(at(granny, path)));
+    await assertFails(updateDoc(doc(granny, 'devices/child'), { releaseRequestedAt: serverTimestamp() }));
+  });
+
+  test('süresi dolan vekil hiçbir şey yapamaz', async () => {
+    await appoint(['REQUESTS', 'LOCK', 'RULES', 'REPORTS', 'LOCATION'], { until: Timestamp.fromMillis(Date.now() - 1000) });
+    await assertFails(getDoc(doc(granny, 'devices/child')));
+    await assertFails(getDoc(at(granny, 'state/policy')));
+    await assertFails(updateDoc(at(granny, 'requests/sure'), decision));
+    await assertFails(setDoc(at(granny, 'state/control'), command({ lock }), { merge: true }));
+  });
+
+  test('yönetici vekili kaldırır, vekil kendisi ayrılır, denetlenen kişi kaldıramaz', async () => {
+    await appoint(['REQUESTS']);
+    await assertFails(updateDoc(doc(child, 'devices/child'), { deputies: {} }));
+    await assertFails(updateDoc(doc(stranger, 'devices/child'), { deputies: {} }));
+    await assertSucceeds(updateDoc(doc(granny, 'devices/child'), { deputies: {} }));
+    await appoint(['REQUESTS']);
+    await assertSucceeds(updateDoc(doc(parent, 'devices/child'), { deputies: {} }));
+    await assertFails(getDoc(doc(granny, 'devices/child')));
+  });
+
+  test('yeni yönetici önceki dönemin vekillerini ve cihaz bağlarını devralmaz', async () => {
+    await seed('devices/child', device({
+      managerUid: 'parent', protection: 'released', deputies: { granny: deputy() }, siblings: { tablet: 'Tablet' },
+    }));
+    await seed(`pairings/${CODE}`, { deviceUid: 'child', deviceName: 'Telefon', createdAt: Timestamp.now() });
+    await assertFails(updateDoc(doc(stranger, 'devices/child'), claim('stranger')));
+    await assertSucceeds(updateDoc(doc(stranger, 'devices/child'), claim('stranger', { deputies: {}, siblings: {} })));
+  });
+});
+
+describe('aynı kişinin cihazları', () => {
+  let tablet;
+
+  beforeEach(async () => {
+    tablet = env.authenticatedContext('tablet').firestore();
+    await seed('devices/child', device({ managerUid: 'parent', protection: 'active', siblings: { tablet: 'Tablet' } }));
+    await seed('devices/tablet', device({ managerUid: 'parent', protection: 'active', siblings: { child: 'Telefon' } }));
+  });
+
+  test('kardeş cihaz yalnızca kullanımı okur', async () => {
+    await assertSucceeds(getDoc(doc(tablet, 'devices/child/usage/2027-01-04')));
+    await assertFails(setDoc(doc(tablet, 'devices/child/usage/2027-01-04'), { json: '{}' }));
+    for (const path of ['devices/child', 'devices/child/state/policy', 'devices/child/requests/r', 'devices/child/state/location']) {
+      await assertFails(getDoc(doc(tablet, path)));
+    }
+    await assertFails(getDoc(doc(stranger, 'devices/child/usage/2027-01-04')));
+  });
+
+  test('cihazları yalnızca yönetici bağlar ve ayırır', async () => {
+    await assertFails(updateDoc(doc(child, 'devices/child'), { siblings: { stranger: 'X' } }));
+    await assertFails(updateDoc(doc(parent, 'devices/child'), { siblings: { child: 'Kendisi' } }));
+    await assertSucceeds(updateDoc(doc(parent, 'devices/child'), { siblings: {} }));
+    await assertFails(getDoc(doc(tablet, 'devices/child/usage/2027-01-04')));
+  });
+
+  test('kural ve geçmiş iki cihaza birlikte yazılır', async () => {
+    const batch = writeBatch(parent);
+    for (const id of ['child', 'tablet']) {
+      batch.set(doc(parent, `devices/${id}/state/policy`), { json: '{}', updatedAt: serverTimestamp() });
+      batch.set(doc(parent, `devices/${id}/changes/c1`), {
+        managerUid: 'parent', byUid: 'parent', byName: 'Ayşe', title: 'Kurallar değişti', lines: ['x'], before: '{}', at: serverTimestamp(),
+      });
+    }
+    await assertSucceeds(batch.commit());
+  });
+});
+
+describe('değişiklik geçmişi', () => {
+  const change = (over = {}) => ({
+    managerUid: 'parent', byUid: 'parent', byName: 'Ayşe', title: 'Kurallar değişti', lines: ['Kamera: açık → kapalı'], before: '{}',
+    at: serverTimestamp(), ...over,
+  });
+  const path = (id) => `devices/child/changes/${id}`;
+  const list = (db) => getDocs(query(collection(db, 'devices/child/changes'), where('managerUid', '==', 'parent')));
+
+  beforeEach(async () => {
+    await seed('devices/child', device({ managerUid: 'parent', protection: 'active' }));
+    await seed(path('ilk'), change({ at: Timestamp.now() }));
+  });
+
+  test('yönetici yazar, iki taraf okur, kimse değiştiremez', async () => {
+    await assertSucceeds(setDoc(doc(parent, path('c1')), change()));
+    assert.equal((await assertSucceeds(list(child))).size, 2);
+    assert.equal((await assertSucceeds(list(parent))).size, 2);
+    await assertFails(list(stranger));
+    await assertFails(setDoc(doc(child, path('c2')), change({ byUid: 'child' })));
+    await assertFails(updateDoc(doc(parent, path('c1')), { title: 'başka' }));
+    await assertFails(deleteDoc(doc(parent, path('c1'))));
+    await assertFails(deleteDoc(doc(child, path('c1'))));
+  });
+
+  test('başkası adına veya geçmiş tarihle yazılamaz', async () => {
+    await assertFails(setDoc(doc(parent, path('c1')), change({ byUid: 'child' })));
+    await assertFails(setDoc(doc(parent, path('c1')), change({ at: Timestamp.fromMillis(1) })));
+  });
+
+  test('vekilin değişikliği kendi adıyla yazılır', async () => {
+    const granny = env.authenticatedContext('granny').firestore();
+    const until = Timestamp.fromMillis(Date.now() + 3_600_000);
+    await seed('devices/child', device({ managerUid: 'parent', protection: 'active', deputies: { granny: { name: 'Büyükanne', can: ['LOCATION'], until, code: 'x' } } }));
+    await assertSucceeds(setDoc(doc(granny, path('v1')), change({ byUid: 'granny', byName: 'Büyükanne' })));
+    await assertFails(setDoc(doc(granny, path('v2')), change()));
+    await assertFails(setDoc(doc(granny, path('v3')), change({ byUid: 'granny' })));
+    await assertFails(getDoc(doc(granny, path('ilk'))));
+  });
+
+  test('sonraki yönetici önceki dönemi göremez, 30 günden eskiler silinebilir', async () => {
+    await seed(path('eski'), change({ at: Timestamp.fromMillis(Date.now() - 31 * 86_400_000) }));
+    await assertSucceeds(deleteDoc(doc(parent, path('eski'))));
+    await seed('devices/child', device({ managerUid: 'stranger', protection: 'active' }));
+    await assertFails(getDoc(doc(stranger, path('ilk'))));
+    await assertFails(list(stranger));
   });
 });

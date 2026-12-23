@@ -23,6 +23,8 @@ data class UsageReport(
     val hourSecondsByPackage: Map<String, List<Int>> = emptyMap(),
     /** O gün görev ve etkinliklerle kazanılan süre. */
     val earned: List<Earned> = emptyList(),
+    /** Grupların kullanımı, grup kimliğiyle. Aynı kişinin diğer cihazları grup sınırını buradan toplar. */
+    val groups: Map<String, Long> = emptyMap(),
 )
 
 /** Kullanımın günün saatlerine dağılımı: 24 değer, saniye. Üst üste binen süre bir kez sayılır. */

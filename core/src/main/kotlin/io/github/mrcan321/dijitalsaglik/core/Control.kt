@@ -12,6 +12,8 @@ data class InstantLock(
     /** `null`: yönetici açana kadar. */
     val untilMillis: Long? = null,
     val note: String = "",
+    /** Kilitleyenin adı; yönetici veya geçici vekili. */
+    val by: String = "",
 )
 
 /** Tek bir uygulamanın veya grubun o anda kapatılması. */
@@ -22,6 +24,7 @@ data class InstantBlock(
     val label: String,
     val sentAtMillis: Long,
     val untilMillis: Long? = null,
+    val by: String = "",
 )
 
 @Serializable
@@ -49,6 +52,7 @@ data class Bonus(
     val givenAtMillis: Long,
     val label: String = "",
     val note: String = "",
+    val by: String = "",
 )
 
 /** Süresi geçmemiş kilit; geri sayımdaki de sayılır. */

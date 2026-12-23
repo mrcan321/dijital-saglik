@@ -1,10 +1,12 @@
 package io.github.mrcan321.dijitalsaglik.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -27,12 +29,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mrcan321.dijitalsaglik.App
+import io.github.mrcan321.dijitalsaglik.cloud.DeviceDoc
 import io.github.mrcan321.dijitalsaglik.core.ActivityPeriod
 import io.github.mrcan321.dijitalsaglik.core.ActivitySummary
 import io.github.mrcan321.dijitalsaglik.core.AppActivity
 import io.github.mrcan321.dijitalsaglik.core.Highlight
 import io.github.mrcan321.dijitalsaglik.core.MILLIS_PER_MINUTE
 import io.github.mrcan321.dijitalsaglik.core.Policy
+import io.github.mrcan321.dijitalsaglik.core.Power
 import io.github.mrcan321.dijitalsaglik.core.UsageDay
 import io.github.mrcan321.dijitalsaglik.core.UsageReport
 import io.github.mrcan321.dijitalsaglik.core.WeekLimit
@@ -51,7 +55,12 @@ import kotlin.math.absoluteValue
 
 /** Hangi dönemin gösterildiği. [back], kaç dönem geriye gidildiğidir. */
 @Serializable
-data class ActivityView(val period: ActivityPeriod = ActivityPeriod.WEEK, val back: Int = 0) {
+data class ActivityView(
+    val period: ActivityPeriod = ActivityPeriod.WEEK,
+    val back: Int = 0,
+    /** Kişinin tek bir cihazı; `null` ise hepsi birlikte. */
+    val device: String? = null,
+) {
     fun lastDay(today: LocalDate): LocalDate = today.minusDays(back.toLong() * period.days)
 
     /** Karşılaştırma için önceki dönem de gerekir; gün ve hafta arasında geçerken yeniden yüklenmesin diye en az iki ay. */
@@ -84,6 +93,17 @@ private fun changeText(change: Int?, period: ActivityPeriod): String? {
     if (change == null) return null
     val compared = if (period == ActivityPeriod.DAY) "önceki 7 günün ortalamasına" else "önceki ${period.days} güne"
     return if (change == 0) "$compared göre aynı" else "$compared göre %${change.absoluteValue} ${if (change > 0) "fazla" else "az"}"
+}
+
+/** Kişinin birden çok cihazı varsa hangisinin gösterileceği. */
+fun LazyListScope.deviceChoice(names: Map<String, String>, view: ActivityView, onView: (ActivityView) -> Unit) {
+    if (names.size < 2) return
+    item {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(view.device == null, { onView(view.copy(device = null)) }, { Text("Bütün cihazlar") })
+            names.forEach { (id, name) -> FilterChip(view.device == id, { onView(view.copy(device = id)) }, { Text(name) }) }
+        }
+    }
 }
 
 /** Özet sekmesi. Yönetici de denetlenen kişi de aynı özeti görür. */
@@ -119,7 +139,7 @@ private fun PeriodPicker(reports: List<UsageReport>?, summary: ActivitySummary?,
             ActivityPeriod.entries.forEachIndexed { index, period ->
                 SegmentedButton(
                     selected = view.period == period,
-                    onClick = { onView(ActivityView(period)) },
+                    onClick = { onView(view.copy(period = period, back = 0)) },
                     shape = SegmentedButtonDefaults.itemShape(index, ActivityPeriod.entries.size),
                 ) { Text(period.title) }
             }
@@ -263,11 +283,15 @@ private fun DayColumns(
 @Composable
 fun AppActivityScreen(app: App, nav: Navigator, deviceId: String?, packageName: String, initial: ActivityView) {
     var view by remember { mutableStateOf(initial) }
-    val reports = cloudState(app, deviceId.orEmpty(), view.daysNeeded) { uid -> app.cloud.usage(deviceId ?: uid, view.daysNeeded) }
     val own by app.store.state.collectAsStateWithLifecycle()
+    val device = deviceId?.let { visibleDevice(app, it) }
+    val siblings = device?.rulesGroup.orEmpty() + own.siblings.keys.takeIf { deviceId == null }.orEmpty()
+    val reports = cloudState(app, siblings, view) { uid ->
+        app.cloud.usage(view.device?.let(::listOf) ?: (listOf(deviceId ?: uid) + siblings).distinct(), view.daysNeeded)
+    }
     val ownApps by app.supervisor.apps.collectAsStateWithLifecycle()
     val policy = if (deviceId == null) own.policy else cloudState(app, deviceId) { app.cloud.policy(deviceId) }
-    val apps = if (deviceId == null) ownApps else cloudState(app, deviceId) { app.cloud.apps(deviceId) }.orEmpty()
+    val apps = if (deviceId == null) ownApps else cloudState(app, siblings) { app.cloud.apps((listOf(deviceId) + siblings).distinct()) }.orEmpty()
     val summary = rememberSummary(reports, policy, view)
     val usage = summary?.apps?.firstOrNull { it.packageName == packageName }
     val label = apps.firstOrNull { it.packageName == packageName }?.label ?: packageName
@@ -283,7 +307,7 @@ fun AppActivityScreen(app: App, nav: Navigator, deviceId: String?, packageName: 
                 item { HoursSection(summary.hourSecondsOf(packageName), view.period) }
             }
         }
-        if (policy != null) item { AppLimitCard(app, deviceId, packageName, label, policy, usage, view.period) }
+        if (policy != null) item { AppLimitCard(app, device, packageName, label, policy, usage, view.period) }
     }
 }
 
@@ -318,7 +342,7 @@ private fun AppOpenings(summary: ActivitySummary, usage: AppActivity, period: Ac
 @Composable
 private fun AppLimitCard(
     app: App,
-    deviceId: String?,
+    device: DeviceDoc?,
     packageName: String,
     label: String,
     policy: Policy,
@@ -327,7 +351,7 @@ private fun AppLimitCard(
 ) {
     val time = policy.appLimits[packageName]
     val openings = policy.openingLimits[packageName]
-    if (deviceId == null) {
+    if (device == null || !device.can(Power.RULES)) {
         if (time != null || openings != null) {
             Section("Sınırlar") {
                 UsageRow("Günlük süre", "", detail = formatLimit(time))
@@ -355,7 +379,7 @@ private fun AppLimitCard(
             hint = average?.takeIf { it > 0 && period != ActivityPeriod.DAY }?.let { "Şu an günde ortalama ${unit.format(it)}." },
         ) { limit ->
             action.run("Sınır kaydedildi.") {
-                app.cloud.changePolicy(deviceId) { current ->
+                app.cloud.changePolicy(device, { if (it == packageName) label else it }) { current ->
                     if (unit == LimitUnit.MINUTES) current.withAppLimit(packageName, limit) else current.withOpeningLimit(packageName, limit)
                 }
             }
@@ -375,8 +399,12 @@ fun MyActivityScreen(app: App, nav: Navigator) {
     val state by app.store.state.collectAsStateWithLifecycle()
     val apps by app.supervisor.apps.collectAsStateWithLifecycle()
     var view by remember { mutableStateOf(ActivityView()) }
-    val reports = cloudState(app, view.daysNeeded) { uid -> app.cloud.usage(uid, view.daysNeeded) }
+    val siblings = state.siblings.keys.toList()
+    val reports = cloudState(app, siblings, view) { uid ->
+        app.cloud.usage(view.device?.let(::listOf) ?: (listOf(uid) + siblings), view.daysNeeded)
+    }
     Page("Kullanım özetim", onBack = nav::back) {
+        app.cloud.uid?.let { uid -> deviceChoice(mapOf(uid to "Bu cihaz") + state.siblings, view) { view = it } }
         activityOverview(reports, state.policy, apps.associate { it.packageName to it.label }, view, { view = it }) {
             nav.open(Screen.AppActivity(null, it, view))
         }

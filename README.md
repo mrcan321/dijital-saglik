@@ -12,10 +12,13 @@ Uygulama gizli çalışmaz. Denetlenen kişi uygulamayı, kurallarını ve kalan
 - İnternetsiz telefon için, yöneticinin telefonda söylediği altı haneli açma kodu.
 - Günlük, haftalık ve aylık özet: süre, açma sayısı, kilit açma sayısı, günün saatleri, önceki döneme göre değişim. Yönetici özetten doğrudan sınır koyar, denetlenen kişi aynı özeti görür.
 - Günlük açma sınırı: "Gmail günde en çok 10 kez". Hak bitince sebep yazılarak ek açma istenir.
-- Süre bitmeden uyarı.
-- Gece, ders veya iş saati için saat kilidi. Tüm telefona veya seçilen gruplara uygulanır.
+- Süre bitmeden uyarı ve zorunlu mola: "45 dakika kullanınca 5 dakika".
+- Gece, ders veya iş saati için saat kilidi. Tüm telefona veya seçilen gruplara uygulanır, istenirse bildirimler susar ve kamera kapanır. Aramalar çalar.
+- Uygulamaya özel saat: "YouTube yalnızca 17.00-19.00 arası". Yatmadan önce renksiz ekran.
+- Hazır şablonlar (12 yaş altı, ergen, sınav haftası) ve tatil: seçilen günlerde kurallar gevşer, sonra kendiliğinden geri gelir.
 - Süre dolunca uygulama tamamen kilitlenir. Arama, SMS, harita, banka ve yöneticinin seçtikleri açık kalır.
-- Yeni yüklenen uygulama, yönetici onaylayana kadar kilitlidir.
+- Yeni yüklenen uygulama, yönetici onaylayana kadar kilitlidir. Onay birkaç günlük deneme olabilir. Oyun, sosyal medya ve video grupları kendiliğinden dolar.
+- Kapatılan uygulamanın simgesini gizleme; uygulama yüklemeyi, silmeyi ve kamerayı tümden kapatma.
 - Ek süre isteği: kişi süreyi ve sebebini yazar, ne kadar verileceğine yönetici karar verir. Cevap gelmezse günde bir kez 5 dakika açılır, saat kilidi sürerken açılmaz.
 - Süre kazanma: fotoğraflı görev (yönetici onaylar), matematik ve İngilizce kelime soruları, yöneticinin kendi soruları, adım sayısı. Sürenin nerede kullanılacağını ve günlük tavanı yönetici belirler.
 - Denetlenen kişi kural değişikliği önerebilir.
@@ -98,7 +101,13 @@ WSL telefonu USB'den göremezse Windows'taki `adb.exe` kullanılabilir:
 ADB=adb.exe ./araclar/telefon.sh kur
 ```
 
-Yeni sürüm yüklemek için `./araclar/telefon.sh guncelle`, durumu görmek için `./araclar/telefon.sh durum`.
+Yeni sürüm yüklemek için `./araclar/telefon.sh guncelle`, durumu görmek için `./araclar/telefon.sh durum`. Yönetici uygulama yüklemeyi kapattıysa düz `adb install` reddedilir, betik bunu kendisi halleder.
+
+Betik iki izni de verir: süre ölçümü için kullanım erişimi, bildirim sessizliği ve renksiz ekran için "Rahatsız Etme" erişimi. Betiksiz kurulursa ikincisi şöyle verilir:
+
+```bash
+adb shell cmd notification allow_dnd io.github.mrcan321.dijitalsaglik
+```
 
 ## ADB çıkış kapısı
 

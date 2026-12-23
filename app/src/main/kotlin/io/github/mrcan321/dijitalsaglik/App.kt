@@ -26,6 +26,7 @@ class App : Application() {
     val notifier by lazy { Notifier(this) }
     val supervisor by lazy { Supervisor(this) }
     val managerWatcher by lazy { ManagerWatcher(this) }
+    val digests by lazy { Digests(this) }
     val sosAlarm by lazy { SosAlarm(this) }
     val tiles by lazy { TileStore(this) }
 

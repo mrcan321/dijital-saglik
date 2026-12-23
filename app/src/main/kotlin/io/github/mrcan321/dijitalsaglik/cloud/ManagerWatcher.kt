@@ -1,31 +1,49 @@
 package io.github.mrcan321.dijitalsaglik.cloud
 
 import io.github.mrcan321.dijitalsaglik.App
+import io.github.mrcan321.dijitalsaglik.core.Power
 import io.github.mrcan321.dijitalsaglik.core.RequestKind
 import io.github.mrcan321.dijitalsaglik.core.SOS_LIVE_MILLIS
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
+import io.github.mrcan321.dijitalsaglik.core.power
 import io.github.mrcan321.dijitalsaglik.ui.dateTime
+import java.time.LocalDate
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** Yönetici telefonunda: istekleri ve uyarıları bildirime çevirir. */
+/** Yönetici telefonunda: istekleri ve uyarıları bildirime çevirir. Geçici vekile yalnızca cevaplayabileceği istekler düşer. */
 class ManagerWatcher(private val app: App) {
+    /** Kişinin yönettiği ve geçici vekili olduğu telefonlar. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun devices(uid: String): Flow<List<DeviceDoc>> =
+        app.store.state.map { it.deputyOf }.distinctUntilChanged().flatMapLatest { app.cloud.devices(uid, it, ::onDeputyEnded) }
+
+    private suspend fun fetchDevices(uid: String) = app.cloud.fetchDevices(uid, app.store.value.deputyOf, ::onDeputyEnded)
+
+    private fun onDeputyEnded(deviceId: String) = app.store.update { it.copy(deputyOf = it.deputyOf - deviceId) }
+
     /** Sürekli dinler; servis çalıştığı sürece istekler hemen düşer. */
     suspend fun watch() {
         val uid = app.cloud.signIn()
         coroutineScope {
             launch {
-                app.cloud.managedDevices(uid)
-                    .distinctUntilChangedBy { devices -> devices.map { it.id to it.name } }
+                devices(uid)
+                    .distinctUntilChangedBy { devices -> devices.map { Triple(it.id, it.name, it.access) } }
                     .collectLatest { devices ->
                         coroutineScope {
                             devices.forEach { device ->
-                                launch { app.cloud.requests(device.id).collect { notifyRequests(device, it) } }
+                                if (device.seesRequests) launch { app.cloud.requests(device.id).collect { notifyRequests(device, it) } }
+                                if (!device.access.isOwner) return@forEach
                                 launch { app.cloud.events(device.id).collect { notifyEvents(device, it) } }
                                 launch { app.cloud.messages(device.id, uid).collect { notifyMessages(device, it) } }
                             }
@@ -34,7 +52,7 @@ class ManagerWatcher(private val app: App) {
             }
             launch {
                 while (true) {
-                    runCatching { app.cloud.fetchManagedDevices(uid) }.onSuccess { it.forEach(::notifySilence) }
+                    runCatching { fetchDevices(uid) }.onSuccess { it.forEach(::notifySilence) }
                     delay(SILENCE_CHECK_MILLIS)
                 }
             }
@@ -44,16 +62,29 @@ class ManagerWatcher(private val app: App) {
     /** Servis kapalıyken arka plan görevi tarafından çağrılan tek seferlik kontrol. */
     suspend fun checkOnce() {
         val uid = app.cloud.signIn()
-        app.cloud.fetchManagedDevices(uid).forEach { device ->
-            notifyRequests(device, app.cloud.fetchRequests(device.id))
+        fetchDevices(uid).forEach { device ->
+            if (device.seesRequests) notifyRequests(device, app.cloud.fetchRequests(device.id))
+            if (!device.access.isOwner) return@forEach
             notifyEvents(device, app.cloud.fetchEvents(device.id))
             notifyMessages(device, app.cloud.fetchMessages(device.id, uid))
             notifySilence(device)
         }
     }
 
+    /** Geçen haftanın özeti. Aynı kişinin cihazları tek bildirimde toplanır. */
+    suspend fun sendDigests(sunday: LocalDate) {
+        val people = fetchDevices(app.cloud.signIn()).filter { it.access.isOwner && it.protection == "active" }.groupBy { it.rulesGroup.min() }
+        people.forEach { (id, devices) ->
+            app.digests.send(id, sunday, devices.map { it.id }) { text ->
+                app.notifier.digest(devices.first().id, "${devices.joinToString(" ve ") { it.name }}: haftalık özet", text)
+            }
+        }
+    }
+
+    private val DeviceDoc.seesRequests get() = can(Power.REQUESTS) || can(Power.RULES)
+
     private fun notifyRequests(device: DeviceDoc, requests: List<SupervisionRequest>) {
-        requests.forEach { request ->
+        requests.filter { device.can(it.kind.power) }.forEach { request ->
             if (request.status == RequestStatus.PENDING) {
                 once("istek-${request.id}") {
                     app.notifier.request(device.id, request.id, "${device.name}: ${titleOf(request)}", textOf(request))
@@ -139,6 +170,7 @@ class ManagerWatcher(private val app: App) {
     }
 
     private fun notifySilence(device: DeviceDoc) {
+        if (!device.access.isOwner) return
         val lastSeen = device.lastSeenMillis ?: return
         if (!isSilent(device, app.store.value.silentAfterHours)) return
         once("sessiz-${device.id}-$lastSeen") {

@@ -15,6 +15,10 @@ enum class RequestKind { EXTRA_TIME, EXTRA_OPENINGS, RULE_PROPOSAL, APP_APPROVAL
 /** Bir gün için geçerli olan ve cevapsız kalınca [AUTO_GRANT_MINUTES] dakika açılan istekler. */
 val RequestKind.isExtra: Boolean get() = this == RequestKind.EXTRA_TIME || this == RequestKind.EXTRA_OPENINGS
 
+/** İsteği cevaplamak için geçici vekilde olması gereken yetki. Güvenlik kurallarında da aynısı geçer. */
+val RequestKind.power: Power
+    get() = if (this == RequestKind.RULE_PROPOSAL || this == RequestKind.APP_APPROVAL) Power.RULES else Power.REQUESTS
+
 @Serializable
 enum class RequestStatus { PENDING, APPROVED, DENIED, EXPIRED }
 
@@ -43,6 +47,8 @@ data class SupervisionRequest(
     val grantedMinutes: Int? = null,
     val grantedOpenings: Int? = null,
     val decidedAtMillis: Long? = null,
+    /** Cevaplayanın adı. */
+    val decidedBy: String = "",
     /** Cevap gelmediği için telefonun kendiliğinden süre açtığı an. İstek yine yöneticiyi bekler. */
     val autoGrantedAtMillis: Long? = null,
 )

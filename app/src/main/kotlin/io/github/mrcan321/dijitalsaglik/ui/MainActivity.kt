@@ -57,6 +57,18 @@ sealed interface Screen {
     @Serializable
     data class EditRules(val deviceId: String) : Screen
 
+    /** Değişiklik geçmişi. [deviceId] yoksa kişinin kendi telefonu. */
+    @Serializable
+    data class History(val deviceId: String? = null) : Screen
+
+    /** Geçici vekiller. */
+    @Serializable
+    data class Deputies(val deviceId: String) : Screen
+
+    /** Aynı kişinin diğer cihazları. */
+    @Serializable
+    data class LinkedDevices(val deviceId: String) : Screen
+
     /** Son konum, rota ve yerler. */
     @Serializable
     data class Map(val deviceId: String) : Screen
@@ -181,6 +193,7 @@ class MainActivity : ComponentActivity() {
             HOST_MAP -> uri.lastPathSegment?.let { listOf(Screen.Managed, Screen.Device(it), Screen.Map(it)) }
             HOST_ASK_OPENINGS -> uri.lastPathSegment?.let { listOf(Screen.MyTime, Screen.AskOpenings(it)) }
             HOST_EARN -> listOf(Screen.MyTime, Screen.Earn)
+            HOST_ACTIVITY -> listOf(Screen.MyTime, Screen.MyActivity)
             HOST_CODE -> listOf(Screen.MyTime, Screen.EnterCode)
             HOST_ASK -> listOf(
                 Screen.MyTime,
@@ -198,6 +211,7 @@ class MainActivity : ComponentActivity() {
         private const val HOST_ASK_OPENINGS = "ek-acma"
         private const val HOST_CODE = "acma-kodu"
         private const val HOST_EARN = "sure-kazan"
+        private const val HOST_ACTIVITY = "ozetim"
 
         fun intent(context: Context, deviceId: String? = null, tab: DeviceTab = DeviceTab.CONTROL): Intent = base(context).apply {
             data = (if (deviceId != null) "dijitalsaglik://$HOST_DEVICE/$deviceId?sekme=$tab" else "dijitalsaglik://ana").toUri()
@@ -218,6 +232,8 @@ class MainActivity : ComponentActivity() {
         fun enterCodeIntent(context: Context): Intent = base(context).apply { data = "dijitalsaglik://$HOST_CODE".toUri() }
 
         fun earnIntent(context: Context): Intent = base(context).apply { data = "dijitalsaglik://$HOST_EARN".toUri() }
+
+        fun activityIntent(context: Context): Intent = base(context).apply { data = "dijitalsaglik://$HOST_ACTIVITY".toUri() }
 
         fun askTimeIntent(context: Context, target: TimeTarget): Intent = base(context).apply {
             data = Uri.Builder().scheme("dijitalsaglik").authority(HOST_ASK)
@@ -248,7 +264,7 @@ private fun Content(app: App, nav: Navigator) {
             Screen.AddDevice -> AddDeviceScreen(app, nav)
             is Screen.Device -> DeviceScreen(app, nav, screen.id, screen.tab)
             is Screen.Messages -> MessagesScreen(app, nav, screen.deviceId)
-            is Screen.Map -> MapScreen(app, nav, screen.deviceId, readOnly = locked)
+            is Screen.Map -> MapScreen(app, nav, screen.deviceId, ownPhoneLocked = locked)
             is Screen.EditPlace -> EditPlaceScreen(app, nav, screen.deviceId, screen.placeId)
             Screen.EnterCode -> EnterCodeScreen(app, nav)
             is Screen.AskOpenings -> AskOpeningsScreen(app, nav, screen.packageName)
@@ -258,6 +274,9 @@ private fun Content(app: App, nav: Navigator) {
             is Screen.EarnTask -> EarnTaskScreen(app, nav, screen.ruleId)
             is Screen.AppActivity -> AppActivityScreen(app, nav, screen.deviceId, screen.packageName, screen.view)
             is Screen.EditRules -> EditRulesScreen(app, nav, screen.deviceId)
+            is Screen.History -> HistoryScreen(app, nav, screen.deviceId)
+            is Screen.Deputies -> DeputiesScreen(app, nav, screen.deviceId)
+            is Screen.LinkedDevices -> LinkedDevicesScreen(app, nav, screen.deviceId)
         }
     }
 

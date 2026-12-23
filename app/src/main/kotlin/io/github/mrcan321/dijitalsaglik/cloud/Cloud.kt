@@ -3,28 +3,36 @@ package io.github.mrcan321.dijitalsaglik.cloud
 import android.content.Context
 import android.util.Log
 import com.google.firebase.FirebaseApp
+import com.google.firebase.Timestamp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.Transaction
 import io.github.mrcan321.dijitalsaglik.BuildConfig
 import io.github.mrcan321.dijitalsaglik.DayRoute
 import io.github.mrcan321.dijitalsaglik.TAG
 import io.github.mrcan321.dijitalsaglik.core.Bonus
+import io.github.mrcan321.dijitalsaglik.core.Change
+import io.github.mrcan321.dijitalsaglik.core.ChangeNote
 import io.github.mrcan321.dijitalsaglik.core.CoreJson
+import io.github.mrcan321.dijitalsaglik.core.Deputy
 import io.github.mrcan321.dijitalsaglik.core.InstantBlock
 import io.github.mrcan321.dijitalsaglik.core.InstantLock
 import io.github.mrcan321.dijitalsaglik.core.InternetCut
 import io.github.mrcan321.dijitalsaglik.core.LocationReport
+import io.github.mrcan321.dijitalsaglik.core.MILLIS_PER_DAY
 import io.github.mrcan321.dijitalsaglik.core.Policy
+import io.github.mrcan321.dijitalsaglik.core.Power
 import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RequestKind
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
@@ -32,15 +40,27 @@ import io.github.mrcan321.dijitalsaglik.core.RingCommand
 import io.github.mrcan321.dijitalsaglik.core.RoutePoint
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.UsageReport
+import io.github.mrcan321.dijitalsaglik.core.blocksNote
+import io.github.mrcan321.dijitalsaglik.core.bonusNote
+import io.github.mrcan321.dijitalsaglik.core.decisionNote
+import io.github.mrcan321.dijitalsaglik.core.internetNote
 import io.github.mrcan321.dijitalsaglik.core.isActive
+import io.github.mrcan321.dijitalsaglik.core.lockNote
+import io.github.mrcan321.dijitalsaglik.core.mergeReports
+import io.github.mrcan321.dijitalsaglik.core.rulesNote
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
+import io.github.mrcan321.dijitalsaglik.ui.dateTime
 import java.security.SecureRandom
 import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Date
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -49,6 +69,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** Kullanıcıya olduğu gibi gösterilebilecek hata. */
 class CloudException(message: String) : Exception(message)
+
+/** Yazılan kodun ne işe yaradığı. */
+sealed interface CodeUse {
+    /** Telefonun yöneticisi olundu. */
+    data object Claimed : CodeUse
+
+    /** [managerName] adlı yöneticinin [deviceIds] telefonlarına geçici vekil olundu. */
+    data class Deputized(val deviceIds: Set<String>, val managerName: String) : CodeUse
+}
 
 /**
  * Firestore ile bütün konuşma. Her telefon anonim bir kimlikle (uid) giriş yapar ve kendi
@@ -152,8 +181,7 @@ class Cloud(context: Context) {
     }
 
     fun publishApps(apps: List<InstalledApp>) = quietly {
-        device(it).collection("state").document("apps")
-            .set(mapOf("json" to CoreJson.encodeToString(AppList.serializer(), AppList(apps)), "updatedAt" to now))
+        appsRef(it).set(mapOf("json" to CoreJson.encodeToString(AppList.serializer(), AppList(apps)), "updatedAt" to now))
     }
 
     fun publishUsage(report: UsageReport) = quietly {
@@ -222,24 +250,32 @@ class Cloud(context: Context) {
 
     // --- Yönetici telefonu ---
 
-    /** @return eşleşen telefonun adı */
-    suspend fun claim(code: String, managerName: String): String {
+    /** Yazılan kod ya bir telefonun eşleşme kodudur ya da bir yöneticinin geçici vekil daveti. */
+    suspend fun useCode(code: String, ownName: String): CodeUse {
         val uid = signIn()
         val normalized = code.uppercase().filter { it.isLetterOrDigit() }
         if (normalized.length != CODE_LENGTH) throw CloudException("Kod $CODE_LENGTH karakter olmalı")
         val pairing = db.document("pairings/$normalized").get(Source.SERVER).await()
-        val deviceUid = pairing.getString("deviceUid")
-            ?: throw CloudException("Bu kod bulunamadı. Diğer telefondaki kodu kontrol et.")
+        if (pairing.exists()) return claim(uid, normalized, pairing, ownName)
+        val invite = db.document("invites/$normalized").get(Source.SERVER).await()
+        if (invite.exists()) return becomeDeputy(uid, normalized, invite, ownName)
+        throw CloudException("Bu kod bulunamadı. Diğer telefondaki kodu kontrol et.")
+    }
+
+    private suspend fun claim(uid: String, code: String, pairing: DocumentSnapshot, managerName: String): CodeUse {
+        val deviceUid = pairing.getString("deviceUid")!!
         if (deviceUid == uid) throw CloudException("Bu telefonun kendi kodu. Kodu yönetecek kişinin telefonuna yaz.")
         try {
             device(deviceUid).update(
                 mapOf(
                     "managerUid" to uid,
                     "managerName" to managerName,
-                    "pairingCode" to normalized,
+                    "pairingCode" to code,
                     "pairedAt" to now,
                     "protection" to "setup",
                     "releaseRequestedAt" to null,
+                    "deputies" to emptyMap<String, Any>(),
+                    "siblings" to emptyMap<String, String>(),
                 ),
             ).await()
         } catch (e: Exception) {
@@ -247,17 +283,110 @@ class Cloud(context: Context) {
             throw CloudException("Eşleşme olmadı. Kodun süresi dolmuş olabilir, diğer telefondan yeni kod üret.")
         }
         val policy = policyRef(deviceUid)
-        if (!policy.get(Source.SERVER).await().exists()) savePolicy(deviceUid, Policy())
+        if (!policy.get(Source.SERVER).await().exists()) policy.set(policyMap(Policy())).await()
         // Önceki yönetici döneminden kalmış bir kilit yeni eşleşmede geri gelmesin.
         controlRef(deviceUid).set(mapOf("lock" to null, "blocks" to "[]", "ring" to null, "locate" to null, "sosSeen" to null, "internetCut" to null, "updatedAt" to now)).await()
-        return pairing.getString("deviceName") ?: "Telefon"
+        return CodeUse.Claimed
     }
 
-    fun managedDevices(uid: String): Flow<List<DeviceDoc>> =
-        managedQuery(uid).snapshots { result -> result.documents.map { it.toDevice() }.sortedBy { it.name } }
+    private suspend fun becomeDeputy(uid: String, code: String, invite: DocumentSnapshot, ownName: String): CodeUse {
+        val ids = (invite.get("deviceIds") as List<*>).map { "$it" }
+        val managerUid = invite.getString("managerUid")!!
+        if (managerUid == uid) throw CloudException("Bu daveti sen oluşturdun. Kodu vekilin telefonuna yaz.")
+        if (uid in ids) throw CloudException("Kendi telefonunun vekili olamazsın.")
+        val until = invite.getTimestamp("until")!!
+        val deputy = mapOf("name" to ownName, "can" to invite.get("can"), "until" to until, "code" to code)
+        try {
+            db.runBatch { batch -> ids.forEach { batch.update(device(it), "deputies.$uid", deputy) } }.await()
+        } catch (e: Exception) {
+            Log.w(TAG, "Vekillik reddedildi", e)
+            throw CloudException("Vekil olunamadı. Kodun süresi dolmuş olabilir, yöneticiden yeni kod iste.")
+        }
+        val powers = invite.get("can").toPowers()
+        val note = ChangeNote("$ownName geçici vekil oldu", powers.map { it.title } + "Bitiş: ${dateTime(until.toDate().time)}")
+        quietly { db.runBatch { batch -> ids.forEach { id -> batch.set(newChange(id), changeMap(managerUid, ownName, note)) } } }
+        return CodeUse.Deputized(ids.toSet(), invite.getString("managerName").orEmpty())
+    }
 
-    suspend fun fetchManagedDevices(uid: String): List<DeviceDoc> =
-        managedQuery(uid).get(Source.SERVER).await().documents.map { it.toDevice() }
+    /** Geçici vekil daveti: kodu yazan kişi [untilMillis] zamanına kadar [powers] yetkilerini kullanır. */
+    suspend fun createInvite(device: DeviceDoc, powers: Set<Power>, untilMillis: Long): String {
+        val code = randomCode()
+        db.document("invites/$code").set(
+            mapOf(
+                "managerUid" to signIn(),
+                "managerName" to device.access.name,
+                "deviceIds" to device.rulesGroup,
+                "can" to powers.map { it.name },
+                "until" to Timestamp(Date(untilMillis)),
+                "createdAt" to now,
+            ),
+        ).await()
+        return code
+    }
+
+    /** Yönetici vekili kaldırır veya vekil kendisi ayrılır. */
+    suspend fun endDeputy(device: DeviceDoc, deputy: Deputy) {
+        val note = ChangeNote("${deputy.name} artık vekil değil")
+        db.runBatch { batch ->
+            device.rulesGroup.forEach { id ->
+                batch.update(device(id), "deputies.${deputy.uid}", FieldValue.delete())
+                batch.set(newChange(id), changeMap(device, note))
+            }
+        }.await()
+    }
+
+    /**
+     * Cihazları aynı kişiye bağlar: süre ortak sayılır, kurallar ve kilit birlikte uygulanır.
+     * Hepsi [source] cihazının kurallarını alır.
+     */
+    suspend fun linkDevices(source: DeviceDoc, others: List<DeviceDoc>, appLabel: (String) -> String) {
+        val all = listOf(source) + others
+        transact("Cihazlar bağlanamadı.") { tx ->
+            val policies = all.associate { it.id to tx.get(policyRef(it.id)).toPolicy() }
+            val shared = policies.getValue(source.id)
+            all.forEach { device ->
+                tx.update(device(device.id), "siblings", all.filter { it.id != device.id }.associate { it.id to it.name })
+                if (device.id == source.id) return@forEach
+                tx.set(policyRef(device.id), policyMap(shared))
+                rulesNote(policies.getValue(device.id), shared, "${source.name} kuralları uygulandı", appLabel)
+                    ?.let { tx.set(newChange(device.id), changeMap(device, it)) }
+            }
+        }
+    }
+
+    /** Cihazı aynı kişinin diğer cihazlarından ayırır. Kuralları olduğu gibi kalır. */
+    suspend fun unlinkDevice(device: DeviceDoc) {
+        db.runBatch { batch ->
+            batch.update(device(device.id), "siblings", emptyMap<String, String>())
+            (device.rulesGroup - device.id).forEach { batch.update(device(it), "siblings.${device.id}", FieldValue.delete()) }
+        }.await()
+    }
+
+    /**
+     * Kişinin yönettiği ve geçici vekili olduğu telefonlar.
+     * @param onEnded vekilliği bitmiş telefon; sunucu artık göstermiyor
+     */
+    fun devices(uid: String, deputyOf: Set<String>, onEnded: (String) -> Unit): Flow<List<DeviceDoc>> {
+        val managed = managedQuery(uid).snapshots { result -> result.documents.map { it.toDevice() } }
+        val deputized = deputyOf.map { id ->
+            device(id).snapshots(denied = emptyList()) { listOf(it.toDevice()) }.onEach { if (it.isEmpty()) onEnded(id) }
+        }
+        return combine(listOf(managed) + deputized) { all -> all.toList().flatten().seenBy(uid, System.currentTimeMillis()) }
+    }
+
+    suspend fun fetchDevices(uid: String, deputyOf: Set<String>, onEnded: (String) -> Unit): List<DeviceDoc> {
+        val managed = managedQuery(uid).get(Source.SERVER).await().documents
+        val deputized = deputyOf.mapNotNull { id ->
+            try {
+                device(id).get(Source.SERVER).await()
+            } catch (e: FirebaseFirestoreException) {
+                if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
+                onEnded(id)
+                null
+            }
+        }
+        return (managed + deputized).map { it.toDevice() }.seenBy(uid, System.currentTimeMillis())
+    }
 
     fun policy(deviceUid: String): Flow<Policy?> = policyRef(deviceUid).snapshots { doc ->
         doc.getString("json")?.let { json ->
@@ -267,22 +396,22 @@ class Cloud(context: Context) {
         }
     }
 
-    suspend fun savePolicy(deviceUid: String, policy: Policy) {
-        policyRef(deviceUid).set(policyMap(policy)).await()
-    }
-
-    /** Kuralların geri kalanına dokunmadan tek bir şeyi değiştirir. */
-    suspend fun changePolicy(deviceUid: String, change: (Policy) -> Policy) {
-        val ref = policyRef(deviceUid)
-        val done = withTimeoutOrNull(COMMAND_TIMEOUT) {
-            db.runTransaction { tx ->
-                val current = tx.get(ref).getString("json")?.let(Policy::fromJson) ?: Policy()
-                tx.set(ref, policyMap(change(current)))
-                true
-            }.await()
+    /**
+     * Kuralları, kişinin bütün cihazlarında birlikte değiştirir ve değişikliği geçmişe yazar.
+     * [change] sunucudaki son kuralları alır; başkasının arada yaptığı değişiklik ezilmez.
+     */
+    suspend fun changePolicy(device: DeviceDoc, appLabel: (String) -> String, title: String = RULES_CHANGED, change: (Policy) -> Policy) =
+        transact("Kaydedilemedi.") { tx ->
+            val old = device.rulesGroup.associateWith { tx.get(policyRef(it)).toPolicy() }
+            val new = change(old.getValue(device.id))
+            old.forEach { (id, before) ->
+                val note = rulesNote(before, new, title, appLabel) ?: return@forEach
+                tx.set(policyRef(id), policyMap(new))
+                tx.set(newChange(id), changeMap(device, note))
+            }
         }
-        if (done != true) throw CloudException("Kaydedilemedi. İnternet bağlantını kontrol edip yeniden dene.")
-    }
+
+    private fun DocumentSnapshot.toPolicy() = getString("json")?.let(Policy::fromJson) ?: Policy()
 
     fun requests(deviceUid: String): Flow<List<SupervisionRequest>> =
         requestQuery(deviceUid).snapshots { result -> result.documents.mapNotNull { it.toRequest() } }
@@ -296,69 +425,103 @@ class Cloud(context: Context) {
     suspend fun fetchEvents(deviceUid: String): List<DeviceEvent> =
         eventQuery(deviceUid).get(Source.SERVER).await().documents.mapNotNull { it.toEvent() }
 
-    fun apps(deviceUid: String): Flow<List<InstalledApp>> =
-        device(deviceUid).collection("state").document("apps").snapshots { doc ->
-            doc.getString("json")
-                ?.let { runCatching { CoreJson.decodeFromString(AppList.serializer(), it).apps }.getOrNull() }
-                .orEmpty()
+    /** Bir kişinin bütün cihazlarındaki uygulamalar. */
+    fun apps(deviceIds: List<String>): Flow<List<InstalledApp>> =
+        combine(deviceIds.map { appsRef(it).snapshots(map = ::toApps) }) { all -> all.toList().flatten().distinctBy { it.packageName } }
+
+    suspend fun fetchApps(deviceIds: List<String>): List<InstalledApp> =
+        deviceIds.flatMap { toApps(appsRef(it).get(Source.SERVER).await()) }.distinctBy { it.packageName }
+
+    private fun toApps(doc: DocumentSnapshot): List<InstalledApp> = doc.getString("json")
+        ?.let { runCatching { CoreJson.decodeFromString(AppList.serializer(), it).apps }.getOrNull() }
+        .orEmpty()
+
+    /** Son [days] günün raporları, yeniden eskiye. Birden çok cihaz verilirse gün gün toplanır. */
+    fun usage(deviceIds: List<String>, days: Long): Flow<List<UsageReport>> =
+        // Bağı kopmuş bir cihaz okunamıyorsa diğerlerinin özeti yine görünsün.
+        combine(deviceIds.map { usageQuery(it, days).snapshots(denied = emptyList(), ::toReports) }) { mergeReports(it.toList()) }
+
+    suspend fun fetchUsage(deviceIds: List<String>, days: Long): List<UsageReport> =
+        mergeReports(deviceIds.map { toReports(usageQuery(it, days).get(Source.SERVER).await()) })
+
+    // Firestore belge kimliğine göre tersten sıralayamaz; tarih aralığı istenip burada çevrilir.
+    private fun usageQuery(deviceUid: String, days: Long) = device(deviceUid).collection("usage")
+        .whereGreaterThanOrEqualTo(FieldPath.documentId(), LocalDate.now().minusDays(days).toString())
+
+    private fun toReports(result: QuerySnapshot): List<UsageReport> = result.documents.asReversed().mapNotNull { doc ->
+        doc.getString("json")?.let { runCatching { CoreJson.decodeFromString(UsageReport.serializer(), it) }.getOrNull() }
+    }
+
+    /** Son [HISTORY_DAYS] günün değişiklikleri, yeniden eskiye. Yalnızca [managerUid] dönemindekiler görünür. */
+    fun changes(deviceUid: String, managerUid: String): Flow<List<Change>> =
+        changes(deviceUid).whereEqualTo("managerUid", managerUid).snapshots { result ->
+            result.cleaned(HISTORY_DAYS, DocumentSnapshot::toChange) { it.atMillis }
         }
 
-    /** Son [days] günün raporları, yeniden eskiye. */
-    fun usage(deviceUid: String, days: Long): Flow<List<UsageReport>> =
-        device(deviceUid).collection("usage")
-            // Firestore belge kimliğine göre tersten sıralayamaz; tarih aralığı istenip burada çevrilir.
-            .whereGreaterThanOrEqualTo(FieldPath.documentId(), LocalDate.now().minusDays(days).toString())
-            .snapshots { result ->
-                result.documents.asReversed().mapNotNull { doc ->
-                    doc.getString("json")
-                        ?.let { runCatching { CoreJson.decodeFromString(UsageReport.serializer(), it) }.getOrNull() }
-                }
-            }
-
     /**
-     * İsteği cevaplar. [newPolicy] verilirse kurallar aynı anda değişir; biri olup diğeri olmaz.
+     * İsteği cevaplar. [newPolicy] verilirse kurallar da aynı anda, [before] hâlinden değişir; biri olup diğeri olmaz.
      */
     suspend fun decide(
-        deviceUid: String,
+        device: DeviceDoc,
         request: SupervisionRequest,
         approved: Boolean,
         grantedMinutes: Int? = null,
         grantedOpenings: Int? = null,
+        before: Policy? = null,
         newPolicy: Policy? = null,
+        appLabel: (String) -> String = { it },
     ) {
-        val batch = db.batch()
-        batch.update(
-            requestRef(deviceUid, request.id),
-            mapOf(
-                "status" to (if (approved) RequestStatus.APPROVED else RequestStatus.DENIED).name,
-                "grantedMinutes" to grantedMinutes,
-                "grantedOpenings" to grantedOpenings,
-                "decidedAt" to now,
-            ),
-        )
-        if (newPolicy != null) batch.set(policyRef(deviceUid), policyMap(newPolicy))
-        // Fotoğraf karardan sonra gerekmez.
-        if (request.kind == RequestKind.TASK) batch.delete(photoRef(deviceUid, request.id))
-        batch.commit().await()
+        db.runBatch { batch ->
+            batch.update(
+                requestRef(device.id, request.id),
+                mapOf(
+                    "status" to (if (approved) RequestStatus.APPROVED else RequestStatus.DENIED).name,
+                    "grantedMinutes" to grantedMinutes,
+                    "grantedOpenings" to grantedOpenings,
+                    "decidedAt" to now,
+                    "decidedBy" to device.access.name,
+                ),
+            )
+            // Fotoğraf karardan sonra gerekmez.
+            if (request.kind == RequestKind.TASK) batch.delete(photoRef(device.id, request.id))
+            val decision = decisionNote(request, approved, grantedMinutes, grantedOpenings)
+            if (newPolicy == null || before == null) {
+                batch.set(newChange(device.id), changeMap(device, decision))
+            } else {
+                val note = rulesNote(before, newPolicy, decision.title, appLabel) ?: decision
+                device.rulesGroup.forEach { id ->
+                    batch.set(policyRef(id), policyMap(newPolicy))
+                    batch.set(newChange(id), changeMap(device, note))
+                }
+            }
+        }.await()
     }
 
     /** Görev fotoğrafı (JPEG); yoksa `null`. */
     fun photo(deviceUid: String, requestId: String): Flow<PhotoDoc> =
         photoRef(deviceUid, requestId).snapshots { PhotoDoc(it.getBlob("jpeg")?.toBytes()) }
 
-    /** Kilitler; [lock] `null` ise kilidi açar. İnternet yoksa kuyruğa girmez, hata verir: saatler sonra gelen kilit şaşırtır. */
-    suspend fun setLock(deviceUid: String, lock: InstantLock?) = control(deviceUid) { mapOf("lock" to lock?.toMap()) }
+    /**
+     * Kilitler; [lock] `null` ise kilidi açar. Kişinin bütün cihazlarına gider.
+     * İnternet yoksa kuyruğa girmez, hata verir: saatler sonra gelen kilit şaşırtır.
+     */
+    suspend fun setLock(device: DeviceDoc, lock: InstantLock?) = control(device) {
+        Command(mapOf("lock" to lock?.copy(by = device.access.name)?.toMap()), lockNote(lock, ZoneId.systemDefault()))
+    }
 
     /** @param ring `null` ise susturur */
-    suspend fun setRing(deviceUid: String, ring: RingCommand?) =
-        control(deviceUid) { mapOf("ring" to ring?.toMap()) }
+    suspend fun setRing(device: DeviceDoc, ring: RingCommand?) =
+        control(device, listOf(device.id)) { Command(mapOf("ring" to ring?.toMap())) }
 
-    suspend fun askLocation(deviceUid: String, command: RingCommand) = control(deviceUid) { mapOf("locate" to command.toMap()) }
+    suspend fun askLocation(device: DeviceDoc, command: RingCommand) =
+        control(device, listOf(device.id)) { Command(mapOf("locate" to command.toMap())) }
 
-    suspend fun markSosSeen(deviceUid: String, sosId: String) = control(deviceUid) { mapOf("sosSeen" to sosId) }
+    suspend fun markSosSeen(device: DeviceDoc, sosId: String) = control(device, listOf(device.id)) { Command(mapOf("sosSeen" to sosId)) }
 
     /** @param cut `null` ise interneti açar */
-    suspend fun setInternetCut(deviceUid: String, cut: InternetCut?) = control(deviceUid) { mapOf("internetCut" to cut?.toMap()) }
+    suspend fun setInternetCut(device: DeviceDoc, cut: InternetCut?) = control(device) {
+        Command(mapOf("internetCut" to cut?.copy(by = device.access.name)?.toMap()), internetNote(cut, ZoneId.systemDefault()))
+    }
 
     fun location(deviceUid: String): Flow<LocationReport?> = locationRef(deviceUid).snapshots { doc ->
         doc.getString("json")?.let { runCatching { CoreJson.decodeFromString(LocationReport.serializer(), it) }.getOrNull() }
@@ -368,43 +531,61 @@ class Cloud(context: Context) {
         doc.getString("json")?.let { runCatching { CoreJson.decodeFromString(DayRoute.serializer(), it).points }.getOrNull() }.orEmpty()
     }
 
-    suspend fun changeBlocks(deviceUid: String, change: (List<InstantBlock>) -> List<InstantBlock>) = control(deviceUid) { current ->
+    suspend fun changeBlocks(device: DeviceDoc, change: (List<InstantBlock>) -> List<InstantBlock>) = control(device) { current ->
         val live = current().blocks.filter { it.isActive(System.currentTimeMillis()) }
-        mapOf("blocks" to CoreJson.encodeToString(BLOCKS, change(live)))
+        val next = change(live).map { if (it in live) it else it.copy(by = device.access.name) }
+        Command(mapOf("blocks" to CoreJson.encodeToString(BLOCKS, next)), blocksNote(live, next, ZoneId.systemDefault()))
     }
 
-    private suspend fun control(deviceUid: String, change: (current: () -> RemoteControl) -> Map<String, Any?>) {
+    private class Command(val fields: Map<String, Any?>, val note: ChangeNote? = null)
+
+    private suspend fun control(device: DeviceDoc, ids: List<String> = device.commandGroup, change: (current: () -> RemoteControl) -> Command) {
         signIn()
-        val ref = controlRef(deviceUid)
+        transact("Gönderilemedi.") { tx ->
+            // Firestore aynı işlemde önce okuma, sonra yazma ister; okuma yalnızca gereken komutta yapılır.
+            ids.map { id -> id to change { tx.get(controlRef(id)).toControl() } }.forEach { (id, command) ->
+                tx.set(controlRef(id), command.fields + ("updatedAt" to now), SetOptions.merge())
+                command.note?.let { tx.set(newChange(id), changeMap(device, it)) }
+            }
+        }
+    }
+
+    /** Birlikte olup biten yazım. İnternet yoksa kuyruğa girmez. */
+    private suspend fun transact(failure: String, write: (Transaction) -> Unit) {
         val done = try {
             withTimeoutOrNull(COMMAND_TIMEOUT) {
                 db.runTransaction { tx ->
-                    // Firestore aynı işlemde önce okuma, sonra yazma ister; okuma yalnızca gereken komutta yapılır.
-                    tx.set(ref, change { tx.get(ref).toControl() } + ("updatedAt" to now), SetOptions.merge())
+                    write(tx)
                     true
                 }.await()
             }
         } catch (e: FirebaseFirestoreException) {
-            Log.w(TAG, "Komut gönderilemedi", e)
+            Log.w(TAG, failure, e)
             if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                throw CloudException("Kendi telefonun kilitliyken veya kilitlenmek üzereyken başkasını kilitleyemezsin.")
+                throw CloudException("$failure Kendi telefonun kilitliyken veya kilitlenmek üzereyken başkasını kilitleyemezsin. Geçici vekilsen süren dolmuş da olabilir.")
             }
             null
         }
-        if (done != true) throw CloudException("Gönderilemedi. İnternet bağlantını kontrol edip yeniden dene.")
+        if (done != true) throw CloudException("$failure İnternet bağlantını kontrol edip yeniden dene.")
     }
 
-    suspend fun giveBonus(deviceUid: String, bonus: Bonus) {
-        device(deviceUid).collection("bonuses").document(bonus.id).set(
-            mapOf(
-                "targetType" to bonus.target.type.name,
-                "targetId" to bonus.target.id,
-                "label" to bonus.label,
-                "minutes" to bonus.minutes,
-                "note" to bonus.note,
-                "at" to now,
-            ),
-        ).await()
+    /** Yalnızca [device] için; aynı kişinin diğer cihazında geçerli olmaz. */
+    suspend fun giveBonus(device: DeviceDoc, bonus: Bonus) {
+        db.runBatch { batch ->
+            batch.set(
+                device(device.id).collection("bonuses").document(bonus.id),
+                mapOf(
+                    "targetType" to bonus.target.type.name,
+                    "targetId" to bonus.target.id,
+                    "label" to bonus.label,
+                    "minutes" to bonus.minutes,
+                    "note" to bonus.note,
+                    "by" to device.access.name,
+                    "at" to now,
+                ),
+            )
+            batch.set(newChange(device.id), changeMap(device, bonusNote(bonus)))
+        }.await()
     }
 
     fun secret(deviceUid: String): Flow<String?> =
@@ -414,8 +595,9 @@ class Cloud(context: Context) {
         device(deviceUid).update("releaseRequestedAt", now).await()
     }
 
-    suspend fun forget(deviceUid: String) {
-        device(deviceUid).update(mapOf("managerUid" to null, "managerName" to null)).await()
+    suspend fun forget(device: DeviceDoc) {
+        if (device.siblings.isNotEmpty()) unlinkDevice(device)
+        device(device.id).update(mapOf("managerUid" to null, "managerName" to null)).await()
     }
 
     // --- Ortak ---
@@ -437,15 +619,17 @@ class Cloud(context: Context) {
     private fun messageQuery(deviceUid: String, managerUid: String) =
         device(deviceUid).collection("messages").whereEqualTo("managerUid", managerUid)
 
-    private fun cleanMessages(result: QuerySnapshot): List<Message> {
-        val oldest = System.currentTimeMillis() - MESSAGE_DAYS * 86_400_000L
-        val (fresh, old) = result.documents.mapNotNull { doc -> doc.toMessage()?.let { doc to it } }
-            .partition { (_, message) -> message.atMillis >= oldest }
+    private fun cleanMessages(result: QuerySnapshot): List<Message> = result.cleaned(MESSAGE_DAYS, DocumentSnapshot::toMessage) { it.atMillis }
+
+    /** Yeniden eskiye sıralar ve [days] günden eskileri siler. */
+    private fun <T : Any> QuerySnapshot.cleaned(days: Int, read: (DocumentSnapshot) -> T?, atMillis: (T) -> Long): List<T> {
+        val oldest = System.currentTimeMillis() - days * MILLIS_PER_DAY
+        val (fresh, old) = documents.mapNotNull { doc -> read(doc)?.let { doc to it } }.partition { (_, item) -> atMillis(item) >= oldest }
         // Sunucu saati biraz geride olabilir, o yüzden silmek için bir saat daha beklenir.
-        old.filter { (_, message) -> message.atMillis < oldest - 3_600_000L }.forEach { (doc, _) ->
-            doc.reference.delete().addOnFailureListener { Log.w(TAG, "Eski mesaj silinemedi", it) }
+        old.filter { (_, item) -> atMillis(item) < oldest - 3_600_000L }.forEach { (doc, _) ->
+            doc.reference.delete().addOnFailureListener { Log.w(TAG, "Eski kayıt silinemedi", it) }
         }
-        return fresh.map { it.second }.sortedByDescending { it.atMillis }
+        return fresh.map { it.second }.sortedByDescending(atMillis)
     }
 
     /** İnternet yoksa kuyrukta bekler ve sonra gider. */
@@ -471,6 +655,22 @@ class Cloud(context: Context) {
     private fun policyRef(uid: String) = device(uid).collection("state").document("policy")
     private fun controlRef(uid: String) = device(uid).collection("state").document("control")
     private fun locationRef(uid: String) = device(uid).collection("state").document("location")
+    private fun appsRef(uid: String) = device(uid).collection("state").document("apps")
+    private fun changes(uid: String) = device(uid).collection("changes")
+    private fun newChange(uid: String) = changes(uid).document()
+
+    private fun changeMap(device: DeviceDoc, note: ChangeNote) = changeMap(device.managerUid!!, device.access.name, note)
+
+    private fun changeMap(managerUid: String, byName: String, note: ChangeNote) = mapOf(
+        "managerUid" to managerUid,
+        "byUid" to uid,
+        "byName" to byName,
+        "title" to note.title.take(200),
+        "lines" to note.lines,
+        "before" to note.before,
+        "at" to now,
+    )
+
     private fun routes(uid: String) = device(uid).collection("routes")
     private fun locationMap(managerUid: String, json: String) = mapOf("managerUid" to managerUid, "json" to json, "updatedAt" to now)
     private fun policyMap(policy: Policy) = mapOf("json" to policy.toJson(), "updatedAt" to now)
@@ -486,23 +686,25 @@ class Cloud(context: Context) {
         write(uid).addOnFailureListener { Log.w(TAG, "Firestore yazımı başarısız", it) }
     }
 
-    private fun <T> DocumentReference.snapshots(map: (DocumentSnapshot) -> T): Flow<T> = callbackFlow {
+    /** @param denied okuma izni yokken verilecek değer; `null` ise akış, izin gelene kadar susar */
+    private fun <T> DocumentReference.snapshots(denied: T? = null, map: (DocumentSnapshot) -> T): Flow<T> = callbackFlow {
         val registration = addSnapshotListener { doc, error ->
             if (error != null) close(error) else if (doc != null) trySend(map(doc))
         }
         awaitClose { registration.remove() }
-    }.retryForever()
+    }.retryForever(denied)
 
-    private fun <T> Query.snapshots(map: (QuerySnapshot) -> T): Flow<T> = callbackFlow {
+    private fun <T> Query.snapshots(denied: T? = null, map: (QuerySnapshot) -> T): Flow<T> = callbackFlow {
         val registration = addSnapshotListener { result, error ->
             if (error != null) close(error) else if (result != null) trySend(map(result))
         }
         awaitClose { registration.remove() }
-    }.retryForever()
+    }.retryForever(denied)
 
     /** Firestore hata veren dinleyiciyi kapatır; biz artan aralıklarla yeniden açarız. */
-    private fun <T> Flow<T>.retryForever(): Flow<T> = retryWhen { cause, attempt ->
+    private fun <T> Flow<T>.retryForever(denied: T?): Flow<T> = retryWhen { cause, attempt ->
         Log.w(TAG, "Dinleyici kapandı, yeniden denenecek", cause)
+        if (denied != null && cause is FirebaseFirestoreException && cause.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) emit(denied)
         delay((2_000L shl attempt.coerceAtMost(5).toInt()))
         true
     }
@@ -517,6 +719,8 @@ class Cloud(context: Context) {
         const val CODE_VALID_MINUTES = 10
         const val MESSAGE_DAYS = 7
         const val MESSAGE_LENGTH = 500
+        const val HISTORY_DAYS = 30
+        const val RULES_CHANGED = "Kurallar değişti"
         private val COMMAND_TIMEOUT = 10.seconds
 
         /** Karıştırılan harf ve rakamlar (0/O, 1/I) yok. */

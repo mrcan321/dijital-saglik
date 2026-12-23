@@ -371,12 +371,14 @@ fun EarnScreen(app: App, nav: Navigator) {
                 Text(formatMinutes(total), style = MaterialTheme.typography.displaySmall)
                 Bar(total.toFloat() / policy.earn.dailyCapMinutes.coerceAtLeast(1))
                 Text("bugün kazandığın. Günde en çok ${formatMinutes(policy.earn.dailyCapMinutes)} kazanabilirsin.")
+                val elsewhere = policy.earn.dailyCapMinutes - state.earnRules(day).dailyCapMinutes
+                if (elsewhere > 0) Note("Diğer cihazında kazandığın ${formatMinutes(elsewhere)} bu tavandan düşer.")
                 Note("Kullanmadığın süre ertesi güne kalmaz. Saat, yer veya anlık kilit varken kullanılamaz.")
             }
         }
         items(policy.earn.rules.size) { index ->
             val rule = policy.earn.rules[index]
-            val block = policy.earn.blockFor(rule, day, earned, state.requests)
+            val block = state.earnRules(day).blockFor(rule, day, earned, state.requests)
             val target = when (rule.target.type) {
                 TargetType.DEVICE -> "Telefonun tamamı"
                 TargetType.GROUP -> policy.group(rule.target.id)?.name ?: "Silinmiş grup"

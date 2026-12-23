@@ -56,6 +56,7 @@ import io.github.mrcan321.dijitalsaglik.core.InstantLock
 import io.github.mrcan321.dijitalsaglik.core.MILLIS_PER_MINUTE
 import io.github.mrcan321.dijitalsaglik.core.OfflineCode
 import io.github.mrcan321.dijitalsaglik.core.Policy
+import io.github.mrcan321.dijitalsaglik.core.Power
 import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RingCommand
 import io.github.mrcan321.dijitalsaglik.core.TargetType
@@ -266,20 +267,25 @@ fun LazyListScope.controlTab(
     control: RemoteControl?,
     policy: Policy?,
     apps: List<InstalledApp>,
+    hasOthers: Boolean,
 ) {
     if (device.protection != "active") {
         item { Note("Komutlar, telefonda koruma açıkken gönderilebilir.") }
         return
     }
-    if (device.ack.sos != null) item { SosSection(app, device, control) { nav.open(Screen.Map(device.id)) } }
+    if (device.ack.sos != null) {
+        item { SosSection(app, device, control, onMap = { nav.open(Screen.Map(device.id)) }.takeIf { device.can(Power.LOCATION) }) }
+    }
     if (device.ack.modesWork == false) {
         item { Note("Bildirim sessizliği ve renksiz ekran çalışmıyor: telefonda Rahatsız Etme erişimi kapatılmış.") }
     }
-    item { LockSection(app, device, control) }
-    item { BlocksSection(app, device, control, policy, apps) }
-    item { InternetSection(app, device, control) }
-    item { BonusSection(app, device, policy, apps) }
-    item { MoreSection(app, nav, device, control, policy) }
+    if (device.can(Power.LOCK)) {
+        item { LockSection(app, device, control) }
+        item { BlocksSection(app, device, control, policy, apps) }
+        item { InternetSection(app, device, control) }
+    }
+    if (device.can(Power.REQUESTS)) item { BonusSection(app, device, policy, apps) }
+    item { MoreSection(app, nav, device, control, policy, hasOthers) }
 }
 
 @Composable
@@ -289,12 +295,13 @@ private fun LockSection(app: App, device: DeviceDoc, control: RemoteControl?) {
     val lock = currentLock(device, control, now)
     Section(if (lock == null) "Telefonu kilitle" else "Anlık kilit", highlight = lock != null) {
         if (lock == null) {
-            LockButtons(!action.busy) { action.run { app.cloud.setLock(device.id, it) } }
+            LockButtons(!action.busy) { action.run { app.cloud.setLock(device, it) } }
             Note("Dokununca sen açana kadar kilitlenir. Süre veya not seçmek için düğmeyi basılı tut.")
+            if (device.commandGroup.size > 1) Note("${device.siblings.values.joinToString(", ")} da birlikte kilitlenir. Uygulama kapatma ve interneti durdurma da hepsinde geçerlidir.")
         } else {
             Text(lockStatus(device, lock, now))
             if (lock.note.isNotEmpty()) Text("“${lock.note}”")
-            Button(enabled = !action.busy, onClick = { action.run { app.cloud.setLock(device.id, null) } }) {
+            Button(enabled = !action.busy, onClick = { action.run { app.cloud.setLock(device, null) } }) {
                 Text(if (lock.isActive(now)) "Kilidi aç" else "Kilitlemekten vazgeç")
             }
         }
@@ -317,7 +324,7 @@ private fun BlocksSection(app: App, device: DeviceDoc, control: RemoteControl?, 
                     Note(block.untilMillis?.let { "${clockOf(it)} olunca açılacak." } ?: "Sen açana kadar kapalı.")
                 }
                 OutlinedButton(enabled = !action.busy, onClick = {
-                    action.run { app.cloud.changeBlocks(device.id) { list -> list.filter { it.id != block.id } } }
+                    action.run { app.cloud.changeBlocks(device) { list -> list.filter { it.id != block.id } } }
                 }) { Text("Aç") }
             }
         }
@@ -327,7 +334,7 @@ private fun BlocksSection(app: App, device: DeviceDoc, control: RemoteControl?, 
     if (adding && policy != null) {
         BlockDialog(policy, apps, { adding = false }) { target, label, until ->
             val block = InstantBlock(UUID.randomUUID().toString(), target, label, System.currentTimeMillis(), until)
-            action.run { app.cloud.changeBlocks(device.id) { list -> list.filter { it.target != target } + block } }
+            action.run { app.cloud.changeBlocks(device) { list -> list.filter { it.target != target } + block } }
         }
     }
 }
@@ -390,13 +397,13 @@ private fun BonusSection(app: App, device: DeviceDoc, policy: Policy?, apps: Lis
     val action = rememberAction()
     var giving by remember { mutableStateOf(false) }
     Section("Ek süre ver") {
-        Note("İstek beklemeden süre hediye et. Bugün geçerlidir, asıl süre dolunca harcanır.")
+        Note("İstek beklemeden süre hediye et. Bugün geçerlidir, asıl süre dolunca harcanır." + if (device.siblings.isEmpty()) "" else " Yalnızca bu cihazda kullanılır.")
         OutlinedButton(enabled = !action.busy && policy != null, onClick = { giving = true }) { Text("Süre ver") }
         ActionResult(action)
     }
     if (giving && policy != null) {
         BonusDialog(policy, apps, { giving = false }) { bonus ->
-            action.run("${bonus.label}: ${formatMinutes(bonus.minutes)} verildi.") { app.cloud.giveBonus(device.id, bonus) }
+            action.run("${bonus.label}: ${formatMinutes(bonus.minutes)} verildi.") { app.cloud.giveBonus(device, bonus) }
         }
     }
 }
@@ -431,17 +438,19 @@ private fun BonusDialog(policy: Policy, apps: List<InstalledApp>, onDismiss: () 
 }
 
 @Composable
-private fun MoreSection(app: App, nav: Navigator, device: DeviceDoc, control: RemoteControl?, policy: Policy?) {
+private fun MoreSection(app: App, nav: Navigator, device: DeviceDoc, control: RemoteControl?, policy: Policy?, hasOthers: Boolean) {
     val action = rememberAction()
     var showCode by remember { mutableStateOf(false) }
     val ring = control?.ring
     val ringing = ring != null && ring.id != device.ack.ringStopped
     Section("Diğer") {
-        SettingRow("Konum", if (policy?.locationOn == true) "" else "kapalı", detail = "Son yeri, rotası ve yerlere bağlı kurallar.") {
-            nav.open(Screen.Map(device.id))
+        if (device.can(Power.LOCATION)) {
+            SettingRow("Konum", if (policy?.locationOn == true) "" else "kapalı", detail = "Son yeri, rotası ve yerlere bağlı kurallar.") {
+                nav.open(Screen.Map(device.id))
+            }
         }
-        SettingRow("Mesaj gönder", "") { nav.open(Screen.Messages(device.id)) }
-        SettingRow(
+        if (device.access.isOwner) SettingRow("Mesaj gönder", "") { nav.open(Screen.Messages(device.id)) }
+        if (device.can(Power.LOCK)) SettingRow(
             if (ringing) "Çalmayı durdur" else "Telefonu çaldır",
             "",
             detail = when {
@@ -451,10 +460,30 @@ private fun MoreSection(app: App, nav: Navigator, device: DeviceDoc, control: Re
             },
         ) {
             action.run {
-                app.cloud.setRing(device.id, if (ringing) null else RingCommand(UUID.randomUUID().toString(), System.currentTimeMillis()))
+                app.cloud.setRing(device, if (ringing) null else RingCommand(UUID.randomUUID().toString(), System.currentTimeMillis()))
             }
         }
-        SettingRow("Açma kodu göster", "", detail = "Telefon internetsizken okuyacağın kod.") { showCode = true }
+        if (device.access.isOwner) {
+            SettingRow("Açma kodu göster", "", detail = "Telefon internetsizken okuyacağın kod.") { showCode = true }
+            val deputies = device.deputies.filter { it.isActive(System.currentTimeMillis()) }
+            SettingRow(
+                "Geçici vekil",
+                if (deputies.isEmpty()) "yok" else deputies.joinToString(", ") { it.name },
+                detail = "Sen yokken isteklere cevap verecek birine bir süreliğine yetki ver.",
+            ) { nav.open(Screen.Deputies(device.id)) }
+            if (hasOthers) {
+                SettingRow(
+                    "Aynı kişinin diğer cihazı",
+                    if (device.siblings.isEmpty()) "yok" else device.siblings.values.joinToString(", "),
+                    detail = "Telefonu ve tableti bağla, süreler birlikte sayılsın.",
+                ) { nav.open(Screen.LinkedDevices(device.id)) }
+            }
+        } else {
+            val me = device.deputies.firstOrNull { it.uid == app.cloud.uid }
+            SettingRow("Vekillikten ayrıl", "", detail = "Bu telefonla ilgili bütün yetkilerin kalkar.") {
+                if (me != null) action.run { app.cloud.endDeputy(device, me) }
+            }
+        }
         ActionResult(action)
     }
     if (showCode) OfflineCodeDialog(app, device) { showCode = false }
@@ -495,16 +524,16 @@ private fun OfflineCodeDialog(app: App, device: DeviceDoc, onDismiss: () -> Unit
     )
 }
 
-/** Birden çok telefon varsa hepsine birden. */
+/** Birden çok kişi varsa hepsine birden. @param people her kişinin cihazları */
 @Composable
-fun EveryoneSection(app: App, devices: List<DeviceDoc>, controls: Map<String, RemoteControl>) {
-    val active = devices.filter { it.protection == "active" }
+fun EveryoneSection(app: App, people: List<List<DeviceDoc>>, controls: Map<String, RemoteControl>) {
+    val active = people.map { it.first() }
     val action = rememberAction()
     val now = rememberNow()
-    val locked = active.filter { currentLock(it, controls[it.id], now) != null }
+    val locked = people.filter { own -> own.any { currentLock(it, controls[it.id], now) != null } }.map { it.first() }
 
     fun send(targets: List<DeviceDoc>, lock: InstantLock?) = action.run {
-        val failed = targets.mapNotNull { device -> runCatching { app.cloud.setLock(device.id, lock) }.exceptionOrNull()?.let { device to it } }
+        val failed = targets.mapNotNull { device -> runCatching { app.cloud.setLock(device, lock) }.exceptionOrNull()?.let { device to it } }
         failed.firstOrNull()?.let { (_, cause) ->
             if (failed.size == targets.size) throw cause
             throw io.github.mrcan321.dijitalsaglik.cloud.CloudException("Şunlara gönderilemedi: ${failed.joinToString(", ") { it.first.name }}")

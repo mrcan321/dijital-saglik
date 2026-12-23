@@ -7,6 +7,8 @@ import io.github.mrcan321.dijitalsaglik.core.AppCategory
 import io.github.mrcan321.dijitalsaglik.core.BatteryWatch
 import io.github.mrcan321.dijitalsaglik.core.Bonus
 import io.github.mrcan321.dijitalsaglik.core.CoreJson
+import io.github.mrcan321.dijitalsaglik.core.Deputy
+import io.github.mrcan321.dijitalsaglik.core.EarnPolicy
 import io.github.mrcan321.dijitalsaglik.core.Earned
 import io.github.mrcan321.dijitalsaglik.core.LocationFix
 import io.github.mrcan321.dijitalsaglik.core.Policy
@@ -18,6 +20,7 @@ import io.github.mrcan321.dijitalsaglik.core.StepCount
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.UsageDay
 import io.github.mrcan321.dijitalsaglik.core.UsageInterval
+import io.github.mrcan321.dijitalsaglik.core.UsageReport
 import io.github.mrcan321.dijitalsaglik.core.earnedTasks
 import io.github.mrcan321.dijitalsaglik.core.within
 import java.io.File
@@ -46,6 +49,11 @@ data class LocalState(
     val lastAutoGrantDay: String? = null,
     /** Yöneticinin son komutları. Telefon internetsiz yeniden başlasa da kilit sürer. */
     val control: RemoteControl = RemoteControl(),
+    val deputies: List<Deputy> = emptyList(),
+    /** Aynı kişinin diğer cihazları: kimlik ve ad. */
+    val siblings: Map<String, String> = emptyMap(),
+    /** Diğer cihazların son raporları. İnternetsizken de bilinen kadarı süreye sayılır. */
+    val siblingReports: Map<String, List<UsageReport>> = emptyMap(),
     /** Kodla veya ADB çıkışıyla açılmış kilit; sunucuda dursa da artık uygulanmaz. */
     val openedLockId: String? = null,
     val lastRingId: String? = null,
@@ -75,6 +83,8 @@ data class LocalState(
 
     // Yönetici telefonu
     val isManager: Boolean = false,
+    /** Geçici vekili olunan telefonlar. */
+    val deputyOf: Set<String> = emptySet(),
     val ownName: String? = null,
     /** Kapalıysa istekler yaklaşık 15 dakikada bir kontrol edilir. */
     val instantNotifications: Boolean = true,
@@ -92,14 +102,22 @@ data class LocalState(
     val sharesLocation: Boolean get() = isSupervised && policy.locationOn && consent >= CONSENT_LOCATION
 
     /** [day] içinde kazanılan ve tavana sığan süreler. */
-    fun earnedOn(day: UsageDay): List<Earned> = (earned + requests.earnedTasks()).within(day, policy.earn.dailyCapMinutes)
+    fun earnedOn(day: UsageDay): List<Earned> = (earned + requests.earnedTasks()).within(day, earnRules(day).dailyCapMinutes)
+
+    /** Kazanma kuralları. Günlük tavan kişi içindir; diğer cihazlarda kazanılan ondan düşer. */
+    fun earnRules(day: UsageDay): EarnPolicy {
+        val elsewhere = siblingReports.values.flatten().filter { it.day == day.key }.sumOf { report -> report.earned.sumOf { it.minutes } }
+        return policy.earn.copy(dailyCapMinutes = (policy.earn.dailyCapMinutes - elsewhere).coerceAtLeast(0))
+    }
 
     /** Telefonun şu an bulunduğu yerler. */
     val placeIds: Set<String> get() = if (sharesLocation) presence.placeIds else emptySet()
 
     /** Koruma kalktı. O sırada süren anlık kilit de bitmiştir, telefon yeniden eşleşince geri gelmemeli. */
-    fun afterRelease(): LocalState = 
-        copy(released = true, openedLockId = control.lock?.id, presence = Presence(), lastFix = null, sos = null)
+    fun afterRelease(): LocalState = copy(
+        released = true, openedLockId = control.lock?.id, presence = Presence(), lastFix = null, sos = null,
+        deputies = emptyList(), siblings = emptyMap(), siblingReports = emptyMap(),
+    )
 
     companion object {
         /** Eşleşme metninin konumu da anlatan sürümü. Eski sürümü kabul edenlerde konum yeni bir onay bekler. */

@@ -48,6 +48,7 @@ import io.github.mrcan321.dijitalsaglik.core.LocationFix
 import io.github.mrcan321.dijitalsaglik.core.LocationReport
 import io.github.mrcan321.dijitalsaglik.core.Place
 import io.github.mrcan321.dijitalsaglik.core.Policy
+import io.github.mrcan321.dijitalsaglik.core.Power
 import io.github.mrcan321.dijitalsaglik.core.ROUTE_DAYS
 import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RingCommand
@@ -79,12 +80,12 @@ fun SosSection(app: App, device: DeviceDoc, control: RemoteControl?, onMap: (() 
     val sos = device.ack.sos ?: return
     Section("${device.name} yardım istiyor", highlight = true) {
         Text("${dateTime(device.ack.sosAtMillis ?: 0)}: acil durum düğmesine bastı. Konumu 15 dakika boyunca sık sık güncellenir.")
-        if (openSos(device, control, rememberNow())) {
+        if (device.access.isOwner && openSos(device, control, rememberNow())) {
             Button(enabled = !action.busy, onClick = {
                 app.sosAlarm.stop()
-                action.run { app.cloud.markSosSeen(device.id, sos) }
+                action.run { app.cloud.markSosSeen(device, sos) }
             }) { Text("Gördüm") }
-        } else {
+        } else if (device.access.isOwner) {
             Note("Gördüğünü ${device.name} biliyor.")
         }
         if (onMap != null) OutlinedButton(onClick = onMap) { Text("Haritada göster") }
@@ -93,12 +94,15 @@ fun SosSection(app: App, device: DeviceDoc, control: RemoteControl?, onMap: (() 
 }
 
 @Composable
-fun MapScreen(app: App, nav: Navigator, deviceId: String, readOnly: Boolean) {
-    val device = cloudState(app, deviceId) { app.cloud.managedDevices(it) }?.firstOrNull { it.id == deviceId }
+fun MapScreen(app: App, nav: Navigator, deviceId: String, ownPhoneLocked: Boolean) {
+    val device = visibleDevice(app, deviceId)
+    val readOnly = ownPhoneLocked || device?.can(Power.RULES) != true
     val policy = cloudState(app, deviceId) { app.cloud.policy(deviceId) }
     val control = cloudState(app, deviceId) { app.cloud.control(deviceId) }
     val report = cloudState(app, deviceId) { app.cloud.location(deviceId) }
-    val apps = cloudState(app, deviceId) { app.cloud.apps(deviceId) }.orEmpty()
+    val group = device?.rulesGroup ?: listOf(deviceId)
+    val apps = cloudState(app, group) { app.cloud.apps(group) }.orEmpty()
+    val appLabel = { pkg: String -> apps.firstOrNull { it.packageName == pkg }?.label ?: pkg }
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     val route = cloudState(app, deviceId, day) { app.cloud.route(deviceId, day) }.orEmpty()
     var confirmOff by remember { mutableStateOf(false) }
@@ -143,7 +147,7 @@ fun MapScreen(app: App, nav: Navigator, deviceId: String, readOnly: Boolean) {
                     }
                     if (!readOnly) {
                         Button(enabled = !action.busy, onClick = {
-                            action.run { app.cloud.changePolicy(deviceId) { it.copy(locationOn = true) } }
+                            action.run { app.cloud.changePolicy(device, appLabel) { it.copy(locationOn = true) } }
                         }) { Text("Konumu aç") }
                     }
                     ErrorText(action.error)
@@ -171,13 +175,13 @@ fun MapScreen(app: App, nav: Navigator, deviceId: String, readOnly: Boolean) {
                 camera.moved = false
             }
         }
-        item { NowSection(app, deviceId, report, policy, control, ::show) }
+        item { NowSection(app, device, report, policy, control, ::show) }
         item { StopsSection(route, policy, ::show) }
         item {
             Section("Yerler") {
                 if (policy.places.isEmpty()) Note("Okul, ev gibi yerleri haritada çiz. Telefon oraya gelince haber al veya kural uygula.")
                 policy.places.forEach { place ->
-                    val detail = describePlace(place, policy) { pkg -> apps.firstOrNull { it.packageName == pkg }?.label ?: pkg }
+                    val detail = describePlace(place, policy, appLabel)
                     val here = if (place.id in report?.placeIds.orEmpty()) "şu an burada" else ""
                     SettingRow(place.name, here, detail) { if (!readOnly) nav.open(Screen.EditPlace(deviceId, place.id)) }
                 }
@@ -192,7 +196,7 @@ fun MapScreen(app: App, nav: Navigator, deviceId: String, readOnly: Boolean) {
             "Son konum ve bütün rotalar silinir. Yerlere bağlı kurallar konum açılana kadar uygulanmaz.",
             "Kapat",
             { confirmOff = false },
-        ) { action.run { app.cloud.changePolicy(deviceId) { it.copy(locationOn = false) } } }
+        ) { if (device != null) action.run { app.cloud.changePolicy(device, appLabel) { it.copy(locationOn = false) } } }
     }
 }
 
@@ -203,7 +207,7 @@ private fun whereText(report: LocationReport?, policy: Policy): String {
 }
 
 @Composable
-private fun NowSection(app: App, deviceId: String, report: LocationReport?, policy: Policy, control: RemoteControl?, onShow: (GeoPoint) -> Unit) {
+private fun NowSection(app: App, device: DeviceDoc, report: LocationReport?, policy: Policy, control: RemoteControl?, onShow: (GeoPoint) -> Unit) {
     val context = LocalContext.current
     val action = rememberAction()
     val now = rememberNow()
@@ -213,7 +217,7 @@ private fun NowSection(app: App, deviceId: String, report: LocationReport?, poli
         report?.batteryPercent?.let { Note("Pil %$it${if (report.charging) ", şarj oluyor" else ""}") }
         FlowRowOf {
             Button(enabled = !action.busy && !waiting, onClick = {
-                action.run { app.cloud.askLocation(deviceId, RingCommand(UUID.randomUUID().toString(), System.currentTimeMillis())) }
+                action.run { app.cloud.askLocation(device, RingCommand(UUID.randomUUID().toString(), System.currentTimeMillis())) }
             }) { Text(if (waiting) "Soruldu, bekleniyor" else "Şimdi sor") }
             report?.fix?.let { fix ->
                 OutlinedButton(onClick = { onShow(fix.point) }) { Text("Ortala") }
@@ -296,8 +300,11 @@ fun EditPlaceScreen(app: App, nav: Navigator, deviceId: String, placeId: String?
         Page("Yer", onBack = nav::back) { item { LoadingNote() } }
         return
     }
+    val device = visibleDevice(app, deviceId)
+    val group = device?.rulesGroup ?: listOf(deviceId)
     val report = cloudState(app, deviceId) { app.cloud.location(deviceId) }
-    val apps = cloudState(app, deviceId) { app.cloud.apps(deviceId) }.orEmpty()
+    val apps = cloudState(app, group) { app.cloud.apps(group) }.orEmpty()
+    val appLabel = { pkg: String -> apps.firstOrNull { it.packageName == pkg }?.label ?: pkg }
     val saved = policy.places.firstOrNull { it.id == placeId }
     val id = rememberSaveable { placeId ?: UUID.randomUUID().toString() }
     var draft by rememberSaveable(stateSaver = PlaceSaver) { mutableStateOf(saved ?: Place(id, "")) }
@@ -348,10 +355,10 @@ fun EditPlaceScreen(app: App, nav: Navigator, deviceId: String, placeId: String?
         if (placeId == null) "Yeni yer" else "Yeri düzenle",
         onBack = nav::back,
         actions = {
-            TextButton(enabled = ready && !action.busy, onClick = {
+            TextButton(enabled = ready && !action.busy && device != null, onClick = {
                 val place = draft.copy(name = draft.name.trim())
                 action.run {
-                    app.cloud.changePolicy(deviceId) { current ->
+                    app.cloud.changePolicy(device!!, appLabel) { current ->
                         val known = current.places.any { it.id == place.id }
                         current.copy(places = if (known) current.places.map { if (it.id == place.id) place else it } else current.places + place)
                     }
@@ -453,8 +460,8 @@ fun EditPlaceScreen(app: App, nav: Navigator, deviceId: String, placeId: String?
     }
     if (deleting) {
         ConfirmDialog("${draft.name} silinsin mi?", "Bu yere bağlı kurallar da kalkar.", "Sil", { deleting = false }) {
-            action.run {
-                app.cloud.changePolicy(deviceId) { current -> current.copy(places = current.places.filter { it.id != id }) }
+            if (device != null) action.run {
+                app.cloud.changePolicy(device, appLabel) { current -> current.copy(places = current.places.filter { it.id != id }) }
                 nav.back()
             }
         }

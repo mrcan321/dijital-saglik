@@ -4,10 +4,13 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.Timestamp
 import io.github.mrcan321.dijitalsaglik.core.Bonus
+import io.github.mrcan321.dijitalsaglik.core.Change
 import io.github.mrcan321.dijitalsaglik.core.CoreJson
+import io.github.mrcan321.dijitalsaglik.core.Deputy
 import io.github.mrcan321.dijitalsaglik.core.InstantBlock
 import io.github.mrcan321.dijitalsaglik.core.InstantLock
 import io.github.mrcan321.dijitalsaglik.core.InternetCut
+import io.github.mrcan321.dijitalsaglik.core.Power
 import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RequestKind
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
@@ -33,7 +36,41 @@ data class DeviceDoc(
     val pairedAtMillis: Long?,
     val ack: Ack,
     val consent: Int,
-)
+    /** Aynı kişinin diğer cihazları: kimlik ve ad. */
+    val siblings: Map<String, String> = emptyMap(),
+    val deputies: List<Deputy> = emptyList(),
+    /** Bu telefona bakan kişinin yetkisi; [seenBy] doldurur. */
+    val access: Access = Access(isOwner = false, name = "", powers = emptySet()),
+    /** Kurallar bu cihazlara birlikte yazılır: kendisi ve aynı kişinin diğer cihazları. */
+    val rulesGroup: List<String> = listOf(id),
+    /** Kilit gibi komutlar bunlara birlikte gider; koruması kalkmış cihazlar yoktur. */
+    val commandGroup: List<String> = listOf(id),
+) {
+    fun can(power: Power): Boolean = power in access.powers
+}
+
+/** Yöneticinin kendisi veya geçici vekili. [name], o telefonda bilinen adıdır ve değişiklik geçmişine yazılır. */
+data class Access(val isOwner: Boolean, val name: String, val powers: Set<Power>, val untilMillis: Long? = null)
+
+/** [uid] kimliğinin görebildiği telefonlar, yetkisi ve birlikte yönetilen cihazlarla. */
+internal fun List<DeviceDoc>.seenBy(uid: String, nowMillis: Long): List<DeviceDoc> {
+    val seen = mapNotNull { device ->
+        val deputy = device.deputies.firstOrNull { it.uid == uid && it.isActive(nowMillis) }
+        when {
+            device.managerUid == uid -> device.copy(access = Access(true, device.managerName.orEmpty(), Power.entries.toSet()))
+            deputy != null -> device.copy(access = Access(false, deputy.name, deputy.powers, deputy.untilMillis))
+            else -> null
+        }
+    }
+    return seen.map { device ->
+        // Vekil, kişinin yalnızca yetkili olduğu cihazlarına dokunur.
+        val family = seen.filter { it.id in device.siblings && it.access.copy(untilMillis = null) == device.access.copy(untilMillis = null) }
+        device.copy(
+            rulesGroup = listOf(device.id) + family.map { it.id },
+            commandGroup = listOf(device.id) + family.filter { it.protection != "released" }.map { it.id },
+        )
+    }.sortedBy { it.name }
+}
 
 /** Telefonun aldığı ve uyguladığı komutların kimlikleri. Yönetici komutun ulaşıp ulaşmadığını buradan görür. */
 data class Ack(
@@ -107,7 +144,18 @@ internal fun DocumentSnapshot.toDevice() = DeviceDoc(
         )
     },
     consent = getLong("consent")?.toInt() ?: 0,
+    siblings = (get("siblings") as? Map<*, *>).orEmpty().entries.associate { "${it.key}" to "${it.value}" },
+    deputies = (get("deputies") as? Map<*, *>).orEmpty().entries.mapNotNull { (uid, value) ->
+        runCatching {
+            val fields = value as Map<*, *>
+            Deputy("$uid", fields["name"] as String, fields["can"].toPowers(), (fields["until"] as Timestamp).toDate().time)
+        }.getOrNull()
+    }.sortedBy { it.name },
 )
+
+/** Bu sürümün tanımadığı yetkiler yok sayılır. */
+internal fun Any?.toPowers(): Set<Power> =
+    (this as? List<*>).orEmpty().mapNotNullTo(LinkedHashSet()) { name -> Power.entries.firstOrNull { it.name == name } }
 
 internal fun Ack.toMap() = mapOf(
     "lock" to lock, "ring" to ring, "ringStopped" to ringStopped, "opened" to opened, "sos" to sos, "sosAtMillis" to sosAtMillis,
@@ -129,6 +177,7 @@ internal fun DocumentSnapshot.toControl() = RemoteControl(
                 startsAtMillis = (it["startsAtMillis"] as Number).toLong(),
                 untilMillis = (it["untilMillis"] as Number?)?.toLong(),
                 note = it["note"] as? String ?: "",
+                by = it["by"] as? String ?: "",
             )
         }
     }.getOrNull(),
@@ -138,7 +187,9 @@ internal fun DocumentSnapshot.toControl() = RemoteControl(
     sosSeen = getString("sosSeen"),
     internetCut = runCatching {
         (get("internetCut") as? Map<*, *>)?.let {
-            InternetCut(it["id"] as String, (it["sentAtMillis"] as Number).toLong(), (it["untilMillis"] as Number?)?.toLong())
+            InternetCut(
+                it["id"] as String, (it["sentAtMillis"] as Number).toLong(), (it["untilMillis"] as Number?)?.toLong(), it["by"] as? String ?: "",
+            )
         }
     }.getOrNull(),
 )
@@ -149,7 +200,7 @@ private fun DocumentSnapshot.toCommand(field: String): RingCommand? = runCatchin
 
 internal fun RingCommand.toMap() = mapOf("id" to id, "sentAtMillis" to sentAtMillis)
 
-internal fun InternetCut.toMap() = mapOf("id" to id, "sentAtMillis" to sentAtMillis, "untilMillis" to untilMillis)
+internal fun InternetCut.toMap() = mapOf("id" to id, "sentAtMillis" to sentAtMillis, "untilMillis" to untilMillis, "by" to by)
 
 internal fun InstantLock.toMap() = mapOf(
     "id" to id,
@@ -157,6 +208,7 @@ internal fun InstantLock.toMap() = mapOf(
     "startsAtMillis" to startsAtMillis,
     "untilMillis" to untilMillis,
     "note" to note,
+    "by" to by,
 )
 
 internal fun DocumentSnapshot.toBonus(): Bonus? = runCatching {
@@ -167,6 +219,18 @@ internal fun DocumentSnapshot.toBonus(): Bonus? = runCatching {
         givenAtMillis = estimatedMillis("at")!!,
         label = getString("label").orEmpty(),
         note = getString("note").orEmpty(),
+        by = getString("by").orEmpty(),
+    )
+}.getOrNull()
+
+internal fun DocumentSnapshot.toChange(): Change? = runCatching {
+    Change(
+        id = id,
+        byName = getString("byName").orEmpty(),
+        title = getString("title")!!,
+        lines = (get("lines") as? List<*>).orEmpty().map { "$it" },
+        before = getString("before"),
+        atMillis = estimatedMillis("at")!!,
     )
 }.getOrNull()
 
@@ -196,6 +260,7 @@ internal fun DocumentSnapshot.toRequest(): SupervisionRequest? = runCatching {
         grantedMinutes = getLong("grantedMinutes")?.toInt(),
         grantedOpenings = getLong("grantedOpenings")?.toInt(),
         decidedAtMillis = estimatedMillis("decidedAt"),
+        decidedBy = getString("decidedBy").orEmpty(),
         autoGrantedAtMillis = getLong("autoGrantedAt"),
     )
 }.getOrNull()

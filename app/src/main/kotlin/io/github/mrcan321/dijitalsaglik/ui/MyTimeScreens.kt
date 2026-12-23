@@ -130,7 +130,7 @@ private fun PairingCard(app: App, state: LocalState, enabled: Boolean) {
 
     Section("Yöneticinle eşleş") {
         Text("Bu telefonun kurallarını başka biri kendi telefonundan belirleyecek. Eşleşince:")
-        Text("• Hangi uygulamayı ne kadar, kaç kez ve hangi saatlerde kullandığını, yüklü uygulamalarını görür.\n• İstediği an telefonunu kilitleyebilir, bir uygulamayı veya interneti kapatabilir ve telefonunu çaldırabilir.\n• Konumu açarsa son yerini ve $ROUTE_DAYS günlük rotanı görür. O zaman konumunu kapatamazsın.\n• Başkalarıyla mesajlarını, ekranını veya girdiğin siteleri görmez.\n• Kuralları tek başına değiştiremezsin, ama değişiklik önerebilirsin.")
+        Text("• Hangi uygulamayı ne kadar, kaç kez ve hangi saatlerde kullandığını, yüklü uygulamalarını görür.\n• İstediği an telefonunu kilitleyebilir, bir uygulamayı veya interneti kapatabilir ve telefonunu çaldırabilir.\n• Konumu açarsa son yerini ve $ROUTE_DAYS günlük rotanı görür. O zaman konumunu kapatamazsın.\n• Birden çok cihazın varsa sürelerini birlikte sayabilir.\n• Yetkisini bir süreliğine başka birine verebilir. Kim olduğunu ve ne zaman biteceğini burada görürsün.\n• Yaptığı her değişikliği geçmişte görürsün.\n• Başkalarıyla mesajlarını, ekranını veya girdiğin siteleri görmez.\n• Kuralları tek başına değiştiremezsin, ama değişiklik önerebilirsin.")
         if (!app.cloud.available) {
             ErrorText("Firebase ayarı yok. google-services.json eklenip uygulama yeniden derlenmeli.")
             return@Section
@@ -239,7 +239,16 @@ private fun LazyListScope.supervised(app: App, evaluation: Evaluation, state: Lo
         }
     }
     evaluation.internetCut?.let { cut -> item { InternetCutCard(cut, state, labels) } }
-    item { TotalCard(evaluation) }
+    val now = System.currentTimeMillis()
+    state.deputies.filter { it.isActive(now) }.forEach { deputy ->
+        item(key = "vekil-${deputy.uid}") {
+            Section("${deputy.name} geçici olarak yönetiyor") {
+                Text("Yetkileri: ${deputy.powers.joinToString(", ") { it.title.lowercase(TURKISH) }}.")
+                Note("Bitiş: ${dateTime(deputy.untilMillis)}")
+            }
+        }
+    }
+    item { TotalCard(evaluation, state.siblings.values) }
     evaluation.breakUntil?.let { until ->
         item { Section("Mola zamanı", highlight = true) { Text("Saat ${clock(until)} olunca açılır. Arama, SMS, harita ve banka açık.") } }
     }
@@ -263,6 +272,7 @@ private fun LazyListScope.supervised(app: App, evaluation: Evaluation, state: Lo
             }
             SettingRow("Mesajlar", "", detail = "Kısa mesaj yaz veya gelenleri oku.") { nav.open(Screen.Messages()) }
             SettingRow("Kullanım özetim", "", detail = "Günlük, haftalık ve aylık süreler, açma sayıları.") { nav.open(Screen.MyActivity) }
+            SettingRow("Değişiklik geçmişi", "", detail = "Kurallarını kim, ne zaman değiştirdi.") { nav.open(Screen.History()) }
             SettingRow("Açma kodu gir", "", detail = "İnternetin yoksa yöneticini ara, söylediği kodu yaz.") { nav.open(Screen.EnterCode) }
         }
     }
@@ -336,7 +346,7 @@ private fun Evaluation.isNotable(pkg: String): Boolean =
     decisions[pkg]?.reasons.orEmpty().any { it is BlockReason.NotApproved || it is BlockReason.BlockedByManager || it is BlockReason.OtherBrowser }
 
 @Composable
-private fun TotalCard(evaluation: Evaluation) {
+private fun TotalCard(evaluation: Evaluation, otherDevices: Collection<String>) {
     val limit = evaluation.totalLimitMillis
     val used = evaluation.totalUsedMillis
     Section {
@@ -357,6 +367,8 @@ private fun TotalCard(evaluation: Evaluation) {
             Text(detail)
             if (left > 0 && extra != null) Text("Ayrıca ${formatRemaining(extra)} ek süren var.")
         }
+        val elsewhere = used - evaluation.here.totalMillis
+        if (elsewhere >= MILLIS_PER_MINUTE) Note("Bunun ${formatUsed(elsewhere)} kadarı diğer cihazında geçti: ${otherDevices.joinToString(", ")}.")
     }
 }
 

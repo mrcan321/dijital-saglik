@@ -66,7 +66,7 @@ fun InternetSection(app: App, device: DeviceDoc, control: RemoteControl?) {
                     else -> "İnternet kapalı. ${clockOf(cut.untilMillis!!)} olunca açılacak."
                 },
             )
-            Button(enabled = !action.busy, onClick = { action.run { app.cloud.setInternetCut(device.id, null) } }) { Text("İnterneti aç") }
+            Button(enabled = !action.busy, onClick = { action.run { app.cloud.setInternetCut(device, null) } }) { Text("İnterneti aç") }
         }
         if (device.ack.filterWorks == false) {
             Note("Yetişkin filtresi henüz çalışmıyor. Telefon filtre sunucusuna ulaşamadı, dakikada bir yeniden deniyor. Bazı ağlar bu sunucuyu engeller.")
@@ -74,7 +74,7 @@ fun InternetSection(app: App, device: DeviceDoc, control: RemoteControl?) {
         ActionResult(action)
     }
     if (choosing) CutDialog({ choosing = false }) { until ->
-        action.run { app.cloud.setInternetCut(device.id, InternetCut(UUID.randomUUID().toString(), System.currentTimeMillis(), until)) }
+        action.run { app.cloud.setInternetCut(device, InternetCut(UUID.randomUUID().toString(), System.currentTimeMillis(), until)) }
     }
 }
 

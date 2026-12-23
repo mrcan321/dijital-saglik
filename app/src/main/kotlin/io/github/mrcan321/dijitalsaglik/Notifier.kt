@@ -27,6 +27,7 @@ class Notifier(private val context: Context) {
                 channel(LAST_WARNING, "Son dakika uyarısı", NotificationManager.IMPORTANCE_HIGH).silent(vibrate = true),
                 channel(RING, "Telefonu çaldırma", NotificationManager.IMPORTANCE_HIGH).silent(vibrate = false),
                 channel(PLACES, "Yer bildirimleri", NotificationManager.IMPORTANCE_DEFAULT),
+                channel(DIGEST, "Haftalık özet", NotificationManager.IMPORTANCE_DEFAULT),
                 // Ses açıksa alarmı uygulama çalar; kapalıysa çağrı "Koruma uyarıları" kanalından gelir.
                 channel(SOS, "Acil durum", NotificationManager.IMPORTANCE_HIGH).silent(vibrate = false),
             ),
@@ -77,6 +78,12 @@ class Notifier(private val context: Context) {
 
     /** Denetlenen kişiye: süre doldu, istek cevaplandı. */
     fun info(id: String, title: String, text: String) = post(INFO, id, title, text, MainActivity.intent(context))
+
+    /** @param deviceId yöneticide özeti gösterilen telefon, kişinin kendi özetinde `null` */
+    fun digest(deviceId: String?, title: String, text: String) = post(
+        DIGEST, "ozet-${deviceId ?: "kendi"}", title, text,
+        if (deviceId == null) MainActivity.activityIntent(context) else MainActivity.intent(context, deviceId, DeviceTab.USAGE),
+    )
 
     /** @param deviceId yöneticide mesajın geldiği telefon, denetlenen telefonda `null` */
     fun message(deviceId: String?, sender: String, text: String) =
@@ -166,6 +173,7 @@ class Notifier(private val context: Context) {
         private const val LAST_WARNING = "son-uyari"
         private const val RING = "caldirma"
         private const val PLACES = "yerler"
+        private const val DIGEST = "haftalik-ozet"
         private const val SOS = "acil-durum"
         private const val WARNING_VISIBLE_MILLIS = 60_000L
     }

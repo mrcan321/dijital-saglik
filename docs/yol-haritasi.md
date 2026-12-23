@@ -9,7 +9,8 @@
 | 2. Konum ve güvenlik | Yapıldı |
 | 3. İnternet ve içerik | Yapıldı |
 | 4. Süre kazanma | Yapıldı |
-| 5. Kurallar, raporlar ve aile düzeni | Bekliyor |
+| 5a. Yeni kurallar ve telefon ayarları | Yapıldı |
+| 5b. Raporlar ve aile düzeni | Bekliyor |
 
 ## 1. Anlık kilit ve komutlar
 
@@ -80,12 +81,12 @@ Cloud Storage kartlı plan istediği için fotoğraflar küçültülüp Firestor
 
 | Özellik | Karar |
 |---|---|
-| Zorunlu mola | Aralıksız kullanımdan sonra. Arama, harita ve banka sayılmaz. |
-| Uygulamaya özel saat | Tek uygulama için saat aralığı. |
+| Zorunlu mola | Aralıksız kullanımdan sonra. Arama, harita ve banka sayılmaz. Molayı ek süre açmaz (varsayım). |
+| Uygulamaya özel saat | Tek uygulama için saat aralığı. Dışında yalnızca o uygulamaya yöneticinin verdiği süre açar (varsayım). |
 | Otomatik kategori | Yeni uygulama doğru gruba kendiliğinden düşer. |
 | Deneme onayı | Birkaç günlük onay, süre bitince yeniden sorulur. |
 | Simgeyi gizleme | Kapatılan uygulama ana ekrandan kaybolur. |
-| Yükleme ve kamera | Yüklemeyi tümden kapatma, kamerayı kapatma. |
+| Yükleme ve kamera | Yüklemeyi tümden kapatma, silmeyi ayrıca kapatma, kamerayı sürekli veya belirli saatlerde kapatma. |
 | Gece siyah-beyaz ekran | Yatma saatine yakın. |
 | Bildirim sessizliği | Saat kilidi sürerken açık kalan uygulamaların bildirimleri susar, aramalar çalar. |
 | Tatil modu, hazır şablonlar | Kurallar silinmeden gevşer; "12 yaş altı", "ergen", "sınav haftası" gibi başlangıçlar. |

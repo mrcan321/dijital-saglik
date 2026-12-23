@@ -35,7 +35,7 @@ data class WebPolicy(
 
 /** Yönetici interneti durdurdu. Arama ve SMS çalışır. */
 @Serializable
-data class InternetCut(val id: String, val sentAtMillis: Long, val untilMillis: Long? = null)
+data class InternetCut(val id: String, val sentAtMillis: Long, val untilMillis: Long? = null, val by: String = "")
 
 fun InternetCut.isActive(nowMillis: Long): Boolean = untilMillis == null || nowMillis < untilMillis
 

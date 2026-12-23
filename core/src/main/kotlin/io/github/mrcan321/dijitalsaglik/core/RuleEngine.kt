@@ -102,13 +102,15 @@ data class Evaluation(
     val policy: Policy,
     val day: UsageDay,
     val decisions: Map<String, Decision>,
+    /** Aynı kişinin diğer cihazlarındaki kullanım bunlara dahildir; [here] yalnızca bu telefonunkidir. */
     val usedByPackage: Map<String, Long>,
     val usedByGroup: Map<String, Long>,
+    val here: DayUsage,
     /** Bugün süresi olan gruplar; bulunulan yerin eklediği süre dahildir. */
     val groupLimitMillis: Map<String, Long>,
     /** Açma sınırı olan uygulamaların bugünkü sayıları. */
     val openings: Map<String, OpeningCount>,
-    /** Toplam süreye sayılan kullanım. Her zaman açık uygulamalar (arama, harita, banka) sayılmaz. */
+    /** Toplam süreye sayılan kullanım, diğer cihazlar dahil. Her zaman açık uygulamalar (arama, harita, banka) sayılmaz. */
     val totalUsedMillis: Long,
     val totalLimitMillis: Long?,
     val activeWindows: List<ActiveWindow>,
@@ -186,6 +188,8 @@ object RuleEngine {
         extraOpenings: List<ExtraOpenings> = emptyList(),
         /** Telefonun bulunduğu yerlerin kimlikleri ([Presence]). */
         placeIds: Set<String> = emptySet(),
+        /** Aynı kişinin diğer cihazlarında bugün geçen süre; sınırlara sayılır. */
+        elsewhere: DayUsage = DayUsage.NONE,
     ): Evaluation {
         val policy = rules.withAutoGroups(apps)
         val day = UsageDay.at(now, policy.resetMinute, zone)
@@ -197,13 +201,16 @@ object RuleEngine {
         fun WeekLimit.today(day: UsageDay): Int? = if (limitsOff) null else forDay(day.dayOfWeek)?.plus(extraMinutes)
 
         val today = usage.mapNotNull { it.clip(day.start.toEpochMilli(), now.toEpochMilli()) }
-        val usedByPackage = today.millisByPackage()
-        val usedByGroup = policy.groups.associate { group ->
+        val usedHere = today.millisByPackage()
+        val groupsHere = policy.groups.associate { group ->
             group.id to today.filter { it.packageName in group.packages }.unionMillis()
         }
+        val usedByPackage = usedHere + elsewhere.byPackage.mapValues { (pkg, millis) -> millis + (usedHere[pkg] ?: 0) }
+        val usedByGroup = groupsHere.mapValues { (id, millis) -> millis + (elsewhere.byGroup[id] ?: 0) }
         val countable = apps.filterNot(policy::isAlwaysOpen).mapTo(HashSet()) { it.packageName }
         val counted = today.filter { it.packageName in countable }
-        val totalUsed = counted.unionMillis()
+        val totalHere = counted.unionMillis()
+        val totalUsed = totalHere + elsewhere.totalMillis
         val totalLimit = policy.totalLimit.today(day)
         val activeWindows = if (placeLimitsOff) emptyList() else policy.windows.mapNotNull { window ->
             window.current(now, zone)?.takeUnless { policy.windowsOffOn(it.date) }?.let { ActiveWindow(window, it.end) }
@@ -261,6 +268,7 @@ object RuleEngine {
             decisions = decisions,
             usedByPackage = usedByPackage,
             usedByGroup = usedByGroup,
+            here = DayUsage(totalHere, usedHere, groupsHere),
             groupLimitMillis = policy.groups.mapNotNull { g -> g.limit.today(day)?.let { g.id to it * MILLIS_PER_MINUTE } }.toMap(),
             openings = openings,
             totalUsedMillis = totalUsed,

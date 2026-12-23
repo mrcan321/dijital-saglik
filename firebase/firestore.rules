@@ -42,6 +42,20 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.deviceUid == request.auth.uid;
     }
 
+    // Geçici vekil daveti. Yönetici üretir, vekil elle girer. 10 dakika geçerlidir, listelenemez.
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && code.matches('^[A-HJ-NP-Z2-9]{8}$')
+        && request.resource.data.keys().hasOnly(['managerUid', 'managerName', 'deviceIds', 'can', 'until', 'createdAt'])
+        && request.resource.data.managerUid == request.auth.uid
+        && request.resource.data.deviceIds is list
+        && request.resource.data.can is list
+        && request.resource.data.until is timestamp
+        && request.resource.data.createdAt == request.time;
+      allow delete: if signedIn() && resource.data.managerUid == request.auth.uid;
+    }
+
     match /devices/{deviceId} {
       function isDevice() {
         return signedIn() && request.auth.uid == deviceId;
@@ -51,10 +65,34 @@ service cloud.firestore {
         return signedIn() && resource.data.managerUid == request.auth.uid;
       }
 
-      // Alt belgeler için: yönetici bilgisi üst belgede durur.
+      // Alt belgeler için: yönetici ve vekil bilgisi üst belgede durur.
+      function parentDoc() {
+        return get(/databases/$(database)/documents/devices/$(deviceId)).data;
+      }
+
       function managesThis() {
+        return signedIn() && parentDoc().managerUid == request.auth.uid;
+      }
+
+      function activeDeputy(device) {
         return signedIn()
-          && get(/databases/$(database)/documents/devices/$(deviceId)).data.managerUid == request.auth.uid;
+          && request.auth.uid in device.get('deputies', {})
+          && request.time < device.deputies[request.auth.uid].until;
+      }
+
+      // Yönetici her şeyi yapabilir; geçici vekil, süresi dolana kadar yalnızca kendisine verilen yetkiyi kullanır.
+      function mayUse(power) {
+        return managesThis() || (activeDeputy(parentDoc()) && power in parentDoc().deputies[request.auth.uid].can);
+      }
+
+      function mayUseAny(powers) {
+        return managesThis()
+          || (activeDeputy(parentDoc()) && parentDoc().deputies[request.auth.uid].can.hasAny(powers));
+      }
+
+      // Aynı kişinin diğer cihazı: ortak süre için kullanımı okur.
+      function isSibling() {
+        return signedIn() && request.auth.uid in parentDoc().get('siblings', {});
       }
 
       function pairingIsValid(code) {
@@ -63,14 +101,15 @@ service cloud.firestore {
           && request.time < pairing.createdAt + duration.value(10, 'm');
       }
 
-      allow read: if isDevice() || isManager();
+      allow read: if isDevice() || isManager() || activeDeputy(resource.data);
 
       allow create: if isDevice()
         && request.resource.data.keys().hasOnly(
              ['name', 'managerUid', 'managerName', 'protection', 'lastSeenAt', 'appVersion', 'usageAccess', 'releaseRequestedAt', 'ack', 'consent'])
         && request.resource.data.managerUid == null;
 
-      allow update: if deviceReports() || managerClaims() || managerRequestsRelease() || managerForgets();
+      allow update: if deviceReports() || managerClaims() || managerRequestsRelease() || managerForgets()
+        || managerSetsFamily() || deputyJoins() || deputyLeaves();
 
       // Telefon kendi durumunu bildirir. Çıkış isteğini yalnızca temizleyebilir.
       function deviceReports() {
@@ -86,7 +125,11 @@ service cloud.firestore {
         return signedIn()
           && request.auth.uid != deviceId
           && (resource.data.managerUid == null || resource.data.protection == 'released')
-          && changedOnly(['managerUid', 'managerName', 'pairingCode', 'pairedAt', 'protection', 'releaseRequestedAt'])
+          && changedOnly(['managerUid', 'managerName', 'pairingCode', 'pairedAt', 'protection', 'releaseRequestedAt',
+               'deputies', 'siblings'])
+          // Önceki dönemin vekilleri ve cihaz bağları yeni yöneticiye geçmez.
+          && request.resource.data.get('deputies', {}).size() == 0
+          && request.resource.data.get('siblings', {}).size() == 0
           && request.resource.data.managerUid == request.auth.uid
           && request.resource.data.protection == 'setup'
           && request.resource.data.releaseRequestedAt == null
@@ -108,9 +151,44 @@ service cloud.firestore {
           && request.resource.data.managerUid == null;
       }
 
+      // Yönetici aynı kişinin cihazlarını birbirine bağlar ({uid: ad}) ve vekili kaldırır.
+      function managerSetsFamily() {
+        return isManager()
+          && changedOnly(['siblings', 'deputies'])
+          && request.resource.data.get('siblings', {}) is map
+          && request.resource.data.get('siblings', {}).size() <= 5
+          && !(deviceId in request.resource.data.get('siblings', {}))
+          && request.resource.data.get('deputies', {}) is map;
+      }
+
+      // Vekil, yöneticinin verdiği kodla kendini ekler; yetkileri ve süreyi davet belirler.
+      function deputyJoins() {
+        let own = request.resource.data.deputies[request.auth.uid];
+        let invite = get(/databases/$(database)/documents/invites/$(own.code)).data;
+        return signedIn()
+          && request.auth.uid != deviceId
+          && !(request.auth.uid in resource.data.get('siblings', {}))
+          && changedOnly(['deputies'])
+          && request.resource.data.deputies.diff(resource.data.get('deputies', {})).affectedKeys().hasOnly([request.auth.uid])
+          && own.keys().hasOnly(['name', 'can', 'until', 'code'])
+          && own.name is string && own.name.size() <= 60
+          && own.can == invite.can
+          && own.until == invite.until
+          && invite.managerUid == resource.data.managerUid
+          && deviceId in invite.deviceIds
+          && request.time < invite.createdAt + duration.value(10, 'm');
+      }
+
+      function deputyLeaves() {
+        return signedIn()
+          && changedOnly(['deputies'])
+          && request.resource.data.get('deputies', {}).diff(resource.data.get('deputies', {})).affectedKeys().hasOnly([request.auth.uid])
+          && !(request.auth.uid in request.resource.data.get('deputies', {}));
+      }
+
       match /state/policy {
-        allow read: if isDevice() || managesThis();
-        allow create, update: if managesThis()
+        allow read: if isDevice() || managesThis() || activeDeputy(parentDoc());
+        allow create, update: if mayUse('RULES')
           && request.resource.data.keys().hasOnly(['json', 'updatedAt'])
           && request.resource.data.json is string
           && request.resource.data.json.size() < 500000
@@ -127,11 +205,24 @@ service cloud.firestore {
           return newLock() != null && (resource == null || resource.data.get('lock', null) != newLock());
         }
 
-        allow read: if isDevice() || managesThis();
-        allow create, update: if managesThis()
+        // Konumu yalnızca konum yetkisi olan sorabilir; acil çağrıyı görenler arasında vekil yoktur.
+        function deputyFields() {
+          let deputy = parentDoc().deputies[request.auth.uid];
+          return ('LOCK' in deputy.can ? ['lock', 'blocks', 'ring', 'internetCut', 'updatedAt'] : ['updatedAt'])
+            .concat('LOCATION' in deputy.can ? ['locate'] : []);
+        }
+
+        function changed() {
+          return resource == null
+            ? request.resource.data.keys()
+            : request.resource.data.diff(resource.data).affectedKeys();
+        }
+
+        allow read: if isDevice() || managesThis() || activeDeputy(parentDoc());
+        allow create, update: if (managesThis() || (activeDeputy(parentDoc()) && changed().hasOnly(deputyFields())))
           && request.resource.data.keys().hasOnly(['lock', 'blocks', 'ring', 'locate', 'sosSeen', 'internetCut', 'updatedAt'])
           && request.resource.data.updatedAt == request.time
-          && (newLock() == null || (newLock().keys().hasOnly(['id', 'sentAtMillis', 'startsAtMillis', 'untilMillis', 'note'])
+          && (newLock() == null || (newLock().keys().hasOnly(['id', 'sentAtMillis', 'startsAtMillis', 'untilMillis', 'note', 'by'])
                 && newLock().id is string && newLock().note.size() <= 200))
           && (!setsLock() || !ownPhoneLocked());
       }
@@ -143,13 +234,13 @@ service cloud.firestore {
       }
 
       match /state/apps {
-        allow read: if isDevice() || managesThis();
+        allow read: if isDevice() || managesThis() || activeDeputy(parentDoc());
         allow create, update: if isDevice();
       }
 
       // Konum ve rota. Sonraki yönetici, önceki dönemin konumlarını göremez.
-      function ownPeriod() {
-        return managesThis() && (resource == null || resource.data.managerUid == request.auth.uid);
+      function currentPeriod() {
+        return resource == null || resource.data.managerUid == parentDoc().managerUid;
       }
 
       function writesForManager() {
@@ -160,25 +251,25 @@ service cloud.firestore {
       }
 
       match /state/location {
-        allow get: if isDevice() || ownPeriod();
+        allow get: if isDevice() || (mayUse('LOCATION') && currentPeriod());
         allow create, update: if writesForManager();
         allow delete: if isDevice();
       }
 
       match /routes/{day} {
-        allow get: if isDevice() || ownPeriod();
+        allow get: if isDevice() || (mayUse('LOCATION') && currentPeriod());
         allow list: if isDevice();
         allow create, update: if writesForManager();
         allow delete: if isDevice();
       }
 
       match /usage/{day} {
-        allow read: if isDevice() || managesThis();
+        allow read: if isDevice() || mayUse('REPORTS') || isSibling();
         allow create, update: if isDevice();
       }
 
       match /requests/{requestId} {
-        allow read: if isDevice() || managesThis();
+        allow read: if isDevice() || mayUseAny(['REQUESTS', 'RULES']);
 
         allow create: if isDevice()
           && request.resource.data.kind in ['EXTRA_TIME', 'EXTRA_OPENINGS', 'RULE_PROPOSAL', 'APP_APPROVAL', 'TASK']
@@ -193,16 +284,17 @@ service cloud.firestore {
           && changedOnly(['autoGrantedAt', 'status'])
           && request.resource.data.status in ['PENDING', 'EXPIRED'];
 
-        allow update: if managesThis()
+        // Kural önerisi ve yeni uygulama onayı kuralları değiştirir, bunlar için o yetki gerekir.
+        allow update: if mayUse(resource.data.kind in ['RULE_PROPOSAL', 'APP_APPROVAL'] ? 'RULES' : 'REQUESTS')
           && resource.data.status == 'PENDING'
-          && changedOnly(['status', 'grantedMinutes', 'grantedOpenings', 'decidedAt'])
+          && changedOnly(['status', 'grantedMinutes', 'grantedOpenings', 'decidedAt', 'decidedBy'])
           && request.resource.data.status in ['APPROVED', 'DENIED']
           && request.resource.data.decidedAt == request.time;
       }
 
       // Görev fotoğrafı, isteğin kimliğiyle. Karar verilince silinir.
       match /photos/{requestId} {
-        allow get: if isDevice() || ownPeriod();
+        allow get: if isDevice() || (mayUse('REQUESTS') && currentPeriod());
         allow list: if isDevice();
         allow create: if isDevice()
           && request.resource.data.keys().hasOnly(['managerUid', 'jpeg', 'at'])
@@ -211,14 +303,14 @@ service cloud.firestore {
           && request.resource.data.jpeg is bytes
           && request.resource.data.jpeg.size() <= 900000
           && request.resource.data.at == request.time;
-        allow delete: if isDevice() || ownPeriod();
+        allow delete: if isDevice() || (mayUse('REQUESTS') && currentPeriod());
       }
 
       // İstenmeden verilen süre. Telefon kendine yazamaz.
       match /bonuses/{bonusId} {
-        allow read: if isDevice() || managesThis();
-        allow create: if managesThis()
-          && request.resource.data.keys().hasOnly(['targetType', 'targetId', 'label', 'minutes', 'note', 'at'])
+        allow read: if isDevice() || mayUse('REQUESTS');
+        allow create: if mayUse('REQUESTS')
+          && request.resource.data.keys().hasOnly(['targetType', 'targetId', 'label', 'minutes', 'note', 'by', 'at'])
           && request.resource.data.minutes is int
           && request.resource.data.minutes > 0
           && request.resource.data.minutes <= 1440
@@ -239,6 +331,24 @@ service cloud.firestore {
           && request.resource.data.at == request.time;
         allow delete: if (isDevice() || managesThis())
           && resource.data.at < request.time - duration.value(7, 'd');
+      }
+
+      // Değişiklik geçmişi: kim neyi ne zaman değiştirdi. İki taraf da görür, kimse değiştiremez. Sonraki yönetici
+      // önceki dönemi göremez. 30 günden eskiler silinebilir.
+      match /changes/{changeId} {
+        allow read: if isDevice() || (mayUse('RULES') && currentPeriod());
+        // Vekil, kayıtta yöneticinin adını kullanamaz.
+        allow create: if (managesThis()
+               || (activeDeputy(parentDoc()) && request.resource.data.byName == parentDoc().deputies[request.auth.uid].name))
+          && request.resource.data.keys().hasOnly(['managerUid', 'byUid', 'byName', 'title', 'lines', 'before', 'at'])
+          && request.resource.data.managerUid == parentDoc().managerUid
+          && request.resource.data.byUid == request.auth.uid
+          && request.resource.data.byName is string && request.resource.data.byName.size() <= 60
+          && request.resource.data.title is string && request.resource.data.title.size() <= 200
+          && request.resource.data.lines is list
+          && request.resource.data.at == request.time;
+        allow delete: if (isDevice() || managesThis())
+          && resource.data.at < request.time - duration.value(30, 'd');
       }
 
       // Yöneticinin bilmesi gereken olaylar (ADB çıkışı gibi). Sonradan değiştirilemez, silinemez.

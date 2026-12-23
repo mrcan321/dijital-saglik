@@ -103,7 +103,7 @@ class LockActivity : ComponentActivity() {
             if (lock != null) {
                 if (lock.note.isNotEmpty()) Text("“${lock.note}”", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    "${state.managerName ?: "Yöneticin"} saat ${clock(Instant.ofEpochMilli(lock.startsAtMillis))} itibarıyla kilitledi. ${untilText(lock.untilMillis)}",
+                    "${lock.by.ifEmpty { state.managerName ?: "Yöneticin" }} saat ${clock(Instant.ofEpochMilli(lock.startsAtMillis))} itibarıyla kilitledi. ${untilText(lock.untilMillis)}",
                     style = MaterialTheme.typography.bodyLarge,
                 )
             } else {

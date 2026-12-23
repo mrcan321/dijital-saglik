@@ -15,6 +15,7 @@ import io.github.mrcan321.dijitalsaglik.core.AUTO_GRANT_MINUTES
 import io.github.mrcan321.dijitalsaglik.core.AppEntry
 import io.github.mrcan321.dijitalsaglik.core.AppKind
 import io.github.mrcan321.dijitalsaglik.core.Bonus
+import io.github.mrcan321.dijitalsaglik.core.DayUsage
 import io.github.mrcan321.dijitalsaglik.core.EarnRule
 import io.github.mrcan321.dijitalsaglik.core.Earned
 import io.github.mrcan321.dijitalsaglik.core.Evaluation
@@ -56,7 +57,9 @@ import io.github.mrcan321.dijitalsaglik.core.staleExtras
 import io.github.mrcan321.dijitalsaglik.core.stepRewards
 import io.github.mrcan321.dijitalsaglik.release
 import io.github.mrcan321.dijitalsaglik.ui.LockActivity
+import io.github.mrcan321.dijitalsaglik.ui.TURKISH
 import io.github.mrcan321.dijitalsaglik.ui.clock
+import io.github.mrcan321.dijitalsaglik.ui.dateTime
 import io.github.mrcan321.dijitalsaglik.ui.untilText
 import java.time.Instant
 import java.time.ZoneId
@@ -162,6 +165,34 @@ class Supervisor(private val app: App) {
         if (doc.managerUid != null && app.protection.isDeviceOwner && (justPaired || forgotten)) {
             startProtection(doc.managerUid, doc.managerName)
         }
+        if (app.store.value.isSupervised) onFamily(doc)
+    }
+
+    /** Vekiller ve aynı kişinin diğer cihazları. */
+    private fun onFamily(doc: DeviceDoc) {
+        app.store.update { state ->
+            state.copy(
+                deputies = doc.deputies,
+                siblings = doc.siblings,
+                siblingReports = state.siblingReports.filterKeys { it in doc.siblings },
+            )
+        }
+        val now = System.currentTimeMillis()
+        doc.deputies.filter { it.isActive(now) }.forEach { deputy ->
+            app.store.once("vekil-${deputy.uid}-${deputy.untilMillis}") {
+                app.notifier.info(
+                    "vekil-${deputy.uid}",
+                    "${deputy.name} geçici olarak yönetiyor",
+                    "Bitiş: ${dateTime(deputy.untilMillis)}. Yetkileri: ${deputy.powers.joinToString(", ") { it.title.lowercase(TURKISH) }}.",
+                )
+            }
+        }
+        wake()
+    }
+
+    fun onSiblingUsage(id: String, reports: List<UsageReport>) {
+        app.store.update { if (id in it.siblings) it.copy(siblingReports = it.siblingReports + (id to reports.take(2))) else it }
+        wake()
     }
 
     fun startProtection(managerUid: String, managerName: String?) {
@@ -184,6 +215,9 @@ class Supervisor(private val app: App) {
                 lastFix = null,
                 sos = null,
                 sims = null,
+                deputies = emptyList(),
+                siblings = emptyMap(),
+                siblingReports = emptyMap(),
             )
         }
         // Önceki yönetici döneminin rotası yenisine kalmasın; kurallar da göstermez.
@@ -224,24 +258,24 @@ class Supervisor(private val app: App) {
         val lock = after.lock?.takeIf { it.isInForce(now) }
         if (lock?.id != before.lock?.id) app.notifier.cancel(LOCK_NOTICE)
         if (lock != null && lock.id != before.lock?.id && lock.startsAtMillis > now) {
-            app.notifier.countdown(LOCK_NOTICE, "$manager telefonunu kilitliyor", lockNotice(lock), lock.startsAtMillis)
+            app.notifier.countdown(LOCK_NOTICE, "${lock.by.ifEmpty { manager }} telefonunu kilitliyor", lockNotice(lock), lock.startsAtMillis)
         }
         if (lock == null && before.lock?.isActive(now) == true) {
-            app.notifier.info(LOCK_NOTICE, "Kilit açıldı", "$manager telefonunu açtı.")
+            app.notifier.info(LOCK_NOTICE, "Kilit açıldı", "Telefonunu yeniden kullanabilirsin.")
         }
         val cut = after.internetCut?.takeIf { it.isActive(now) }
         val cutBefore = before.internetCut?.takeIf { it.isActive(now) }
         if (cut != null && cut.id != cutBefore?.id) {
-            app.notifier.info(CUT_NOTICE, "İnternet kapatıldı", "$manager interneti durdurdu. Arama ve SMS çalışır. ${untilText(cut.untilMillis)}")
+            app.notifier.info(CUT_NOTICE, "İnternet kapatıldı", "${cut.by.ifEmpty { manager }} interneti durdurdu. Arama ve SMS çalışır. ${untilText(cut.untilMillis)}")
         }
-        if (cut == null && cutBefore != null) app.notifier.info(CUT_NOTICE, "İnternet açıldı", "$manager interneti yeniden açtı.")
+        if (cut == null && cutBefore != null) app.notifier.info(CUT_NOTICE, "İnternet açıldı", "İnterneti yeniden kullanabilirsin.")
         val known = before.blocks.mapTo(HashSet()) { it.id }
         after.blocks.filter { it.id !in known && it.isActive(now) }.forEach {
-            app.notifier.info(it.id, "${it.label} kapatıldı", "$manager kapattı. ${untilText(it.untilMillis)}")
+            app.notifier.info(it.id, "${it.label} kapatıldı", "${it.by.ifEmpty { manager }} kapattı. ${untilText(it.untilMillis)}")
         }
         val current = after.blocks.mapTo(HashSet()) { it.id }
         before.blocks.filter { it.id !in current && it.isActive(now) }.forEach {
-            app.notifier.info(it.id, "${it.label} açıldı", "$manager uygulamayı yeniden açtı.")
+            app.notifier.info(it.id, "${it.label} açıldı", "Uygulamayı yeniden kullanabilirsin.")
         }
     }
 
@@ -256,7 +290,7 @@ class Supervisor(private val app: App) {
             app.store.once("bonus-${bonus.id}") {
                 app.notifier.info(
                     "bonus-${bonus.id}",
-                    "${state.managerName ?: "Yöneticin"} ${formatMinutes(bonus.minutes)} verdi",
+                    "${bonus.by.ifEmpty { state.managerName ?: "Yöneticin" }} ${formatMinutes(bonus.minutes)} verdi",
                     listOf(bonus.label, bonus.note).filter { it.isNotEmpty() }.joinToString(": "),
                 )
             }
@@ -363,7 +397,7 @@ class Supervisor(private val app: App) {
         val state = app.store.value
         val day = UsageDay.at(Instant.now(), state.policy.resetMinute, ZoneId.systemDefault())
         val before = state.earnedOn(day)
-        if (state.policy.earn.blockFor(rule, day, before, state.requests) != null) return 0
+        if (state.earnRules(day).blockFor(rule, day, before, state.requests) != null) return 0
         val at = System.currentTimeMillis()
         app.store.update { it.copy(earned = it.earned + Earned("tur-$at", rule.id, rule.name, rule.target, rule.minutes, at)) }
         lastUpload = 0
@@ -376,7 +410,7 @@ class Supervisor(private val app: App) {
         pedometer.update(state)
         val counter = pedometer.counter
         val steps = if (counter == null) state.steps else state.steps.next(day.key, counter)
-        val rewards = state.policy.earn.stepRewards(steps, day, state.earned, nowMillis)
+        val rewards = state.earnRules(day).stepRewards(steps, day, state.earned, nowMillis)
         app.store.update { current ->
             current.copy(steps = steps, earned = (current.earned + rewards).filter { it.atMillis >= day.start.toEpochMilli() })
         }
@@ -430,6 +464,7 @@ class Supervisor(private val app: App) {
         fun evaluate(requests: List<SupervisionRequest>) = RuleEngine.evaluate(
             now, zone, state.policy, entries, usage, requests.grantsFor(day) + bonuses, consumed, tracker.foreground, usageAccess,
             state.activeControl, requests.extraOpeningsFor(day), app.store.value.placeIds,
+            elsewhere = DayUsage.elsewhere(state.siblingReports.values.flatten(), day),
         )
 
         var requests = state.requests
@@ -477,7 +512,9 @@ class Supervisor(private val app: App) {
         }
         userPresent = false
         askApprovalForNewApps(state, apps)
-        upload(evaluation, usage, earned, tracker.unlocksSince(day.start.toEpochMilli()), zone, nowMillis)
+        // Diğer cihaz bu cihazda geçen süreyi buradan öğrenir; kullanılırken sık gönderilir.
+        val uploadEvery = if (screenOn && state.siblings.isNotEmpty()) SHARED_UPLOAD_EVERY_MILLIS else UPLOAD_EVERY_MILLIS
+        if (nowMillis - lastUpload >= uploadEvery) upload(evaluation, usage, earned, tracker.unlocksSince(day.start.toEpochMilli()), zone, nowMillis)
         answerCommands()
         app.notifier.updateStatus(statusText(evaluation))
 
@@ -687,7 +724,7 @@ class Supervisor(private val app: App) {
     }
 
     private fun upload(evaluation: Evaluation, usage: List<UsageInterval>, earned: List<Earned>, unlocks: Int, zone: ZoneId, nowMillis: Long) {
-        if (nowMillis - lastUpload < UPLOAD_EVERY_MILLIS || app.cloud.uid == null) return
+        if (app.cloud.uid == null) return
         lastUpload = nowMillis
         val core = _apps.value.filter { it.kind == AppKind.CORE }.mapTo(HashSet()) { it.packageName }
         val known = evaluation.decisions.keys
@@ -696,7 +733,9 @@ class Supervisor(private val app: App) {
         app.cloud.publishUsage(
             UsageReport(
                 day = evaluation.day.key,
-                totalMillis = evaluation.totalUsedMillis,
+                // Yalnızca bu cihazda geçen süre; toplamı okuyan yapar.
+                totalMillis = evaluation.here.totalMillis,
+                groups = evaluation.here.byGroup,
                 totalLimitMillis = evaluation.totalLimitMillis,
                 byPackage = shown.millisByPackage(),
                 openings = shown.openings().mapValues { (_, at) -> at.count { it > dayStart } }.filterValues { it > 0 },
@@ -727,7 +766,7 @@ class Supervisor(private val app: App) {
     }
 
     private fun notifyDecision(request: SupervisionRequest) {
-        val name = app.store.value.managerName ?: "Yöneticin"
+        val name = request.decidedBy.ifEmpty { app.store.value.managerName ?: "Yöneticin" }
         val text = when (request.status) {
             RequestStatus.PENDING, RequestStatus.EXPIRED -> return
             RequestStatus.DENIED -> "$name isteğini reddetti"
@@ -747,7 +786,7 @@ class Supervisor(private val app: App) {
         val place = evaluation.activePlaces.firstOrNull { it.lockPhone }
         val limit = evaluation.totalLimitMillis
         return when {
-            evaluation.lockActive -> "${app.store.value.managerName ?: "Yöneticin"} telefonu kilitledi"
+            evaluation.lockActive -> "${evaluation.lock!!.by.ifEmpty { app.store.value.managerName ?: "Yöneticin" }} telefonu kilitledi"
             place != null -> "${place.name}: telefon kilitli"
             window != null -> "${window.window.name} kilidi sürüyor"
             evaluation.breakUntil != null -> "Mola, saat ${clock(evaluation.breakUntil!!)} olunca biter"
@@ -769,6 +808,7 @@ class Supervisor(private val app: App) {
         const val IDLE_MILLIS = 60_000L
         const val REPORT_TIMEOUT_MILLIS = 30_000L
         const val UPLOAD_EVERY_MILLIS = 5 * 60_000L
+        const val SHARED_UPLOAD_EVERY_MILLIS = 60_000L
         const val USAGE_WRITE_EVERY_MILLIS = 60_000L
         const val MODES_CHECK_MILLIS = 30_000L
         const val LOCK_NOTICE = "anlik-kilit"

@@ -21,6 +21,9 @@ Bu belge neyin neden böyle yapıldığını anlatır. Kurulum için [README](..
 | Her zaman açık | Arama, SMS, rehber, saat (alarm çalabilsin), ayarlar, klavye. Harita ve banka da varsayılan olarak açıktır, yönetici çıkarabilir. WhatsApp varsayılan olarak açık değildir. |
 | Anlık kilit | Yönetici açana veya seçtiği süre dolana kadar. Hiçbir ek süre açmaz. Açık kalacakların listesi ayrıdır. |
 | Açma sınırı | Uygulama başına günlük açma sayısı, her gün ayrı. Son açılış çıkana kadar sürer. 30 saniye içinde geri dönmek yeni açma sayılmaz. |
+| Uygulamaya özel saat | Uygulama yalnızca seçilen saatlerde açılır. Dışında ancak yöneticinin o uygulamaya verdiği süre açar. |
+| Zorunlu mola | Aralıksız kullanım dolunca her zaman açık olanlar dışında her şey kısa süre kapanır. Mola kadar süren bir ara, molanın yerine geçer. Ek süre molayı açmaz. |
+| Tatil | Seçilen günlerde süre ve saat kuralları durur ya da süreler uzar. Gece kilidi başladığı günün kuralına uyar. Anlık kilit, kapalı uygulamalar, yer kuralları ve yeni uygulama onayı tatilde de geçerlidir. |
 | Yer | Haritada çizilen alan veya görünen Wi-Fi ağı. Oradayken uygulama ve grup kapanır, telefon kilitlenir, kamera kapanır ya da süreler gevşer. |
 | Tarayıcı | Kilitli uygulamanın sitesi tarayıcıdan açılabilir. Bunu yalnızca toplam süre ve saat kilidi durdurur. |
 
@@ -62,6 +65,8 @@ Bunlar varsayımdır, değiştirilebilir.
 | İnternet durunca bağlı kalanlar | Başlangıçta yok, yönetici ekler | Yönetici, kurallar ekranı |
 | Günde kazanılabilecek en çok süre | 45 dakika | Yönetici, kurallar ekranı |
 | Soru turunu geçme | 10 soruda 8 doğru | `core/Quiz.kt` |
+| Zorunlu molanın başlangıç değeri | 45 dakika kullanınca 5 dakika | Yönetici, kurallar ekranı |
+| Şablonların içeriği | Bkz. dosya | `core/Templates.kt` |
 | Görev fotoğrafı | En uzun kenarı 1280 piksel, en çok 700 KB | `EarnScreens.kt` |
 | Pil uyarısı | %10 | `core/Safety.kt` |
 | Acil durum SMS'i | Çağrı sunucuya 15 saniyede ulaşmazsa veya 2 dakikada görülmezse | `core/Safety.kt` |
@@ -82,6 +87,8 @@ Erişilebilirlik servisi, ekran üstü pencere veya sıradan cihaz yöneticisi k
 | İnterneti durdurma, VPN engeli | `setAlwaysOnVpnPackage()` ile boş bir `VpnService`, `DISALLOW_CONFIG_VPN` |
 | Yetişkin filtresi | `setGlobalPrivateDnsModeSpecifiedHost()`, `DISALLOW_CONFIG_PRIVATE_DNS` |
 | Chrome kuralları | `setApplicationRestrictions()` |
+| Simge gizleme, yüklemeyi ve silmeyi kapatma | `setApplicationHidden()`, `DISALLOW_INSTALL_APPS`, `DISALLOW_UNINSTALL_APPS` |
+| Bildirim sessizliği, renksiz ekran | `AutomaticZenRule`, `ZenDeviceEffects` |
 | Kuralların geçmediği ikinci bir alan açma | `DISALLOW_ADD_USER`, `DISALLOW_ADD_PRIVATE_PROFILE`, `no_add_clone_profile` |
 
 **Toplam süre dolunca kiosk modu kullanılmaz.** İlk tasarımda Lock Task (kiosk) düşünülmüştü. Bunun yerine açık kalması gerekenler dışındaki her uygulama askıya alınır ve bir bilgi ekranı gösterilir. Sonuç aynıdır, ama kiosk modunda uygulama çökerse telefon tek ekranda takılır, gelen arama ve acil arama ekranlarının üreticiye göre değişen paketlerini tek tek izin listesine koymak gerekirdi.
@@ -128,6 +135,13 @@ Konumu Android'in kendi `LocationManager` hizmeti verir; Device Owner yetkisi iz
 - **Yetişkin filtresi.** Android'in Özel DNS ayarı Cloudflare'ın aile DNS'ine çevrilir ve değiştirilmesi engellenir. Bütün uygulamalarda geçerlidir. Açılan sitelerin adları Cloudflare'a sorulur. Bu DNS'in kullandığı 853 numaralı bağlantı noktasını kapatan ağlarda internet açılmaz; yönetici filtreyi kapatana kadar o ağ kullanılamaz. Telefon sunucuya hiç ulaşamadıysa filtre açılmaz, yönetici "henüz çalışmıyor" notunu görür.
 - **Site listesi ve güvenli arama.** Chrome'un kurumsal kurallarıyla yapılır (`URLBlocklist`, `URLAllowlist`, `ForceGoogleSafeSearch`, `ForceYouTubeRestrict`). Bu yüzden liste açıkken diğer tarayıcılar kilitlenir. Uygulamaların kendi içinde açtığı sayfalar kapsam dışıdır.
 - **Uygulama ve sitesi.** "Sitesi de kapansın" seçilen uygulama kapanınca bilinen siteleri (`KnownSites`) Chrome'da kapanır. Süresi dolan uygulamayı kaldırmak siteyi açmaz.
+
+### Telefon ayarları
+
+- **Bildirim sessizliği ve renksiz ekran** Android'in "Rahatsız Etme" kurallarıyla yapılır. Android bu erişimi Device Owner'a kendiliğinden vermez; `telefon.sh` kurulumda ADB ile verir. Kişi erişimi ayarlardan kapatabilir. O zaman telefonunda bir kart çıkar, yönetici de "çalışmıyor" notunu görür. Sessizlikte aramalar, alarmlar ve müzik duyulur; renksiz ekran hiçbir bildirimi susturmaz.
+- **Uygulama türü** (oyun, sosyal, video) önce bilinen paketlerden, sonra uygulamanın kendi bildirdiği türden okunur. WhatsApp gibi mesajlaşma uygulamaları sosyal medya sayılmaz. Yanlış gruba düşen uygulama gruptan çıkarılabilir.
+- **Simge gizleme.** Android gizli uygulamanın kilidini değiştirmeye izin vermez. Bu yüzden uygulama önce kilitlenir sonra gizlenir, geri getirirken sıra tersine döner. İki ADB çıkışı da gizli uygulamaları geri getirir.
+- **Yüklemeyi kapatmak** `adb install` komutunu da durdurur. `telefon.sh guncelle` önce yalnızca ADB'nin çağırabildiği `AllowUpdateReceiver` ile kapıyı aralar; yeni sürüm açılınca kısıtlama geri gelir.
 
 ### Görev fotoğrafları ve adımlar
 
@@ -206,9 +220,13 @@ Android 15 emülatöründe, yerel Firebase emülatörüyle:
 - Site kuralları: Chrome'a giden kurallar, diğer tarayıcının kilitlenmesi, kapanan uygulamanın sitesi, site isteme. Listelerin anlamı ayrıca gerçek Chromium ile sınandı
 - İnternet kesik ve bütün internet kuralları açıkken normal ve acil çıkış
 - Süre kazanma: fotoğraf çekip gönderme, yöneticinin onaylaması ve fotoğrafın silinmesi, soru turu, tavana kırpılma, toplam süre dolunca kazanılan sürenin kullanılması
+- Yeni kurallar: simge gizleme, yükleme, silme ve kamera kapatma, bildirim sessizliği, şablon uygulama, tatil, deneme onayı
+- Yükleme kapalıyken `telefon.sh guncelle`; bu kısıtlamalar açıkken acil çıkış
 - Yöneticiye giden uyarılar: ADB çıkışı, kullanım erişimi kapatıldı, haber alınamıyor, pil azaldı
 
 Kullanılan emülatör imajında Ayarlar uygulaması ve telefon çevirici yoktu. Kilitli uygulamaya dokununca çıkan Android penceresi, arama ve SMS'in açık kalması ve kaldırma engeli gerçek telefonda ayrıca denenmelidir.
+
+Renksiz ekranın kuralı emülatörde etkinleşiyor, ama emülatör ekranı renksiz gösteremiyor; görüntüsü gerçek telefonda denenmelidir.
 
 Emülatörde adım sayacı yoktur; adımla süre kazanma yalnızca birim testleriyle sınandı, gerçek telefonda denenmelidir.
 
