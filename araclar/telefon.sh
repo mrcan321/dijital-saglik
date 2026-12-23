@@ -48,6 +48,23 @@ yetkili_mi() {
     "$ADB" shell dpm list-owners | tr -d '\r' | grep -q "$PAKET"
 }
 
+# Android hesap listesini gecikmeli günceller: hesaplar yeni silindiyse veya telefon yeni açıldıysa
+# hesap kalmadığı halde "hesap var" diyebilir. Bir süre yeniden denenir.
+yetki_ver() {
+    local cikti deneme
+    for deneme in $(seq 12); do
+        if cikti=$("$ADB" shell dpm set-device-owner "$YONETICI" 2>&1); then echo "$cikti"; return; fi
+        [[ $cikti == *"already some accounts"* ]] || break
+        if [[ $deneme == 1 ]]; then echo "Android hesapların silindiğini henüz görmedi, bekleniyor…"; fi
+        sleep 5
+    done
+    echo "$cikti" >&2
+    if [[ $cikti == *"already some accounts"* ]]; then
+        echo "Telefonu yeniden başlat, bir dakika bekle ve komutu yeniden çalıştır." >&2
+    fi
+    return 1
+}
+
 kur() {
     local apk; apk=$(apk_yolu "${1:-}")
     local kalan; kalan=$(hesaplar)
@@ -57,7 +74,7 @@ kur() {
         exit 1
     fi
     "$ADB" install -r -t "$apk"
-    if ! yetkili_mi; then "$ADB" shell dpm set-device-owner "$YONETICI"; fi
+    if ! yetkili_mi; then yetki_ver; fi
     # Süre ölçümü için gereken izin; elle açmak gerekmesin.
     "$ADB" shell appops set "$PAKET" android:get_usage_stats allow
     modlara_izin_ver
