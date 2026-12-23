@@ -1,10 +1,47 @@
 package io.github.mrcan321.dijitalsaglik.device
 
+import io.github.mrcan321.dijitalsaglik.core.AppCategory
+
 /**
  * Android'in türünü söylemediği uygulamalar için paket adları. Listede olmayan bir banka veya harita
  * uygulamasını yönetici "her zaman açık" bölümünden ekleyebilir.
  */
 object KnownApps {
+    /**
+     * Türünü Android'e bildirmeyen yaygın uygulamalar. `null`: türü ne olursa olsun kendiliğinden bir gruba
+     * girmez; aile yazışması sosyal medya süresini harcamasın diye mesajlaşma uygulamaları böyledir.
+     */
+    val CATEGORIES: Map<String, AppCategory?> = mapOf(
+        "com.whatsapp" to null,
+        "com.whatsapp.w4b" to null,
+        "org.telegram.messenger" to null,
+        "org.thoughtcrime.securesms" to null,
+        "com.turkcell.bip" to null,
+        "com.facebook.orca" to null,
+        "com.instagram.android" to AppCategory.SOCIAL,
+        "com.instagram.barcelona" to AppCategory.SOCIAL,
+        "com.facebook.katana" to AppCategory.SOCIAL,
+        "com.facebook.lite" to AppCategory.SOCIAL,
+        "com.zhiliaoapp.musically" to AppCategory.SOCIAL,
+        "com.twitter.android" to AppCategory.SOCIAL,
+        "com.snapchat.android" to AppCategory.SOCIAL,
+        "com.reddit.frontpage" to AppCategory.SOCIAL,
+        "com.pinterest" to AppCategory.SOCIAL,
+        "com.discord" to AppCategory.SOCIAL,
+        "com.google.android.youtube" to AppCategory.VIDEO,
+        "com.google.android.apps.youtube.kids" to AppCategory.VIDEO,
+        "com.netflix.mediaclient" to AppCategory.VIDEO,
+        "com.disney.disneyplus" to AppCategory.VIDEO,
+        "com.amazon.avod.thirdpartyclient" to AppCategory.VIDEO,
+        "tv.twitch.android.app" to AppCategory.VIDEO,
+        "com.blutv" to AppCategory.VIDEO,
+        "com.exxen.android" to AppCategory.VIDEO,
+        "com.spotify.music" to AppCategory.MUSIC,
+        "com.google.android.apps.youtube.music" to AppCategory.MUSIC,
+        "com.roblox.client" to AppCategory.GAME,
+        "com.mojang.minecraftpe" to AppCategory.GAME,
+    )
+
     val MAPS = setOf(
         "com.google.android.apps.maps",
         "com.google.android.apps.mapslite",

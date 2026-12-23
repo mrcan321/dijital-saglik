@@ -24,7 +24,7 @@ class RequestsTest {
     )
 
     private fun candidate(now: Instant, requests: List<SupervisionRequest>, lastDay: String? = null) =
-        autoGrantCandidate(now, policy, RuleEngine.evaluate(now, IST, policy, APPS, emptyList()), requests, lastDay)
+        autoGrantCandidate(now, RuleEngine.evaluate(now, IST, policy, APPS, emptyList()), requests, lastDay)
 
     @Test
     fun `cevap beklenen sure dolmadan otomatik sure acilmaz`() {

@@ -272,6 +272,9 @@ fun LazyListScope.controlTab(
         return
     }
     if (device.ack.sos != null) item { SosSection(app, device, control) { nav.open(Screen.Map(device.id)) } }
+    if (device.ack.modesWork == false) {
+        item { Note("Bildirim sessizliği ve renksiz ekran çalışmıyor: telefonda Rahatsız Etme erişimi kapatılmış.") }
+    }
     item { LockSection(app, device, control) }
     item { BlocksSection(app, device, control, policy, apps) }
     item { InternetSection(app, device, control) }

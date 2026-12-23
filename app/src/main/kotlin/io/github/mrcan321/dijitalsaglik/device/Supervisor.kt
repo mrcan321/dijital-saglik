@@ -40,13 +40,14 @@ import io.github.mrcan321.dijitalsaglik.core.bonusGrantsFor
 import io.github.mrcan321.dijitalsaglik.core.dueWarnings
 import io.github.mrcan321.dijitalsaglik.core.earnedGrants
 import io.github.mrcan321.dijitalsaglik.core.extraOpeningsFor
+import io.github.mrcan321.dijitalsaglik.core.formatHoliday
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
 import io.github.mrcan321.dijitalsaglik.core.formatRemaining
 import io.github.mrcan321.dijitalsaglik.core.grantsFor
 import io.github.mrcan321.dijitalsaglik.core.isActive
-import io.github.mrcan321.dijitalsaglik.core.isApproved
 import io.github.mrcan321.dijitalsaglik.core.isInForce
 import io.github.mrcan321.dijitalsaglik.core.millisByPackage
+import io.github.mrcan321.dijitalsaglik.core.needsApprovalRequest
 import io.github.mrcan321.dijitalsaglik.core.next
 import io.github.mrcan321.dijitalsaglik.core.openings
 import io.github.mrcan321.dijitalsaglik.core.restoreLostUsage
@@ -107,7 +108,15 @@ class Supervisor(private val app: App) {
     private var sentAck: Ack? = null
     private var shownWarnings: Map<String, Int> = emptyMap()
     private var shownLockId: String? = null
-    private var cameraOff: Boolean? = null
+    private val hidden = HashSet<String>()
+
+    /** Son uygulanan telefon ayarları; değişmedikçe sisteme yeniden yazılmaz. */
+    private var settings: PhoneSettings? = null
+
+    private var shownModes: Pair<Boolean, Boolean>? = null
+    private var modesCheckedAt = 0L
+
+    private data class PhoneSettings(val cameraOff: Boolean, val installsBlocked: Boolean, val uninstallsBlocked: Boolean)
 
     @Volatile
     private var userPresent = false
@@ -383,7 +392,8 @@ class Supervisor(private val app: App) {
             _evaluation.value = null
             suspended.clear()
             syncAllLocks = true
-            cameraOff = null
+            settings = null
+            shownModes = null
             whereabouts.update(state)
             pedometer.update(state)
             web.stop()
@@ -430,7 +440,7 @@ class Supervisor(private val app: App) {
             app.cloud.markExpired(stale.id)
         }
         var autoGrantDay = state.lastAutoGrantDay
-        autoGrantCandidate(now, state.policy, evaluation, requests, autoGrantDay)?.let { granted ->
+        autoGrantCandidate(now, evaluation, requests, autoGrantDay)?.let { granted ->
             requests = requests.replace(granted.copy(autoGrantedAtMillis = nowMillis))
             autoGrantDay = day.key
             app.cloud.markAutoGranted(granted.id, nowMillis)
@@ -454,8 +464,7 @@ class Supervisor(private val app: App) {
         }
 
         val justClosed = applyLocks(evaluation)
-        if (evaluation.cameraOff != (cameraOff ?: app.protection.cameraOff)) app.protection.cameraOff = evaluation.cameraOff
-        cameraOff = evaluation.cameraOff
+        applySettings(evaluation, nowMillis)
         web.update(state.policy.web, evaluation, entries, appsJustChanged, nowMillis)
         _evaluation.value = evaluation
         val screenOn = app.getSystemService(PowerManager::class.java).isInteractive
@@ -464,7 +473,7 @@ class Supervisor(private val app: App) {
         } else {
             shownLockId = null
             tracker.foreground.firstOrNull { it in justClosed }?.let(::showLockScreen)
-            if (screenOn) warn(now, zone, state.policy, evaluation, tracker.foreground, apps)
+            if (screenOn) warn(now, zone, evaluation, tracker.foreground, apps)
         }
         userPresent = false
         askApprovalForNewApps(state, apps)
@@ -496,7 +505,9 @@ class Supervisor(private val app: App) {
         if (appsChanged) {
             appsChanged = false
             syncAllLocks = true
-            _apps.value = app.catalog.load(state.baseline)
+            _apps.value = app.catalog.load(state.baseline, app.protection.hiddenPackages())
+            val categories = _apps.value.mapNotNull { found -> found.category?.let { found.packageName to it } }
+            app.store.update { it.copy(categories = it.categories + categories) }
         }
         val apps = _apps.value
         if (apps != publishedApps && app.cloud.uid != null) {
@@ -509,8 +520,9 @@ class Supervisor(private val app: App) {
     /** Gün içinde kaldırılan uygulamalar da listeye girer; silip yeniden yükleyerek toplam süre geri kazanılamaz. */
     private fun entriesFor(apps: List<InstalledApp>, usedPackages: Set<String>): List<AppEntry> {
         val known = apps.mapTo(HashSet()) { it.packageName }
-        return apps.map { AppEntry(it.packageName, it.kind, it.preinstalled, otherBrowser = it.otherBrowser) } +
-            (usedPackages - known).filterNot(app.catalog::isInstalled).map { AppEntry(it, AppKind.NORMAL, installed = false) }
+        val categories = app.store.value.categories
+        return apps.map { it.toEntry() } + (usedPackages - known).filterNot(app.catalog::isInstalled)
+            .map { AppEntry(it, AppKind.NORMAL, installed = false, category = categories[it]) }
     }
 
     /** @return bu adımda kilitlenen uygulamalar */
@@ -519,16 +531,40 @@ class Supervisor(private val app: App) {
             syncAllLocks = false
             suspended.clear()
             suspended += evaluation.decisions.keys.filter(app.protection::isSuspended)
+            hidden.clear()
+            hidden += app.protection.hiddenPackages()
         }
         val wanted = evaluation.blockedPackages
+        // Android gizli uygulamanın kilidini değiştirmez: önce göster, sonra kilitle veya aç, en son gizle.
+        (hidden - evaluation.hiddenPackages).forEach { if (app.protection.setHidden(it, false)) hidden -= it }
         val toOpen = suspended - wanted
-        val toClose = wanted - suspended
+        val toClose = wanted - suspended - hidden
         val stillClosed = app.protection.setSuspended(toOpen, false)
         val refused = app.protection.setSuspended(toClose, true)
         if (refused.isNotEmpty()) Log.w(TAG, "Sistem kilitlemeyi reddetti: $refused")
         suspended.removeAll(toOpen - stillClosed)
         suspended += toClose - refused
+        (evaluation.hiddenPackages - hidden).forEach { if (app.protection.setHidden(it, true)) hidden += it }
         return toClose - refused
+    }
+
+    private fun applySettings(evaluation: Evaluation, nowMillis: Long) {
+        val policy = evaluation.policy
+        val wanted = PhoneSettings(evaluation.cameraOff, policy.installsBlocked, policy.uninstallsBlocked)
+        if (wanted != settings) {
+            settings = wanted
+            if (app.protection.cameraOff != wanted.cameraOff) app.protection.cameraOff = wanted.cameraOff
+            app.protection.setInstallsBlocked(wanted.installsBlocked)
+            app.protection.setUninstallsBlocked(wanted.uninstallsBlocked)
+        }
+        // Kişi bu modları hızlı ayarlardan kapatabilir; açık kalması gerekenler ara sıra yeniden açılır.
+        val modes = evaluation.quiet to evaluation.grayscale
+        val due = nowMillis - modesCheckedAt >= MODES_CHECK_MILLIS || nowMillis < modesCheckedAt
+        if (modes != shownModes || (due && (evaluation.quiet || evaluation.grayscale))) {
+            shownModes = modes
+            modesCheckedAt = nowMillis
+            app.protection.modes.update(evaluation.quiet, evaluation.grayscale)
+        }
     }
 
     /** Kilit başlayınca ve kilitliyken ekran her açıldığında gösterilir. Telefon görüşmesi bölünmez. */
@@ -544,12 +580,11 @@ class Supervisor(private val app: App) {
     private fun warn(
         now: Instant,
         zone: ZoneId,
-        policy: Policy,
         evaluation: Evaluation,
         foreground: Set<String>,
         apps: List<InstalledApp>,
     ) {
-        val result = dueWarnings(now, zone, policy, evaluation, foreground, shownWarnings)
+        val result = dueWarnings(now, zone, evaluation, foreground, shownWarnings)
         shownWarnings = result.shown
         result.warnings.forEach { warning ->
             when (warning) {
@@ -565,6 +600,18 @@ class Supervisor(private val app: App) {
                         warning.key, "$label: bugünkü son açışın", "Çıkınca kapanacak. Yarım dakika içinde dönebilirsin.", last = false,
                     )
                 }
+                is TimeWarning.HoursEnding -> {
+                    val label = apps.firstOrNull { it.packageName == warning.packageName }?.label ?: "Bu uygulama"
+                    app.notifier.warning(
+                        warning.key, "$label saat ${clock(warning.endsAt)} olunca kapanacak", "Bu uygulama yalnızca belirli saatlerde açılıyor.", warning.isLast,
+                    )
+                }
+                is TimeWarning.BreakStarting -> app.notifier.warning(
+                    warning.key,
+                    "Molaya ${formatRemaining(warning.remainingMillis)} kaldı",
+                    "Telefon ${formatMinutes(warning.breakMinutes)} dinlenecek. Arama, SMS, harita ve banka açık kalır.",
+                    warning.isLast,
+                )
                 is TimeWarning.WindowStarting -> app.notifier.warning(
                     warning.key,
                     "${warning.window.name} kilidi ${formatRemaining(warning.startsAt.toEpochMilli() - now.toEpochMilli())} sonra başlıyor",
@@ -587,6 +634,7 @@ class Supervisor(private val app: App) {
         val ack = Ack(
             state.control.lock?.id, state.lastRingId, ringer.stoppedId, state.openedLockId, state.sos?.id, state.sos?.startedAtMillis,
             internetCut = state.control.internetCut?.id?.takeIf { web.internetCut }, filterWorks = web.filterWorks,
+            modesWork = if (state.policy.usesModes) app.protection.modes.hasAccess else null,
         )
         if (ack != sentAck) {
             sentAck = ack
@@ -603,20 +651,25 @@ class Supervisor(private val app: App) {
     }
 
     private fun askApprovalForNewApps(state: LocalState, apps: List<InstalledApp>) {
-        val asked = state.requests.mapNotNullTo(HashSet()) { it.packageName }
-        apps.filter { !state.policy.isApproved(AppEntry(it.packageName, it.kind, it.preinstalled)) && it.packageName !in asked }
+        val at = System.currentTimeMillis()
+        apps.filter { state.policy.needsApprovalRequest(it.toEntry(), state.requests, at) }
             .forEach { new ->
-                val at = System.currentTimeMillis()
+                val tried = new.packageName in state.policy.trialApps
                 submit(
                     SupervisionRequest(
                         id = "app-${new.packageName}-$at",
                         kind = RequestKind.APP_APPROVAL,
                         createdAtMillis = at,
+                        reason = if (tried) "Deneme süresi bitti." else "",
                         label = new.label,
                         packageName = new.packageName,
                     ),
                 )
-                app.notifier.info(new.packageName, "${new.label} onay bekliyor", "Yöneticin onaylayana kadar kilitli kalacak.")
+                app.notifier.info(
+                    new.packageName,
+                    if (tried) "${new.label} denemesi bitti" else "${new.label} onay bekliyor",
+                    "Yöneticin onaylayana kadar kilitli kalacak.",
+                )
             }
     }
 
@@ -661,6 +714,8 @@ class Supervisor(private val app: App) {
         Log.w(TAG, "Device Owner yetkisi kalkmış")
         app.store.update { it.afterRelease() }
         web.stop()
+        // Yetki, sessizlik henüz açılırken kalkmış olabilir. Bu kuralları silmek için yetki gerekmez.
+        app.protection.modes.clear()
         _evaluation.value = null
         app.notifier.updateStatus("Koruma kaldırıldı")
         app.scope.launch {
@@ -695,6 +750,8 @@ class Supervisor(private val app: App) {
             evaluation.lockActive -> "${app.store.value.managerName ?: "Yöneticin"} telefonu kilitledi"
             place != null -> "${place.name}: telefon kilitli"
             window != null -> "${window.window.name} kilidi sürüyor"
+            evaluation.breakUntil != null -> "Mola, saat ${clock(evaluation.breakUntil!!)} olunca biter"
+            evaluation.holiday != null -> "Tatil: ${formatHoliday(evaluation.holiday)}"
             limit == null -> "Kurallar işliyor"
             limit <= evaluation.totalUsedMillis -> evaluation.grantMillisLeft[TimeTarget(TargetType.DEVICE)]
                 ?.let { "Süre doldu, ek süreden kalan: ${formatRemaining(it)}" } ?: "Bugünkü ekran süresi doldu"
@@ -713,6 +770,7 @@ class Supervisor(private val app: App) {
         const val REPORT_TIMEOUT_MILLIS = 30_000L
         const val UPLOAD_EVERY_MILLIS = 5 * 60_000L
         const val USAGE_WRITE_EVERY_MILLIS = 60_000L
+        const val MODES_CHECK_MILLIS = 30_000L
         const val LOCK_NOTICE = "anlik-kilit"
         const val CUT_NOTICE = "internet"
         const val BONUS_NEWS_MILLIS = 12 * 3_600_000L

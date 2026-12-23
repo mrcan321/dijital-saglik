@@ -48,16 +48,19 @@ import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.TargetType
 import io.github.mrcan321.dijitalsaglik.core.TimeTarget
 import io.github.mrcan321.dijitalsaglik.core.describe
+import io.github.mrcan321.dijitalsaglik.core.describePhoneRules
 import io.github.mrcan321.dijitalsaglik.core.describePlace
 import io.github.mrcan321.dijitalsaglik.core.describePolicyChanges
+import io.github.mrcan321.dijitalsaglik.core.describeWindowEffect
+import io.github.mrcan321.dijitalsaglik.core.formatAppHours
+import io.github.mrcan321.dijitalsaglik.core.formatHours
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
 import io.github.mrcan321.dijitalsaglik.core.formatRemaining
 import io.github.mrcan321.dijitalsaglik.core.formatUsed
-import io.github.mrcan321.dijitalsaglik.core.formatWindow
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import java.time.Instant
 
 @Composable
 fun MyTimeScreen(app: App, nav: Navigator) {
@@ -66,9 +69,11 @@ fun MyTimeScreen(app: App, nav: Navigator) {
     val apps by app.supervisor.apps.collectAsStateWithLifecycle()
     var isOwner by remember { mutableStateOf(app.protection.isDeviceOwner) }
     var usageAccess by remember { mutableStateOf(app.usage.hasAccess) }
+    var modesAccess by remember { mutableStateOf(app.protection.modes.hasAccess) }
     LifecycleResumeEffect(state.released) {
         isOwner = app.protection.isDeviceOwner
         usageAccess = app.usage.hasAccess
+        modesAccess = app.protection.modes.hasAccess
         onPauseOrDispose {}
     }
 
@@ -81,6 +86,7 @@ fun MyTimeScreen(app: App, nav: Navigator) {
             }
             else -> {
                 if (!usageAccess) item { UsageAccessCard() }
+                if (state.policy.usesModes && !modesAccess) item { ModesAccessCard() }
                 if (state.policy.locationOn && state.consent < LocalState.CONSENT_LOCATION) item { LocationConsentCard(app, state) }
                 evaluation?.let { supervised(app, it, state, apps, nav) } ?: item { LoadingNote(fromServer = false) }
             }
@@ -102,6 +108,15 @@ private fun UsageAccessCard() {
     Section("Kullanım erişimi gerekli", highlight = true) {
         Text("Süreler bu izinle ölçülür. Kapalıyken, koruma açıksa yalnızca açık kalması gereken uygulamalar çalışır.")
         Button(onClick = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text("Erişimi aç") }
+    }
+}
+
+@Composable
+private fun ModesAccessCard() {
+    val context = LocalContext.current
+    Section("Rahatsız Etme erişimi gerekli", highlight = true) {
+        Text("Bildirimleri susturmak ve ekranı renksizleştirmek için gerekiyor. Yöneticin bunun kapalı olduğunu görüyor.")
+        Button(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }) { Text("Erişimi aç") }
     }
 }
 
@@ -225,6 +240,9 @@ private fun LazyListScope.supervised(app: App, evaluation: Evaluation, state: Lo
     }
     evaluation.internetCut?.let { cut -> item { InternetCutCard(cut, state, labels) } }
     item { TotalCard(evaluation) }
+    evaluation.breakUntil?.let { until ->
+        item { Section("Mola zamanı", highlight = true) { Text("Saat ${clock(until)} olunca açılır. Arama, SMS, harita ve banka açık.") } }
+    }
     evaluation.activeWindows.forEach { (window, until) ->
         item(key = "etkin-${window.id}") {
             Section("${window.name} kilidi sürüyor", highlight = true) { Text("Saat ${clock(until)} olunca açılır.") }
@@ -262,7 +280,7 @@ private fun LazyListScope.supervised(app: App, evaluation: Evaluation, state: Lo
         .filter { pkg ->
             val app = apps.firstOrNull { it.packageName == pkg }
             app != null && app.kind != AppKind.CORE &&
-                ((evaluation.usedByPackage[pkg] ?: 0) >= MILLIS_PER_MINUTE || pkg in policy.appLimits || pkg in evaluation.openings || evaluation.isNotable(pkg))
+                ((evaluation.usedByPackage[pkg] ?: 0) >= MILLIS_PER_MINUTE || pkg in policy.appLimits || pkg in policy.appHours || pkg in evaluation.openings || evaluation.isNotable(pkg))
         }
         .sortedByDescending { evaluation.usedByPackage[it] ?: 0 }
     item {
@@ -281,6 +299,7 @@ private fun LazyListScope.supervised(app: App, evaluation: Evaluation, state: Lo
                     detail = listOfNotNull(
                         "Bugün ${formatUsed(used)}",
                         evaluation.openings[pkg]?.let { "${it.used}/${it.allowed} açma" },
+                        policy.appHours[pkg]?.takeIf { !decision.blocked }?.let(::formatAppHours),
                         decision.reasons.firstOrNull()?.takeIf { decision.blocked }?.let(::reasonText),
                         "ek süre kullanılıyor".takeIf { decision.coveredBy.isNotEmpty() },
                     ).joinToString(" · "),
@@ -293,11 +312,14 @@ private fun LazyListScope.supervised(app: App, evaluation: Evaluation, state: Lo
         item {
             Section("Saat kilitleri") {
                 policy.windows.filter { it.enabled }.forEach { window ->
-                    val scope = if (window.wholePhone) "tüm telefon" else window.groupIds.mapNotNull { policy.group(it)?.name }.joinToString(", ")
-                    UsageRow(window.name, "", detail = "${formatWindow(window)} · $scope")
+                    UsageRow(window.name, "", detail = "${formatHours(window)} · ${describeWindowEffect(window, policy)}")
                 }
             }
         }
+    }
+    val phoneRules = policy.describePhoneRules()
+    if (phoneRules.isNotEmpty()) {
+        item { Section("Diğer kurallar") { phoneRules.forEach { (title, detail) -> UsageRow(title, "", detail = detail) } } }
     }
     if (policy.web.describe { it }.isNotEmpty()) item { MyInternetSection(app, state, labels) }
     if (state.requests.isNotEmpty()) {
@@ -383,7 +405,10 @@ fun AskTimeScreen(app: App, nav: Navigator, initial: TimeTarget?) {
         add(TimeTarget(TargetType.DEVICE) to "Telefonun tamamı")
         state.policy.groups.forEach { add(TimeTarget(TargetType.GROUP, it.id) to it.name) }
         val limited = evaluation?.decisions.orEmpty()
-            .filterValues { decision -> decision.remainingMillis != null && decision.reasons.none { it is BlockReason.NotApproved } }
+            .filterValues { decision ->
+                (decision.remainingMillis != null || decision.reasons.any { it is BlockReason.OutsideHours }) &&
+                    decision.reasons.none { it is BlockReason.NotApproved }
+            }
             .keys + listOfNotNull(initial?.takeIf { it.type == TargetType.APP }?.id)
         apps.filter { it.packageName in limited }.forEach { add(TimeTarget(TargetType.APP, it.packageName) to it.label) }
     }.sortedByDescending { it.first == initial } // Kilit ekranından gelinen uygulama uzun listenin altında kalmasın.
@@ -536,6 +561,9 @@ fun reasonText(reason: BlockReason): String = when (reason) {
     is BlockReason.TotalLimit -> "Bugünkü toplam ${formatMinutes(reason.limitMinutes)} ekran süresi doldu."
     is BlockReason.AtPlace -> "${reason.name} bölgesinde kapalı."
     is BlockReason.Window -> "${reason.name} kilidi saat ${clock(reason.until)} olunca biter."
+    is BlockReason.OutsideHours ->
+        "Yalnızca belirli saatlerde açılıyor." + reason.until?.let { " ${dateTime(it.toEpochMilli())} olunca açılır." }.orEmpty()
+    is BlockReason.Break -> "Mola saat ${clock(reason.until)} olunca biter."
 }
 
 fun userMessage(e: Exception): String =

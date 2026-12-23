@@ -37,7 +37,7 @@ class PolicyTextTest {
             "hafta içi 1 sa, hafta sonu 2 sa",
             formatLimit(WeekLimit.everyDay(60).with(DayOfWeek.SATURDAY, 120).with(DayOfWeek.SUNDAY, 120)),
         )
-        assertEquals("her gün 23.00-07.00", formatWindow(NIGHT))
+        assertEquals("her gün 23.00-07.00", formatHours(NIGHT))
     }
 
     @Test

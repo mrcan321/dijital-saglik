@@ -73,13 +73,14 @@ class LockActivity : ComponentActivity() {
         // Ek süre bu kilitleri açmaz, istemek boşuna olur.
         val timeHelps = lock == null && reasons.any { it !is BlockReason.OpeningLimit } && reasons.none {
             it is BlockReason.NotApproved || it is BlockReason.BlockedByManager || it is BlockReason.UsageAccessLost ||
-                it is BlockReason.ClosedNow || it is BlockReason.OtherBrowser
+                it is BlockReason.ClosedNow || it is BlockReason.OtherBrowser || it is BlockReason.Break
         }
-        // Kazanılan süre saat ve yer kilidini açmaz; yalnızca bu uygulamaya yarayan bir kural varsa önerilir.
-        val canEarn = timeHelps && reasons.none { it is BlockReason.Window || it is BlockReason.AtPlace } && state.policy.earn.rules.any { rule ->
+        // Kazanılan süre saat ve yer kurallarını aşmaz; yalnızca bu uygulamaya yarayan bir kural varsa önerilir.
+        val timeBound = reasons.any { it is BlockReason.Window || it is BlockReason.AtPlace || it is BlockReason.OutsideHours }
+        val canEarn = timeHelps && !timeBound && state.policy.earn.rules.any { rule ->
             when (rule.target.type) {
                 TargetType.DEVICE -> reasons.all { it is BlockReason.TotalLimit }
-                TargetType.GROUP -> pkg in state.policy.group(rule.target.id)?.packages.orEmpty() && reasons.none { it is BlockReason.AppLimit }
+                TargetType.GROUP -> pkg in evaluation?.policy?.group(rule.target.id)?.packages.orEmpty() && reasons.none { it is BlockReason.AppLimit }
                 TargetType.APP -> rule.target.id == pkg
             }
         }
@@ -185,5 +186,6 @@ fun reasonTitle(reason: BlockReason): String = when (reason) {
     is BlockReason.TotalLimit -> "Bugünkü ekran süren doldu"
     is BlockReason.Locked -> "Telefonun kilitli"
     is BlockReason.AtPlace -> "${reason.name} bölgesinde telefon kilitli"
+    is BlockReason.Break -> "Mola zamanı"
     else -> reasonText(reason)
 }

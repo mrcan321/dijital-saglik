@@ -20,12 +20,12 @@ class WarningsTest {
         val now = start.plusSeconds(usedSeconds.toLong())
         val usage = listOf(UsageInterval(INSTA, start.toEpochMilli(), now.toEpochMilli()))
         val evaluation = RuleEngine.evaluate(now, IST, policy, APPS, usage, grants)
-        return dueWarnings(now, IST, policy, evaluation, foreground, shown)
+        return dueWarnings(now, IST, evaluation, foreground, shown)
     }
 
     private fun window(now: Instant, foreground: Set<String>, window: TimeWindow = NIGHT, groups: List<AppGroup> = emptyList()): List<TimeWarning> {
         val policy = Policy(windows = listOf(window), groups = groups)
-        return dueWarnings(now, IST, policy, RuleEngine.evaluate(now, IST, policy, APPS, emptyList()), foreground, emptyMap()).warnings
+        return dueWarnings(now, IST, RuleEngine.evaluate(now, IST, policy, APPS, emptyList()), foreground, emptyMap()).warnings
     }
 
     @Test

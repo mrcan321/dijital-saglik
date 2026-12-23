@@ -12,6 +12,8 @@ import android.provider.Telephony
 import android.telecom.TelecomManager
 import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
+import io.github.mrcan321.dijitalsaglik.core.AppCategory
+import io.github.mrcan321.dijitalsaglik.core.AppEntry
 import io.github.mrcan321.dijitalsaglik.core.AppKind
 import kotlinx.serialization.Serializable
 
@@ -25,7 +27,10 @@ data class InstalledApp(
     val preinstalled: Boolean,
     /** Chrome dışında bir tarayıcı. */
     val otherBrowser: Boolean = false,
-)
+    val category: AppCategory? = null,
+) {
+    fun toEntry() = AppEntry(packageName, kind, preinstalled, otherBrowser = otherBrowser, category = category)
+}
 
 class AppCatalog(private val context: Context) {
     private val pm = context.packageManager
@@ -37,8 +42,11 @@ class AppCatalog(private val context: Context) {
             return systemHandlers(intent) + setOfNotNull(default)
         }
 
-    /** Simgesi olan bütün uygulamalar ve kullanıcının yükledikleri. */
-    fun load(baseline: Set<String>): List<InstalledApp> {
+    /**
+     * Simgesi olan bütün uygulamalar ve kullanıcının yükledikleri.
+     * @param hidden bizim gizlediklerimiz; Android bunları listelemez ama telefondadırlar
+     */
+    fun load(baseline: Set<String>, hidden: Set<String> = emptySet()): List<InstalledApp> {
         val launchable = pm.queryIntentActivities(
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
             0,
@@ -46,8 +54,9 @@ class AppCatalog(private val context: Context) {
         val core = corePackages()
         val phone = phonePackages()
         val browsers = browserPackages()
-        return pm.getInstalledApplications(0)
-            .filter { it.packageName in launchable || !it.isSystem }
+        val concealed = hidden.mapNotNull { runCatching { pm.getApplicationInfo(it, PackageManager.MATCH_UNINSTALLED_PACKAGES) }.getOrNull() }
+        return (pm.getInstalledApplications(0).filter { it.packageName in launchable || !it.isSystem } + concealed)
+            .distinctBy { it.packageName }
             .map { info ->
                 val pkg = info.packageName
                 InstalledApp(
@@ -62,6 +71,7 @@ class AppCatalog(private val context: Context) {
                     },
                     preinstalled = info.isSystem || pkg in baseline || pkg == context.packageName,
                     otherBrowser = pkg in browsers && pkg != Protection.CHROME,
+                    category = categoryOf(info),
                 )
             }
             .sortedBy { it.label.lowercase() }
@@ -69,6 +79,18 @@ class AppCatalog(private val context: Context) {
 
     fun isInstalled(packageName: String): Boolean =
         runCatching { pm.getApplicationInfo(packageName, 0) }.isSuccess
+
+    private fun categoryOf(info: ApplicationInfo): AppCategory? {
+        if (info.packageName in KnownApps.CATEGORIES) return KnownApps.CATEGORIES[info.packageName]
+        return when (info.category) {
+            ApplicationInfo.CATEGORY_GAME -> AppCategory.GAME
+            ApplicationInfo.CATEGORY_SOCIAL -> AppCategory.SOCIAL
+            ApplicationInfo.CATEGORY_VIDEO -> AppCategory.VIDEO
+            ApplicationInfo.CATEGORY_AUDIO -> AppCategory.MUSIC
+            ApplicationInfo.CATEGORY_NEWS -> AppCategory.NEWS
+            else -> null
+        }
+    }
 
     private fun corePackages(): Set<String> {
         val settings = pm.resolveActivity(Intent(Settings.ACTION_SETTINGS), 0)?.activityInfo?.packageName

@@ -3,6 +3,7 @@ package io.github.mrcan321.dijitalsaglik
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import io.github.mrcan321.dijitalsaglik.core.AppCategory
 import io.github.mrcan321.dijitalsaglik.core.BatteryWatch
 import io.github.mrcan321.dijitalsaglik.core.Bonus
 import io.github.mrcan321.dijitalsaglik.core.CoreJson
@@ -38,6 +39,8 @@ data class LocalState(
     val policy: Policy = Policy(),
     /** Koruma başladığında telefonda olan uygulamalar; bunlar ayrıca onay istemez. */
     val baseline: Set<String> = emptySet(),
+    /** Görülmüş uygulamaların türleri. Gün içinde kaldırılan oyunun süresi oyun grubunda kalsın diye saklanır. */
+    val categories: Map<String, AppCategory> = emptyMap(),
     val requests: List<SupervisionRequest> = emptyList(),
     val consumedByGrant: Map<String, Long> = emptyMap(),
     val lastAutoGrantDay: String? = null,

@@ -12,11 +12,18 @@ fun describePolicyChanges(old: Policy, new: Policy, appLabel: (String) -> String
 
     changed("Süre bitmeden uyarı", formatWarnings(old.warnMinutes), formatWarnings(new.warnMinutes))
 
+    changed("Zorunlu mola", formatBreak(old.breaks), formatBreak(new.breaks))
+    changed("Tatil", formatHoliday(old.holiday), formatHoliday(new.holiday))
+
     (old.appLimits.keys + new.appLimits.keys).sortedBy(appLabel).forEach {
         changed(appLabel(it), formatLimit(old.appLimits[it]), formatLimit(new.appLimits[it]))
     }
     (old.openingLimits.keys + new.openingLimits.keys).sortedBy(appLabel).forEach {
         changed("${appLabel(it)} açma sayısı", formatOpeningLimit(old.openingLimits[it]), formatOpeningLimit(new.openingLimits[it]))
+    }
+
+    (old.appHours.keys + new.appHours.keys).sortedBy(appLabel).forEach {
+        changed("${appLabel(it)} saatleri", formatAppHours(old.appHours[it]), formatAppHours(new.appHours[it]))
     }
 
     val oldGroups = old.groups.associateBy { it.id }
@@ -31,6 +38,8 @@ fun describePolicyChanges(old: Policy, new: Policy, appLabel: (String) -> String
                 if (before.name != after.name) add("Grup adı: ${before.name} → ${after.name}")
                 changed("Grup ${after.name}", formatLimit(before.limit), formatLimit(after.limit))
                 addSetChanges("Grup ${after.name}", before.packages, after.packages, "eklenir", "çıkar", appLabel)
+                changed("Grup ${after.name} kendiliğinden dolar", yesNo(before.auto != null), yesNo(after.auto != null))
+                if (before.auto == after.auto) addSetChanges("Grup ${after.name}", after.excluded, before.excluded, "eklenir", "çıkar", appLabel)
             }
         }
     }
@@ -103,7 +112,26 @@ fun describePolicyChanges(old: Policy, new: Policy, appLabel: (String) -> String
     addSetChanges("Anlık kilitte açık", old.lockOpen, new.lockOpen, "eklenir", "çıkar", appLabel)
     addSetChanges("Anlık kilitte açık", new.lockNotOpen, old.lockNotOpen, "eklenir", "çıkar", appLabel)
     addSetChanges("Yeni uygulama onayı", old.approvedApps, new.approvedApps, "onaylanır", "onayı kalkar", appLabel)
+    addSetChanges("Deneme onayı", old.trialApps.keys, new.trialApps.keys, "denenir", "denemesi biter", appLabel)
     addSetChanges("Tümüyle kapalı", old.blockedApps, new.blockedApps, "eklenir", "çıkar", appLabel)
+    changed("Kapatılanların simgesi", if (old.hideBlocked) "gizli" else "görünür", if (new.hideBlocked) "gizli" else "görünür")
+    changed("Uygulama yükleme", if (old.installsBlocked) "kapalı" else "serbest", if (new.installsBlocked) "kapalı" else "serbest")
+    changed("Uygulama kaldırma", if (old.uninstallsBlocked) "kapalı" else "serbest", if (new.uninstallsBlocked) "kapalı" else "serbest")
+    changed("Kamera", onOff(!old.cameraOff), onOff(!new.cameraOff))
+    changed("Renksiz ekran", old.grayHours?.let(::formatHours) ?: "yok", new.grayHours?.let(::formatHours) ?: "yok")
+}
+
+/** Telefonun bütününü ilgilendiren kurallar, başlık ve açıklama olarak. İki tarafın özetinde de gösterilir. */
+fun Policy.describePhoneRules(): List<Pair<String, String>> = buildList {
+    if (holiday != null) add("Tatil" to formatHoliday(holiday))
+    if (breaks != null) add("Zorunlu mola" to formatBreak(breaks))
+    if (grayHours != null) add("Renksiz ekran" to formatHours(grayHours))
+    val closed = listOfNotNull(
+        "kamera".takeIf { cameraOff },
+        "uygulama yükleme".takeIf { installsBlocked },
+        "uygulama silme".takeIf { uninstallsBlocked },
+    )
+    if (closed.isNotEmpty()) add("Kapalı olanlar" to closed.joinToString(", "))
 }
 
 /** "Matematik, 3-4. sınıf, 10 dk, Telefonun tamamı için" */
@@ -137,6 +165,8 @@ val SiteMode.title: String
         SiteMode.ONLY_LISTED -> "yalnızca seçilen siteler açık"
     }
 
+private fun yesNo(value: Boolean) = if (value) "evet" else "hayır"
+
 private fun onOff(on: Boolean) = if (on) "açık" else "kapalı"
 
 private fun Set<String>.names() = if (isEmpty()) "yok" else sorted().joinToString(", ")
@@ -152,14 +182,16 @@ fun describePlace(place: Place, policy: Policy, appLabel: (String) -> String): S
     if (place.notify) add("giriş ve çıkış bildirilir")
 }.ifEmpty { listOf("kural yok") }.joinToString(", ")
 
+/** "tüm telefon, bildirimler susar" */
+fun describeWindowEffect(window: TimeWindow, policy: Policy): String = buildList {
+    if (window.wholePhone) add("tüm telefon") else addAll(window.groupIds.mapNotNull { policy.group(it)?.name })
+    if (window.quiet) add("bildirimler susar")
+    if (window.cameraOff) add("kamera kapanır")
+}.ifEmpty { listOf("hiçbir grup") }.joinToString(", ")
+
 private fun describeWindow(window: TimeWindow, policy: Policy): String {
     if (!window.enabled) return "kapalı"
-    val scope = if (window.wholePhone) {
-        "tüm telefon"
-    } else {
-        window.groupIds.mapNotNull { policy.group(it)?.name }.ifEmpty { listOf("hiçbir grup") }.joinToString(", ")
-    }
-    return "${formatWindow(window)}, $scope"
+    return "${formatHours(window)}, ${describeWindowEffect(window, policy)}"
 }
 
 private fun MutableList<String>.addSetChanges(

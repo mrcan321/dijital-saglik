@@ -4,11 +4,10 @@ import java.time.Instant
 
 /**
  * Yönetici cevap vermediyse günde bir kez [AUTO_GRANT_MINUTES] dakika açılır. Şu an açılması gereken
- * isteği döner. Saat kilidi veya anlık kilit sürerken açılmaz; kilit aynı gün içinde biterse sıra yeniden gelir.
+ * isteği döner. Saat kilidi, anlık kilit veya mola sürerken açılmaz; kilit aynı gün içinde biterse sıra yeniden gelir.
  */
 fun autoGrantCandidate(
     now: Instant,
-    policy: Policy,
     evaluation: Evaluation,
     requests: List<SupervisionRequest>,
     /** Telefonda ayrıca saklanan son otomatik açılış günü ([UsageDay.key]). */
@@ -18,7 +17,7 @@ fun autoGrantCandidate(
     if (lastAutoGrantDay == day.key) return null
     if (requests.any { r -> r.autoGrantedAtMillis?.let { Instant.ofEpochMilli(it) in day } == true }) return null
 
-    val waitMillis = policy.noAnswerWaitMinutes * MILLIS_PER_MINUTE
+    val waitMillis = evaluation.policy.noAnswerWaitMinutes * MILLIS_PER_MINUTE
     return requests
         .filter {
             it.kind.isExtra && it.status == RequestStatus.PENDING && it.target != null &&
@@ -26,11 +25,12 @@ fun autoGrantCandidate(
                 now.toEpochMilli() - it.createdAtMillis >= waitMillis
         }
         .sortedBy { it.createdAtMillis }
-        .firstOrNull { !isLocked(it.target!!, policy, evaluation) }
+        .firstOrNull { !isLocked(it.target!!, evaluation.policy, evaluation) }
 }
 
 private fun isLocked(target: TimeTarget, policy: Policy, evaluation: Evaluation): Boolean =
-    evaluation.lockActive ||
+    evaluation.lockActive || evaluation.breakUntil != null ||
+        (target.type == TargetType.APP && evaluation.decisions[target.id]?.reasons.orEmpty().any { it is BlockReason.OutsideHours }) ||
         evaluation.activeBlocks.any { block ->
             block.target == target || (block.target.type == TargetType.GROUP && target.type == TargetType.APP &&
                 target.id in policy.group(block.target.id)?.packages.orEmpty())

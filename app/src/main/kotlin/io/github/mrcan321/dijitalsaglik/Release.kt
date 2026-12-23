@@ -54,6 +54,18 @@ class RescueReceiver : BroadcastReceiver() {
     }
 }
 
+/**
+ * Yönetici uygulama yüklemeyi kapattıysa `adb install` da reddedilir. `telefon.sh guncelle` önce bunu çağırır.
+ * Kısıtlama, güncellenen uygulama yeniden başlayınca kendiliğinden geri gelir. [RescueReceiver] gibi ayrı süreçte
+ * çalışır: bozuk bir sürümün üzerine sağlamı da yüklenebilmelidir.
+ */
+class AllowUpdateReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        Protection(context).setInstallsBlocked(false)
+        resultData = "Guncelleme yuklenebilir"
+    }
+}
+
 /** @return yöneticiye giden bildirim sunucuya ulaştıysa true */
 suspend fun release(app: App, reason: EventType): Boolean {
     val notified = try {

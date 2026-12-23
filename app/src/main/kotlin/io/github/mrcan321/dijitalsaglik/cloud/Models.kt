@@ -50,6 +50,8 @@ data class Ack(
     val internetCut: String? = null,
     /** Yetişkin filtresi çalışıyor mu? `null`: istenmiyor. */
     val filterWorks: Boolean? = null,
+    /** Bildirim sessizliği ve renksiz ekran için gereken erişim açık mı? `null`: gerekmiyor. */
+    val modesWork: Boolean? = null,
 )
 
 data class Message(val id: String, val fromManager: Boolean, val text: String, val atMillis: Long)
@@ -101,7 +103,7 @@ internal fun DocumentSnapshot.toDevice() = DeviceDoc(
         Ack(
             it["lock"] as? String, it["ring"] as? String, it["ringStopped"] as? String, it["opened"] as? String,
             it["sos"] as? String, (it["sosAtMillis"] as? Number)?.toLong(),
-            it["internetCut"] as? String, it["filterWorks"] as? Boolean,
+            it["internetCut"] as? String, it["filterWorks"] as? Boolean, it["modesWork"] as? Boolean,
         )
     },
     consent = getLong("consent")?.toInt() ?: 0,
@@ -109,7 +111,7 @@ internal fun DocumentSnapshot.toDevice() = DeviceDoc(
 
 internal fun Ack.toMap() = mapOf(
     "lock" to lock, "ring" to ring, "ringStopped" to ringStopped, "opened" to opened, "sos" to sos, "sosAtMillis" to sosAtMillis,
-    "internetCut" to internetCut, "filterWorks" to filterWorks,
+    "internetCut" to internetCut, "filterWorks" to filterWorks, "modesWork" to modesWork,
 )
 
 /** @param jpeg silinmiş veya hiç gelmemişse `null` */

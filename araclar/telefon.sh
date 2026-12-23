@@ -60,10 +60,24 @@ kur() {
     if ! yetkili_mi; then "$ADB" shell dpm set-device-owner "$YONETICI"; fi
     # Süre ölçümü için gereken izin; elle açmak gerekmesin.
     "$ADB" shell appops set "$PAKET" android:get_usage_stats allow
+    modlara_izin_ver
     # Kilit ve mesajlar telefon boştayken de gecikmeden gelsin.
     "$ADB" shell dumpsys deviceidle whitelist "+$PAKET" >/dev/null
     "$ADB" shell am start -n "$PAKET/.ui.MainActivity" >/dev/null
     echo "Kurulum tamam. Telefondaki kodu yöneticinin telefonuna yaz, sonra hesaplarını geri ekle."
+}
+
+# Bildirim sessizliği ve renksiz ekran "Rahatsız Etme" erişimi ister; Device Owner'a kendiliğinden verilmez.
+modlara_izin_ver() {
+    "$ADB" shell cmd notification allow_dnd "$PAKET" >/dev/null
+}
+
+# Yönetici uygulama yüklemeyi kapattıysa adb install da reddedilir; uygulamadan kısa süreliğine izin istenir.
+guncelle() {
+    local apk; apk=$(apk_yolu "${1:-}")
+    if yetkili_mi; then "$ADB" shell am broadcast -n "$PAKET/.AllowUpdateReceiver" >/dev/null || true; fi
+    "$ADB" install -r -t "$apk"
+    if yetkili_mi; then modlara_izin_ver; fi
 }
 
 durum() {
@@ -101,7 +115,7 @@ acil_cikis() {
 case ${1:-} in
     hesaplar) hesaplar ;;
     kur) kur "${2:-}" ;;
-    guncelle) "$ADB" install -r -t "$(apk_yolu "${2:-}")" ;;
+    guncelle) guncelle "${2:-}" ;;
     durum) durum ;;
     cikis) cikis ;;
     acil-cikis) acil_cikis "${2:-}" ;;

@@ -215,7 +215,7 @@ class PlacesTest {
         assertEquals(setOf(WHATSAPP), result.blockedPackages)
         assertEquals(null, result.totalLimitMillis)
         assertTrue(result.activeWindows.isEmpty())
-        val warnings = dueWarnings(at(MON, "08:57"), IST, policy, result.copy(activeWindows = emptyList()), setOf(INSTA), emptyMap())
+        val warnings = dueWarnings(at(MON, "08:57"), IST, result.copy(activeWindows = emptyList()), setOf(INSTA), emptyMap())
         assertTrue(warnings.warnings.isEmpty())
     }
 
@@ -229,8 +229,8 @@ class PlacesTest {
             "i", RequestKind.EXTRA_TIME, createdAtMillis = noon.minusSeconds(3_600).toEpochMilli(), target = TimeTarget(TargetType.APP, INSTA),
         )
         val policy = base.copy(places = listOf(place))
-        assertEquals(null, autoGrantCandidate(noon, policy, evaluate(place), listOf(waiting), null))
-        assertEquals("i", autoGrantCandidate(noon, policy, evaluate(place, there = false), listOf(waiting), null)?.id)
+        assertEquals(null, autoGrantCandidate(noon, evaluate(place), listOf(waiting), null))
+        assertEquals("i", autoGrantCandidate(noon, evaluate(place, there = false), listOf(waiting), null)?.id)
     }
 
     @Test

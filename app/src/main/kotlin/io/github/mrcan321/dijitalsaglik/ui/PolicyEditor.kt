@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.mrcan321.dijitalsaglik.core.AppCategory
 import io.github.mrcan321.dijitalsaglik.core.AppEntry
 import io.github.mrcan321.dijitalsaglik.core.AppGroup
 import io.github.mrcan321.dijitalsaglik.core.AppKind
@@ -49,15 +50,20 @@ import io.github.mrcan321.dijitalsaglik.core.TargetType
 import io.github.mrcan321.dijitalsaglik.core.TimeTarget
 import io.github.mrcan321.dijitalsaglik.core.TimeWindow
 import io.github.mrcan321.dijitalsaglik.core.WeekLimit
+import io.github.mrcan321.dijitalsaglik.core.approve
+import io.github.mrcan321.dijitalsaglik.core.describeWindowEffect
+import io.github.mrcan321.dijitalsaglik.core.disapprove
 import io.github.mrcan321.dijitalsaglik.core.formatClock
+import io.github.mrcan321.dijitalsaglik.core.formatHours
 import io.github.mrcan321.dijitalsaglik.core.formatLimit
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
 import io.github.mrcan321.dijitalsaglik.core.formatOpeningLimit
 import io.github.mrcan321.dijitalsaglik.core.formatWarnings
-import io.github.mrcan321.dijitalsaglik.core.formatWindow
 import io.github.mrcan321.dijitalsaglik.core.isAlwaysOpen
+import io.github.mrcan321.dijitalsaglik.core.isApproved
 import io.github.mrcan321.dijitalsaglik.core.isOpenInLock
 import io.github.mrcan321.dijitalsaglik.core.shortDayName
+import io.github.mrcan321.dijitalsaglik.core.withAutoGroups
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
 import java.time.DayOfWeek
 import java.util.UUID
@@ -82,16 +88,24 @@ fun LazyListScope.policyEditor(
     val labels = apps.associate { it.packageName to it.label }
     fun label(pkg: String) = labels[pkg] ?: pkg
     val limitable = apps.filter { it.kind != AppKind.CORE && it.kind != AppKind.PHONE }
+    val filled = policy.withAutoGroups(apps.map { it.toEntry() })
 
     item { TopicChips(topic, onTopic) }
     when (topic) {
         RuleTopic.TIME -> {
+            item { TemplateSection(policy, ::label, onChange) }
             item { TotalSection(policy, onChange) }
-            item { GroupsSection(policy, limitable, onChange) }
+            item { GroupsSection(policy, filled, limitable, onChange) }
             item { AppLimitsSection(policy, limitable, ::label, onChange) }
             item { OpeningLimitsSection(policy, limitable, ::label, onChange) }
+            item { BreakSection(policy, onChange) }
         }
-        RuleTopic.HOURS -> item { WindowsSection(policy, onChange) }
+        RuleTopic.HOURS -> {
+            item { WindowsSection(policy, onChange) }
+            item { AppHoursSection(policy, limitable, ::label, onChange) }
+            item { GraySection(policy, onChange) }
+            item { HolidaySection(policy, onChange) }
+        }
         RuleTopic.APPS -> {
             if (apps.any { !it.preinstalled }) item { NewAppsSection(policy, apps.filter { !it.preinstalled }, onChange) }
             item { BlockedSection(policy, limitable, ::label, onChange) }
@@ -100,7 +114,10 @@ fun LazyListScope.policyEditor(
         }
         RuleTopic.EARN -> item { EarnSection(policy, limitable, ::label, onChange) }
         RuleTopic.WEB -> item { WebSection(policy, apps, ::label, onChange) }
-        RuleTopic.PHONE -> item { AlertsSection(policy, onChange) }
+        RuleTopic.PHONE -> {
+            item { PhoneSettingsSection(policy, onChange) }
+            item { AlertsSection(policy, onChange) }
+        }
     }
 }
 
@@ -156,20 +173,13 @@ private fun TotalSection(policy: Policy, onChange: (Policy) -> Unit) {
     }
     if (editWarnings) WarningsDialog(policy.warnMinutes, { editWarnings = false }) { onChange(policy.copy(warnMinutes = it)) }
     if (editWait) {
-        AlertDialog(
-            onDismissRequest = { editWait = false },
-            title = { Text("Ne kadar beklensin?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Bu süre içinde cevap gelmezse günde bir kez 5 dakika kendiliğinden açılır.")
-                    MinuteChoice(policy.noAnswerWaitMinutes, listOf(10, 20, 30, 60, 120)) {
-                        onChange(policy.copy(noAnswerWaitMinutes = it))
-                        editWait = false
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { editWait = false }) { Text("Kapat") } },
-        )
+        ChoiceDialog("Ne kadar beklensin?", { editWait = false }) {
+            Text("Bu süre içinde cevap gelmezse günde bir kez 5 dakika kendiliğinden açılır.")
+            MinuteChoice(policy.noAnswerWaitMinutes, listOf(10, 20, 30, 60, 120)) {
+                onChange(policy.copy(noAnswerWaitMinutes = it))
+                editWait = false
+            }
+        }
     }
 }
 
@@ -192,13 +202,15 @@ private fun WarningsDialog(selected: List<Int>, onDismiss: () -> Unit, onChange:
     confirmButton = { TextButton(onClick = onDismiss) { Text("Tamam") } },
 )
 
+/** @param filled kendiliğinden dolan grupları uygulamalarla doldurulmuş kurallar; yalnızca göstermek için */
 @Composable
-private fun GroupsSection(policy: Policy, apps: List<InstalledApp>, onChange: (Policy) -> Unit) {
+private fun GroupsSection(policy: Policy, filled: Policy, apps: List<InstalledApp>, onChange: (Policy) -> Unit) {
     var editing by remember { mutableStateOf<AppGroup?>(null) }
     Section("Gruplar") {
         if (policy.groups.isEmpty()) Note("Birkaç uygulamaya ortak süre ver. Örneğin tüm sosyal medya için toplam 1 saat.")
         policy.groups.forEach { group ->
-            SettingRow(group.name, formatLimit(group.limit), detail = "${group.packages.size} uygulama") { editing = group }
+            val count = "${filled.group(group.id)?.packages.orEmpty().size} uygulama"
+            SettingRow(group.name, formatLimit(group.limit), detail = if (group.auto == null) count else "$count, kendiliğinden dolar") { editing = group }
         }
         AddButton("Grup ekle") { editing = AppGroup(UUID.randomUUID().toString(), "", emptySet(), WeekLimit.everyDay(60)) }
     }
@@ -245,9 +257,11 @@ private fun GroupDialog(
     var draft by remember { mutableStateOf(group) }
     var picking by remember { mutableStateOf(false) }
     var limiting by remember { mutableStateOf(false) }
+    val ofCategory = apps.filter { it.kind == AppKind.NORMAL && it.category != null && it.category == draft.auto }.mapTo(HashSet()) { it.packageName }
+    val members = draft.packages + ofCategory - draft.excluded
     when {
-        picking -> AppPicker("Gruptaki uygulamalar", apps, draft.packages, onDismiss = { picking = false }) {
-            draft = draft.copy(packages = it)
+        picking -> AppPicker("Gruptaki uygulamalar", apps, members, onDismiss = { picking = false }) {
+            draft = draft.copy(packages = it - ofCategory, excluded = ofCategory - it)
             picking = false
         }
         limiting -> WeekLimitDialog("Grup süresi", draft.limit, { limiting = false }) { draft = draft.copy(limit = it) }
@@ -255,20 +269,25 @@ private fun GroupDialog(
             onDismissRequest = onDismiss,
             title = { Text(if (isNew) "Yeni grup" else "Grubu düzenle") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         draft.name,
                         { draft = draft.copy(name = it) },
                         label = { Text("Grubun adı") },
                         singleLine = true,
                     )
-                    SettingRow("Uygulamalar", "${draft.packages.size} seçili") { picking = true }
+                    CategoryChips(draft.auto) { category ->
+                        // Kullanıcı ayrı bir ad yazmadıysa grup türünün adını alır.
+                        val unnamed = draft.name.isBlank() || draft.name == draft.auto?.title
+                        draft = draft.copy(auto = category, excluded = emptySet(), name = if (unnamed) category?.title.orEmpty() else draft.name)
+                    }
+                    SettingRow("Uygulamalar", "${members.size} seçili") { picking = true }
                     SettingRow("Süre", formatLimit(draft.limit)) { limiting = true }
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = draft.name.isNotBlank() && draft.packages.isNotEmpty(),
+                    enabled = draft.name.isNotBlank() && (draft.auto != null || draft.packages.isNotEmpty()),
                     onClick = { onSave(draft.copy(name = draft.name.trim())); onDismiss() },
                 ) { Text("Tamam") }
             },
@@ -277,6 +296,17 @@ private fun GroupDialog(
                 TextButton(onClick = onDismiss) { Text("Vazgeç") }
             },
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CategoryChips(selected: AppCategory?, onSelect: (AppCategory?) -> Unit) = Column {
+    Note("Şu türdeki uygulamalar kendiliğinden girsin:")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AppCategory.entries.forEach { category ->
+            FilterChip(category == selected, { onSelect(category.takeIf { it != selected }) }, { Text(category.title) })
+        }
     }
 }
 
@@ -339,11 +369,10 @@ private fun WindowsSection(policy: Policy, onChange: (Policy) -> Unit) {
     Section("Saat kilitleri") {
         if (policy.windows.isEmpty()) Note("Gece, ders veya iş saatinde uygulamaları kapat.")
         policy.windows.forEach { window ->
-            val scope = if (window.wholePhone) "Tüm telefon" else window.groupIds.mapNotNull { policy.group(it)?.name }.joinToString(", ")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).clickable { editing = window }.padding(vertical = 4.dp)) {
                     Text(window.name, style = MaterialTheme.typography.bodyLarge)
-                    Note("${formatWindow(window)}\n$scope")
+                    Note("${formatHours(window)}\n${describeWindowEffect(window, policy).replaceFirstChar { it.uppercase(TURKISH) }}")
                 }
                 Switch(window.enabled, onCheckedChange = { on -> onChange(policy.withWindow(window.copy(enabled = on))) })
             }
@@ -371,7 +400,6 @@ private fun Policy.withWindow(window: TimeWindow): Policy =
         copy(windows = windows + window)
     }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WindowDialog(
     window: TimeWindow,
@@ -401,15 +429,7 @@ private fun WindowDialog(
                     label = { Text("Adı, örneğin Gece veya Ders") },
                     singleLine = true,
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    (1..7).forEach { day ->
-                        FilterChip(
-                            selected = day in draft.days,
-                            onClick = { draft = draft.copy(days = if (day in draft.days) draft.days - day else draft.days + day) },
-                            label = { Text(shortDayName(day)) },
-                        )
-                    }
-                }
+                DayChips(draft.days) { draft = draft.copy(days = it) }
                 SettingRow("Başlangıç", formatClock(draft.startMinute)) { picking = "start" }
                 SettingRow("Bitiş", formatClock(draft.endMinute)) { picking = "end" }
                 if (draft.endMinute <= draft.startMinute) Note("Ertesi gün biter.")
@@ -426,6 +446,8 @@ private fun WindowDialog(
                         }
                     }
                 }
+                CheckRow("Bildirimler sussun, aramalar çalsın", draft.quiet) { draft = draft.copy(quiet = !draft.quiet) }
+                CheckRow("Kamera kapansın", draft.cameraOff) { draft = draft.copy(cameraOff = !draft.cameraOff) }
             }
         },
         confirmButton = {
@@ -482,10 +504,10 @@ private fun NewAppsSection(policy: Policy, apps: List<InstalledApp>, onChange: (
     Section("Sonradan yüklenenler") {
         Note("Kapalı olanlar sen onaylayana kadar açılmaz.")
         apps.forEach { app ->
-            val approved = app.packageName in policy.approvedApps
-            SwitchRow(app.label, approved, app.packageName) { on ->
-                onChange(policy.copy(approvedApps = if (on) policy.approvedApps + app.packageName else policy.approvedApps - app.packageName))
-            }
+            val trialEnd = policy.trialApps[app.packageName]?.takeIf { app.packageName !in policy.approvedApps }
+            val on = policy.isApproved(app.toEntry(), System.currentTimeMillis())
+            val detail = trialEnd?.let { if (on) "Deneniyor, ${dateTime(it)} olunca yeniden sorulur." else "Denemesi bitti." }
+            SwitchRow(app.label, on, app.packageName, detail) { onChange(if (it) policy.approve(app.packageName) else policy.disapprove(app.packageName)) }
         }
     }
 }
@@ -497,6 +519,9 @@ private fun BlockedSection(policy: Policy, apps: List<InstalledApp>, label: (Str
         if (policy.blockedApps.isEmpty()) Note("Buraya eklenen uygulama hiçbir gün açılmaz.")
         policy.blockedApps.sortedBy(label).forEach { UsageRow(label(it), "", it) }
         AddButton("Listeyi değiştir") { picking = true }
+        SwitchRow("Simgeleri de gizle", policy.hideBlocked, detail = "Kapalı uygulama ana ekrandan kaybolur. Listeden çıkarınca geri gelir.") {
+            onChange(policy.copy(hideBlocked = it))
+        }
     }
     if (picking) {
         AppPicker("Tümüyle kapalı", apps, policy.blockedApps, onDismiss = { picking = false }) {

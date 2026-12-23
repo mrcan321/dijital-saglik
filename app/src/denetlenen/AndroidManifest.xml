@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- Bildirim sessizliği ve renksiz ekran -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.SEND_SMS" />
 
@@ -92,6 +94,11 @@
         -->
         <receiver
             android:name=".RescueReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:process=":kurtarma" />
+        <receiver
+            android:name=".AllowUpdateReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP"
             android:process=":kurtarma" />

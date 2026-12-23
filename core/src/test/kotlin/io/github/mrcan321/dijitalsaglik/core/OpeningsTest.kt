@@ -117,8 +117,8 @@ class OpeningsTest {
         val pending = request(null, RequestStatus.PENDING).copy(decidedAtMillis = null)
         val now = at(MON, "12:00")
         val evaluation = evaluate(now, opened(3))
-        assertEquals(pending, autoGrantCandidate(now, policy, evaluation, listOf(pending), null))
-        assertNull(autoGrantCandidate(now, policy, evaluation, listOf(pending), evaluation.day.key))
+        assertEquals(pending, autoGrantCandidate(now, evaluation, listOf(pending), null))
+        assertNull(autoGrantCandidate(now, evaluation, listOf(pending), evaluation.day.key))
 
         val granted = listOf(pending.copy(autoGrantedAtMillis = now.toEpochMilli())).grantsFor(evaluation.day)
         assertEquals(minutes(5), evaluate(now, opened(3), grants = granted).decisions.getValue(INSTA).remainingMillis)
@@ -138,7 +138,7 @@ class OpeningsTest {
         val now = Instant.ofEpochMilli(usage.last().endMillis)
         val quiet = policy.copy(warnMinutes = emptyList())
         fun check(usage: List<UsageInterval>, shown: Map<String, Int>) =
-            dueWarnings(now, IST, quiet, evaluate(now, usage, quiet, foreground = setOf(INSTA)), setOf(INSTA), shown)
+            dueWarnings(now, IST, evaluate(now, usage, quiet, foreground = setOf(INSTA)), setOf(INSTA), shown)
 
         assertEquals(emptyList(), check(usage.drop(1), emptyMap()).warnings)
         val first = check(usage, emptyMap())

@@ -104,7 +104,7 @@ class ControlTest {
             "r", RequestKind.EXTRA_TIME, createdAtMillis = at(MON, "11:00").toEpochMilli(), target = TimeTarget(TargetType.APP, INSTA),
         )
         fun candidate(control: RemoteControl) =
-            autoGrantCandidate(noon, policy, evaluate(control, policy), listOf(request), lastAutoGrantDay = null)
+            autoGrantCandidate(noon, evaluate(control, policy), listOf(request), lastAutoGrantDay = null)
         assertEquals(request, candidate(RemoteControl()))
         assertNull(candidate(RemoteControl(lock())))
         val block = InstantBlock("b", TimeTarget(TargetType.GROUP, SOCIAL.id), "", 0)

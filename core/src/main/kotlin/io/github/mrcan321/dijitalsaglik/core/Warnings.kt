@@ -17,6 +17,15 @@ sealed interface TimeWarning {
         override val key get() = "window:${window.id}"
     }
 
+    data class BreakStarting(val remainingMillis: Long, val breakMinutes: Int, override val isLast: Boolean) : TimeWarning {
+        override val key get() = "break"
+    }
+
+    /** Uygulama kendi saatlerinin sonuna geldi. */
+    data class HoursEnding(val packageName: String, val endsAt: Instant, override val isLast: Boolean) : TimeWarning {
+        override val key get() = "hours:$packageName"
+    }
+
     /** Uygulama bugünkü son açma hakkıyla açıldı; çıkınca kapanır. */
     data class LastOpening(val packageName: String) : TimeWarning {
         override val key get() = "openings:$packageName"
@@ -35,11 +44,11 @@ data class WarningResult(val warnings: List<TimeWarning>, val shown: Map<String,
 fun dueWarnings(
     now: Instant,
     zone: ZoneId,
-    policy: Policy,
     evaluation: Evaluation,
     foreground: Set<String>,
     shown: Map<String, Int>,
 ): WarningResult {
+    val policy = evaluation.policy
     val next = HashMap(shown)
     val warnings = ArrayList<TimeWarning>()
     // Açma hakkı dakikayla ilgili değildir, süre uyarıları kapalıyken de söylenir.
@@ -74,7 +83,15 @@ fun dueWarnings(
             check("app:$pkg", decision.remainingMillis) { TimeWarning.AppEnding(pkg, decision.remainingMillis!!, it) }
         }
     }
-    if (!evaluation.limitsOff) policy.windows.forEach { window ->
+    if (foreground.any { evaluation.decisions[it]?.blocked == false && it !in evaluation.alwaysOpenPackages }) {
+        val left = evaluation.untilBreakMillis
+        check("break", left) { TimeWarning.BreakStarting(left!!, policy.breaks!!.minutes, it) }
+    }
+    if (!evaluation.limitsOff) foreground.filter { evaluation.decisions[it]?.blocked == false }.forEach { pkg ->
+        val end = policy.appHours[pkg]?.mapNotNull { it.activeUntil(now, zone) }?.maxOrNull() ?: return@forEach
+        check("hours:$pkg", end.toEpochMilli() - now.toEpochMilli()) { TimeWarning.HoursEnding(pkg, end, it) }
+    }
+    if (evaluation.activePlaces.none { it.limitsOff }) policy.windows.forEach { window ->
         val affected = foreground.any { pkg ->
             if (window.wholePhone) {
                 evaluation.decisions[pkg] != null && pkg !in evaluation.alwaysOpenPackages
@@ -83,7 +100,7 @@ fun dueWarnings(
             }
         }
         if (!affected || evaluation.activeWindows.any { it.window.id == window.id }) return@forEach
-        val start = window.nextStart(now, zone) ?: return@forEach
+        val start = window.next(now, zone)?.takeUnless { policy.windowsOffOn(it.date) }?.start ?: return@forEach
         check("window:${window.id}", start.toEpochMilli() - now.toEpochMilli()) { TimeWarning.WindowStarting(window, start, it) }
     }
     return WarningResult(warnings, next)

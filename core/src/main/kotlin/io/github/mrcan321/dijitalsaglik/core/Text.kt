@@ -1,5 +1,7 @@
 package io.github.mrcan321.dijitalsaglik.core
 
+import java.time.LocalDate
+
 /** 95 -> "1 sa 35 dk" */
 fun formatMinutes(minutes: Int): String {
     val h = minutes / 60
@@ -60,5 +62,26 @@ private fun formatWeek(limit: WeekLimit?, format: (Int) -> String): String {
     return byValue.entries.joinToString(", ") { (value, days) -> "${formatDays(days.toSet())} ${one(value)}" }
 }
 
-fun formatWindow(window: TimeWindow): String =
-    "${formatDays(window.days)} ${formatClock(window.startMinute)}-${formatClock(window.endMinute)}"
+/** "hafta içi 17.00-19.00" */
+fun formatHours(hours: Schedule): String =
+    "${formatDays(hours.days)} ${formatClock(hours.startMinute)}-${formatClock(hours.endMinute)}"
+
+fun formatAppHours(hours: List<Hours>?): String = if (hours.isNullOrEmpty()) "her zaman" else hours.joinToString(", ", transform = ::formatHours)
+
+/** "45 dk kullanınca 5 dk" */
+fun formatBreak(rule: BreakRule?): String =
+    if (rule == null) "yok" else "${formatMinutes(rule.afterMinutes)} kullanınca ${formatMinutes(rule.minutes)}"
+
+private val MONTHS = listOf("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık")
+
+/** "25 Ocak" */
+fun formatDate(date: LocalDate): String = "${date.dayOfMonth} ${MONTHS[date.monthValue - 1]}"
+
+/** "25 Ocak - 5 Şubat, sınırlar durur" */
+fun formatHoliday(holiday: Holiday?): String {
+    if (holiday == null) return "yok"
+    val from = LocalDate.parse(holiday.from)
+    val to = LocalDate.parse(holiday.to)
+    val dates = if (from == to) formatDate(from) else "${formatDate(from)} - ${formatDate(to)}"
+    return "$dates, ${if (holiday.limitsOff) "süre ve saat kuralları durur" else "süreler ${formatMinutes(holiday.extraMinutes)} uzar"}"
+}

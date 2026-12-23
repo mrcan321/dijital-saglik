@@ -9,6 +9,8 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
@@ -16,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,21 +49,27 @@ import io.github.mrcan321.dijitalsaglik.App
 import io.github.mrcan321.dijitalsaglik.GuardService
 import io.github.mrcan321.dijitalsaglik.cloud.DeviceDoc
 import io.github.mrcan321.dijitalsaglik.cloud.ManagerWatcher
+import io.github.mrcan321.dijitalsaglik.core.MILLIS_PER_DAY
 import io.github.mrcan321.dijitalsaglik.core.Policy
 import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RequestKind
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
+import io.github.mrcan321.dijitalsaglik.core.approve
 import io.github.mrcan321.dijitalsaglik.core.describe
 import io.github.mrcan321.dijitalsaglik.core.describeEarnRule
+import io.github.mrcan321.dijitalsaglik.core.describePhoneRules
 import io.github.mrcan321.dijitalsaglik.core.describePlace
 import io.github.mrcan321.dijitalsaglik.core.describePolicyChanges
+import io.github.mrcan321.dijitalsaglik.core.describeWindowEffect
+import io.github.mrcan321.dijitalsaglik.core.formatAppHours
+import io.github.mrcan321.dijitalsaglik.core.formatHours
 import io.github.mrcan321.dijitalsaglik.core.formatLimit
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
 import io.github.mrcan321.dijitalsaglik.core.formatOpeningLimit
-import io.github.mrcan321.dijitalsaglik.core.formatWindow
 import io.github.mrcan321.dijitalsaglik.core.isActive
 import io.github.mrcan321.dijitalsaglik.core.isExtra
+import io.github.mrcan321.dijitalsaglik.core.tryUntil
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -331,6 +340,7 @@ private fun PendingRequest(app: App, deviceId: String, request: SupervisionReque
     val scope = rememberCoroutineScope()
     var minutes by rememberSaveable(request.id) { mutableIntStateOf(request.requestedMinutes ?: 15) }
     var openings by rememberSaveable(request.id) { mutableIntStateOf(request.requestedOpenings ?: 3) }
+    var trialDays by rememberSaveable(request.id) { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -353,13 +363,13 @@ private fun PendingRequest(app: App, deviceId: String, request: SupervisionReque
     val proposed = remember(request.proposedPolicy, policy) {
         // Öneri hazırlanırken verilmiş uygulama onayları geri alınmasın.
         request.proposedPolicy?.let { runCatching { Policy.fromJson(it) }.getOrNull() }
-            ?.let { it.copy(approvedApps = policy?.approvedApps ?: it.approvedApps) }
+            ?.let { it.copy(approvedApps = policy?.approvedApps ?: it.approvedApps, trialApps = policy?.trialApps ?: it.trialApps) }
     }
     val title = when (request.kind) {
         RequestKind.EXTRA_TIME -> "${request.label} için ${formatMinutes(request.requestedMinutes ?: 0)} istiyor"
         RequestKind.EXTRA_OPENINGS -> "${request.label} için ${request.requestedOpenings ?: 0} açma daha istiyor"
         RequestKind.RULE_PROPOSAL -> "Kural değişikliği öneriyor"
-        RequestKind.APP_APPROVAL -> "${request.label} yüklendi"
+        RequestKind.APP_APPROVAL -> if (request.reason.isEmpty()) "${request.label} yüklendi" else "${request.label} yeniden onay bekliyor"
         RequestKind.TASK -> "${request.label} yapıldı"
     }
     Section(title, highlight = true) {
@@ -382,7 +392,10 @@ private fun PendingRequest(app: App, deviceId: String, request: SupervisionReque
                 if (changes.isEmpty()) Note("Şu anki kurallarla arasında fark yok.")
                 changes.forEach { Text("• $it") }
             }
-            RequestKind.APP_APPROVAL -> Text("Sen onaylayana kadar kilitli.")
+            RequestKind.APP_APPROVAL -> {
+                Text("Sen onaylayana kadar kilitli. Denemede süre bitince yeniden sorulur.")
+                TrialChoice(trialDays) { trialDays = it }
+            }
             RequestKind.TASK -> {
                 TaskPhoto(app, deviceId, request.id)
                 Text("Kaç dakika kazansın?")
@@ -399,8 +412,14 @@ private fun PendingRequest(app: App, deviceId: String, request: SupervisionReque
                         RequestKind.EXTRA_TIME, RequestKind.TASK -> decide(true, granted = minutes)
                         RequestKind.EXTRA_OPENINGS -> decide(true, grantedOpenings = openings)
                         RequestKind.RULE_PROPOSAL -> decide(true, newPolicy = proposed)
-                        RequestKind.APP_APPROVAL ->
-                            decide(true, newPolicy = policy!!.copy(approvedApps = policy.approvedApps + request.packageName!!))
+                        RequestKind.APP_APPROVAL -> decide(
+                            true,
+                            newPolicy = if (trialDays == 0) {
+                                policy!!.approve(request.packageName!!)
+                            } else {
+                                policy!!.tryUntil(request.packageName!!, System.currentTimeMillis() + trialDays * MILLIS_PER_DAY)
+                            },
+                        )
                     }
                 },
             ) {
@@ -408,12 +427,21 @@ private fun PendingRequest(app: App, deviceId: String, request: SupervisionReque
                     when (request.kind) {
                         RequestKind.EXTRA_TIME, RequestKind.TASK -> "${formatMinutes(minutes)} ver"
                         RequestKind.EXTRA_OPENINGS -> "$openings açma ver"
+                        RequestKind.APP_APPROVAL -> if (trialDays == 0) "Onayla" else "$trialDays gün denesin"
                         else -> "Onayla"
                     },
                 )
             }
             OutlinedButton(enabled = !busy, onClick = { decide(false) }) { Text("Reddet") }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TrialChoice(selected: Int, onSelect: (Int) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    listOf(0, 1, 3, 7).forEach { days ->
+        FilterChip(days == selected, { onSelect(days) }, { Text(if (days == 0) "Süresiz" else "$days gün") })
     }
 }
 
@@ -427,7 +455,11 @@ private fun RulesSummary(policy: Policy?, labels: Map<String, String>, onEdit: (
     policy.groups.forEach { UsageRow(it.name, "", detail = formatLimit(it.limit)) }
     policy.appLimits.forEach { (pkg, limit) -> UsageRow(labels[pkg] ?: pkg, "", pkg, detail = formatLimit(limit)) }
     policy.openingLimits.forEach { (pkg, limit) -> UsageRow("${labels[pkg] ?: pkg}, açma sayısı", "", pkg, detail = formatOpeningLimit(limit)) }
-    policy.windows.filter { it.enabled }.forEach { UsageRow("${it.name} kilidi", "", detail = formatWindow(it)) }
+    policy.appHours.forEach { (pkg, hours) -> UsageRow("${labels[pkg] ?: pkg}, açık olduğu saatler", "", pkg, detail = formatAppHours(hours)) }
+    policy.windows.filter { it.enabled }.forEach {
+        UsageRow("${it.name} kilidi", "", detail = "${formatHours(it)}, ${describeWindowEffect(it, policy)}")
+    }
+    policy.describePhoneRules().forEach { (title, detail) -> UsageRow(title, "", detail = detail) }
     policy.places.filter { it.hasRules }.forEach { place ->
         UsageRow("${place.name} bölgesinde", "", detail = describePlace(place, policy) { labels[it] ?: it })
     }

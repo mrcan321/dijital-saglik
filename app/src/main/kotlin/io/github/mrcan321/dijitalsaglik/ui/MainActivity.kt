@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -115,6 +116,20 @@ class Navigator(initial: List<Screen>) {
             restore = { Navigator(CoreJson.decodeFromString(serializer, it)) },
         )
     }
+}
+
+/** Geri dönülen ekran bıraktığı gibi açılır (seçili sekme, kaydırma); kapatılan ekranın durumu silinir. */
+@Composable
+private fun KeepingState(nav: Navigator, content: @Composable (Screen) -> Unit) {
+    val holder = rememberSaveableStateHolder()
+    val keys = nav.stack.mapIndexed { index, screen -> "$index-$screen" }
+    var known by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    LaunchedEffect(keys) {
+        (known - keys.toSet()).forEach(holder::removeState)
+        known = ArrayList(keys)
+    }
+    val screen = nav.current
+    holder.SaveableStateProvider(keys.last()) { content(screen) }
 }
 
 class MainActivity : ComponentActivity() {
@@ -224,25 +239,28 @@ private fun Content(app: App, nav: Navigator) {
         ManagingLockedScreen(nav)
         return
     }
-    when (val screen = nav.current) {
-        Screen.MyTime -> MyTimeScreen(app, nav)
-        is Screen.AskTime -> AskTimeScreen(app, nav, screen.target)
-        Screen.ProposeRules -> ProposeRulesScreen(app, nav)
-        Screen.Managed -> ManagedScreen(app, nav)
-        Screen.AddDevice -> AddDeviceScreen(app, nav)
-        is Screen.Device -> DeviceScreen(app, nav, screen.id, screen.tab)
-        is Screen.Messages -> MessagesScreen(app, nav, screen.deviceId)
-        is Screen.Map -> MapScreen(app, nav, screen.deviceId, readOnly = locked)
-        is Screen.EditPlace -> EditPlaceScreen(app, nav, screen.deviceId, screen.placeId)
-        Screen.EnterCode -> EnterCodeScreen(app, nav)
-        is Screen.AskOpenings -> AskOpeningsScreen(app, nav, screen.packageName)
-        Screen.MyActivity -> MyActivityScreen(app, nav)
-        Screen.Earn -> EarnScreen(app, nav)
-        is Screen.EarnQuiz -> EarnQuizScreen(app, nav, screen.ruleId)
-        is Screen.EarnTask -> EarnTaskScreen(app, nav, screen.ruleId)
-        is Screen.AppActivity -> AppActivityScreen(app, nav, screen.deviceId, screen.packageName, screen.view)
-        is Screen.EditRules -> EditRulesScreen(app, nav, screen.deviceId)
+    KeepingState(nav) { screen ->
+        when (screen) {
+            Screen.MyTime -> MyTimeScreen(app, nav)
+            is Screen.AskTime -> AskTimeScreen(app, nav, screen.target)
+            Screen.ProposeRules -> ProposeRulesScreen(app, nav)
+            Screen.Managed -> ManagedScreen(app, nav)
+            Screen.AddDevice -> AddDeviceScreen(app, nav)
+            is Screen.Device -> DeviceScreen(app, nav, screen.id, screen.tab)
+            is Screen.Messages -> MessagesScreen(app, nav, screen.deviceId)
+            is Screen.Map -> MapScreen(app, nav, screen.deviceId, readOnly = locked)
+            is Screen.EditPlace -> EditPlaceScreen(app, nav, screen.deviceId, screen.placeId)
+            Screen.EnterCode -> EnterCodeScreen(app, nav)
+            is Screen.AskOpenings -> AskOpeningsScreen(app, nav, screen.packageName)
+            Screen.MyActivity -> MyActivityScreen(app, nav)
+            Screen.Earn -> EarnScreen(app, nav)
+            is Screen.EarnQuiz -> EarnQuizScreen(app, nav, screen.ruleId)
+            is Screen.EarnTask -> EarnTaskScreen(app, nav, screen.ruleId)
+            is Screen.AppActivity -> AppActivityScreen(app, nav, screen.deviceId, screen.packageName, screen.view)
+            is Screen.EditRules -> EditRulesScreen(app, nav, screen.deviceId)
+        }
     }
+
 }
 
 /** İki rol arasındaki geçiş. Yalnızca yönetici derlemesinde tek rol olduğu için görünmez. */

@@ -60,6 +60,7 @@ data class Grant(
 }
 
 const val MILLIS_PER_MINUTE = 60_000L
+const val MILLIS_PER_DAY = 24 * 60 * MILLIS_PER_MINUTE
 
 /** [day] içinde verilmiş ek süreler. Süre, isteğin yapıldığı değil **onaylandığı** güne yazılır. */
 fun List<SupervisionRequest>.grantsFor(day: UsageDay): List<Grant> = flatMap { request ->
@@ -81,4 +82,14 @@ fun List<SupervisionRequest>.grantsFor(day: UsageDay): List<Grant> = flatMap { r
 fun List<SupervisionRequest>.staleExtras(day: UsageDay): List<SupervisionRequest> = filter {
     it.kind.isExtra && it.status == RequestStatus.PENDING &&
         it.createdAtMillis < day.start.toEpochMilli()
+}
+
+/** Yöneticiye sorulması gereken yeni uygulama mı? Deneme onayı biten uygulama yeniden sorulur, reddedilen sorulmaz. */
+fun Policy.needsApprovalRequest(app: AppEntry, requests: List<SupervisionRequest>, nowMillis: Long): Boolean {
+    if (isApproved(app, nowMillis)) return false
+    val trialEnd = trialApps[app.packageName]
+    return requests.none {
+        it.kind == RequestKind.APP_APPROVAL && it.packageName == app.packageName &&
+            (trialEnd == null || it.createdAtMillis >= trialEnd)
+    }
 }

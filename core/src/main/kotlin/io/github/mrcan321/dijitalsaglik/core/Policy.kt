@@ -32,24 +32,28 @@ data class AppGroup(
     val name: String,
     val packages: Set<String> = emptySet(),
     val limit: WeekLimit = WeekLimit.NONE,
+    /** Doluysa bu türdeki uygulamalar gruba kendiliğinden girer; bkz. [withAutoGroups]. */
+    val auto: AppCategory? = null,
+    /** Kendiliğinden girmesin diye yöneticinin çıkardıkları. */
+    val excluded: Set<String> = emptySet(),
 )
 
-/**
- * Saat aralığı kilidi. [days] aralığın **başladığı** günlerdir (1 = Pazartesi).
- * Bitiş başlangıçtan küçük veya ona eşitse aralık ertesi güne sarkar.
- */
+/** Saat aralığı kilidi. */
 @Serializable
 data class TimeWindow(
     val id: String,
     val name: String,
-    val days: Set<Int>,
-    val startMinute: Int,
-    val endMinute: Int,
+    override val days: Set<Int>,
+    override val startMinute: Int,
+    override val endMinute: Int,
     /** true: her zaman açık olanlar dışında bütün telefon. false: yalnızca [groupIds]. */
     val wholePhone: Boolean = true,
     val groupIds: Set<String> = emptySet(),
-    val enabled: Boolean = true,
-) {
+    override val enabled: Boolean = true,
+    /** Kilit sürerken açık kalan uygulamaların bildirimleri de susar. Aramalar ve alarmlar çalar. */
+    val quiet: Boolean = false,
+    val cameraOff: Boolean = false,
+) : Schedule {
     init {
         require(startMinute in 0 until MINUTES_PER_DAY && endMinute in 0 until MINUTES_PER_DAY)
         require(days.all { it in 1..7 })
@@ -94,12 +98,30 @@ data class Policy(
     val phoneAlerts: Boolean = true,
     val web: WebPolicy = WebPolicy(),
     val earn: EarnPolicy = EarnPolicy(),
+    /** Aralıksız kullanımdan sonra zorunlu mola. */
+    val breaks: BreakRule? = null,
+    /** Yalnızca bu saatlerde açılabilen uygulamalar. */
+    val appHours: Map<String, List<Hours>> = emptyMap(),
+    /** Deneme onayı verilen yeni uygulamalar ve denemenin bittiği an. */
+    val trialApps: Map<String, Long> = emptyMap(),
+    /** Tümüyle kapatılan uygulamalar kilitli durmak yerine ana ekrandan kaybolur. */
+    val hideBlocked: Boolean = false,
+    val installsBlocked: Boolean = false,
+    val uninstallsBlocked: Boolean = false,
+    /** Kamera her zaman kapalı. Belirli saatler için [TimeWindow.cameraOff]. */
+    val cameraOff: Boolean = false,
+    /** Ekranın renksizleştiği saatler. */
+    val grayHours: Hours? = null,
+    val holiday: Holiday? = null,
 ) {
     init {
         require(resetMinute in 0 until MINUTES_PER_DAY)
         require(noAnswerWaitMinutes in 1..MINUTES_PER_DAY)
         require(warnMinutes.all { it in 1..MINUTES_PER_DAY })
     }
+
+    /** Bildirim sessizliği veya renksiz ekran istenmiş; telefonda "Rahatsız Etme" erişimi gerekir. */
+    val usesModes: Boolean get() = grayHours != null || windows.any { it.enabled && it.quiet }
 
     fun group(id: String): AppGroup? = groups.firstOrNull { it.id == id }
 
