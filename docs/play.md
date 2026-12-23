@@ -49,7 +49,7 @@ Aynı projeden çıkan ayrı bir uygulama. Aile sürümü ([README](../README.md
    - Manage policy declarations
 
    Herkese açık yayın izni (Release to production) test dönemi bitince eklenir.
-5. Betiğin sonunda yazan iki satırı gönder. Gizli değiller.
+5. Betiğin sonunda yazan iki satır `.github/workflows/play.yml` içindedir. Gizli değiller. Bağlantıyı aynı dosyadaki iş dener.
 
 Bunlardan sonra sürümleri, test kanallarını, mağaza metinlerini ve görsellerini GitHub yükler. Hesap doğrulama, yasal beyanlar, içerik derecelendirme anketi ve üretim başvurusu Play Console'da elle yapılır; cevapları bu belgeye yazılacak.
 
