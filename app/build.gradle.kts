@@ -73,6 +73,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Robolectric: Android parçalarını (algılayıcı, Device Owner) telefonsuz sınamak için.
+    testOptions { unitTests.isIncludeAndroidResources = true }
+
     lint {
         // Yalnızca aile içinde, ADB ile kurulan bir uygulama; Play Store kuralları geçerli değil.
         disable += setOf("QueryAllPackagesPermission", "BatteryLife", "OldTargetApi")
@@ -101,4 +104,5 @@ dependencies {
     implementation(libs.firebase.firestore)
 
     testImplementation(kotlin("test-junit"))
+    testImplementation(libs.robolectric)
 }

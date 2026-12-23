@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "firebase emulators:exec --only firestore --project demo-dijital-saglik \"node --test test/rules.test.js\""
+    "test": "firebase emulators:exec --only firestore --project demo-dijital-saglik \"node --test test/rules.test.js\"",
+    "telefon": "firebase emulators:exec --only auth,firestore --project demo-dijital-saglik \"node --test telefon/telefon.test.js\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.0",

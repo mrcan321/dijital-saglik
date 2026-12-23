@@ -21,3 +21,4 @@ service-account*.json
 node_modules/
 *-debug.log
 .firebase/
+firebase/telefon-ciktisi/
