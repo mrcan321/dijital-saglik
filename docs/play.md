@@ -1,0 +1,60 @@
+# Google Play sürümü
+
+Aynı projeden çıkan ayrı bir uygulama. Aile sürümü ([README](../README.md)) olduğu gibi kalır: GitHub'dan inen APK'lar, ADB ile kurulum ve ADB çıkışı değişmez. Kural hesabı, Firebase bağlantısı ve ekranlar ortaktır; telefona dokunan katman, izinler ve paket adı ayrıdır.
+
+| | Aile sürümü | Play sürümü |
+|---|---|---|
+| Kimin için | Aile içinde herkes, yetişkinler de birbirini yönetebilir | Yalnızca ebeveyn ve 18 yaşından küçük çocuğu |
+| Kurulum | ADB ile, hesapsız telefona | Play'den, telefonda birkaç izin açılarak |
+| Kilit | Android'in yönetim yetkisi (Device Owner) | Erişilebilirlik izni; kapalı uygulama açılınca kilit ekranı gelir |
+| En eski Android | 15 | 12 |
+| Paket adı | `io.github.mrcan321.dijitalsaglik` | `io.github.mrcan321.dijitalsaglik.ebeveyn` |
+| Firebase projesi | Ailenin projesi | Ayrı proje; ailenin verisi ve kotası karışmaz |
+
+## Play'in kuralları ve karşılığı
+
+| Kural | Uygulamadaki karşılığı |
+|---|---|
+| Takip uygulaması yalnızca ebeveynler veya şirketler içindir; eş gibi birini izlemek izniyle bile yasaktır ([kaynak](https://support.google.com/googleplay/android-developer/answer/9888380)) | Telefon ya ebeveynin ya çocuğundur. Karşılıklı yönetim yoktur. |
+| Manifest'te `isMonitoringTool = child_monitoring` ([kaynak](https://support.google.com/googleplay/android-developer/answer/12955211)) | Vardır. |
+| Sürekli bildirim, belirgin simge, mağaza açıklamasında takibin yazılması ([kaynak](https://support.google.com/googleplay/android-developer/answer/9888380)) | Bildirim koruma sürdükçe durur, metinler açıkça yazar. |
+| Erişilebilirlik izni: uygulama içinde açıklama ve onay, Play'de beyan ve video, mağaza açıklamasında belirtme ([kaynak](https://support.google.com/googleplay/android-developer/answer/10964491)) | Ayrı bir açıklama ekranı vardır. Ekrandaki yazılar okunmaz, yalnızca hangi uygulamanın açıldığına bakılır. |
+| Uygulamanın silinmesini zorlaştırmak yalnızca ebeveyn izin verirse serbesttir ([kaynak](https://support.google.com/googleplay/android-developer/answer/16558241)) | Ebeveynin açtığı ayrı bir anahtardır, başta kapalıdır. |
+| Arka planda konum: aile güvenliği kabul edilen bir kullanımdır; açıklama, beyan ve video ister ([kaynak](https://support.google.com/googleplay/android-developer/answer/9799150)) | Ebeveyn açarsa istenir, önce açıklama gösterilir. |
+| Bütün uygulamaları görme izni: ebeveyn denetimi izinli kullanımlar arasında sayılmamış ([kaynak](https://support.google.com/googleplay/android-developer/answer/10158779)) | İzin alınmaz. Yalnızca simgesi olan uygulamalar görülür, kilitlemek için bu yeterlidir. |
+| SMS gönderme izni çok kısıtlıdır ([kaynak](https://support.google.com/googleplay/android-developer/answer/10208820)) | SMS yoktur, acil durum çağrısı internetten gider. |
+| Yeni uygulamalar Android 16'yı (API 36) hedeflemelidir ([kaynak](https://developer.android.com/google/play/requirements/target-sdk)) | Hedef 36'dır. |
+
+**Bu sürümde olmayanlar:** interneti durdurma, site listesi ve filtreler, VPN engeli, kamerayı ve yüklemeyi kapatma, simge gizleme, SIM uyarısı, SMS ve ADB komutları. Yeni yüklenen uygulama yine onaya kadar kilitlidir.
+
+**Bilinen zayıflık:** izinleri kapatan, güvenli modla açan veya telefonu sıfırlayan biri kilidi aşar. Uygulama bunu engelleyemez, ebeveyne haber verir.
+
+## Play Console'a erişim
+
+Şifre, hesap veya anahtar dosyası paylaşılmaz. Google yalnızca bu deponun `main` dalında çalışan GitHub derlemesini tanır ve ona yalnızca bu uygulama için verdiğin izinleri kullandırır. İstediğin an Play Console'dan kullanıcıyı silerek kapatırsın.
+
+1. **Hesabını doğrula.** [Play Console](https://play.google.com/console) açılışta eksikleri gösterir: kimlik, e-posta, telefon ve Play Console mobil uygulamasıyla gerçek bir Android telefon. Kişisel hesapta yasal adın ve adresin [Google Play'de görünebilir](https://support.google.com/googleplay/android-developer/answer/10841920).
+2. **Uygulamayı oluştur** (Create app). Ad: `Dijital Sağlık: Ebeveyn`. Paket adı: `io.github.mrcan321.dijitalsaglik.ebeveyn`. Dil: Türkçe. Uygulama, ücretsiz. Paket adı [sonradan değişmez ve silinmez](https://support.google.com/googleplay/android-developer/answer/9859152).
+3. **[Google Cloud Shell](https://shell.cloud.google.com)'i aynı hesapla aç** ve çalıştır:
+
+   ```bash
+   git clone https://github.com/mrcan321/dijital-saglik && ./dijital-saglik/araclar/play-erisim.sh
+   ```
+
+4. **Servis hesabını davet et.** Betiğin yazdığı e-postayı [Kullanıcılar ve izinler](https://play.google.com/console/users-and-permissions) sayfasında davet et. Yalnızca bu uygulamayı seç ve şunları işaretle ([izin adları](https://support.google.com/googleplay/android-developer/answer/9844686)):
+   - View app information (read-only)
+   - Release apps to testing tracks
+   - Manage testing tracks and edit tester lists
+   - Manage store presence
+   - Manage policy declarations
+
+   Herkese açık yayın izni (Release to production) test dönemi bitince eklenir.
+5. Betiğin sonunda yazan iki satırı gönder. Gizli değiller.
+
+Bunlardan sonra sürümleri, test kanallarını, mağaza metinlerini ve görsellerini GitHub yükler. Hesap doğrulama, yasal beyanlar, içerik derecelendirme anketi ve üretim başvurusu Play Console'da elle yapılır; cevapları bu belgeye yazılacak.
+
+## Yayın sırası
+
+1. İç test: yükleme ve kurulum denenir.
+2. Kapalı test: Kasım 2023'ten sonra açılmış kişisel hesaplarda [en az 12 kişi, 14 gün kesintisiz](https://support.google.com/googleplay/android-developer/answer/14151465).
+3. Üretim başvurusu ve Google'ın incelemesi.

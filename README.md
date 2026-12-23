@@ -32,7 +32,7 @@ Uygulama gizli çalışmaz. Denetlenen kişi uygulamayı, kurallarını ve kalan
 - Geçici vekil: yönetici, seçtiği yetkileri bir süreliğine başkasına verir. Süre bitince yetki kendiliğinden kalkar.
 - Yöneticiye uyarı: ADB ile çıkış yapıldı, kullanım erişimi kapatıldı, telefondan haber alınamıyor, pil bitmek üzere, SIM değişti, telefon kapatıldı.
 
-Kararların gerekçeleri ve bilinen sınırlar: [docs/tasarim.md](docs/tasarim.md). Özellik özellik verilen kararlar: [docs/yol-haritasi.md](docs/yol-haritasi.md)
+Kararların gerekçeleri ve bilinen sınırlar: [docs/tasarim.md](docs/tasarim.md). Özellik özellik verilen kararlar: [docs/yol-haritasi.md](docs/yol-haritasi.md). Google Play için hazırlanan, yalnızca ebeveyn ve çocuk arasında çalışan sürüm: [docs/play.md](docs/play.md)
 
 ## Gerekenler
 
