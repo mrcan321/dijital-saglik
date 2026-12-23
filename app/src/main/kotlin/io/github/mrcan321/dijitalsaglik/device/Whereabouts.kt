@@ -56,12 +56,17 @@ class Whereabouts(private val app: App) {
     private val executor = Executors.newSingleThreadExecutor()
     private val listener = LocationListener { onLocation(it) }
 
+    @Volatile
     private var mode: Mode? = null
     private var visibleWifi: List<String> = emptyList()
     private var lastScan = 0L
     private var lastPrecise = 0L
     private var lastPublish = 0L
     private var lastRoutePublish = 0L
+
+    /** Silme sürüyorsa veya az önce olmadıysa yenisi bu ana kadar bekler. */
+    @Volatile
+    private var nextErase = 0L
 
     private val scanReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -86,7 +91,10 @@ class Whereabouts(private val app: App) {
             else -> Mode.OFF
         }
         if (wanted != mode) attempt("konum dinleme") { change(wanted) }
-        if (wanted == Mode.OFF) return
+        if (wanted == Mode.OFF) {
+            if (state.mustEraseLocation && now >= nextErase) erase()
+            return
+        }
 
         val places = state.policy.places
         val current = state.presence.forPlaces(places)
@@ -105,9 +113,6 @@ class Whereabouts(private val app: App) {
         locations.removeUpdates(listener)
         if (wanted == Mode.OFF) {
             if (before != null) app.unregisterReceiver(scanReceiver)
-            // Uygulama kapalıyken kapatıldıysa da geride konum kalmasın.
-            val state = app.store.value
-            if (!state.sharesLocation && (before != null || state.lastFix != null || app.store.readRoute() != null)) forget()
             app.protection.dropLocationPermission()
             return
         }
@@ -119,11 +124,22 @@ class Whereabouts(private val app: App) {
         askPrecise()
     }
 
-    /** Konum kapandı: telefondaki ve sunucudaki konumlar silinir. */
-    private fun forget() {
+    /** Konum paylaşımı bitti: telefondaki ve sunucudaki konumlar silinir. İnternet yoksa sonra yeniden denenir. */
+    private fun erase() {
+        nextErase = Long.MAX_VALUE
         app.store.writeRoute(null)
-        app.store.update { it.copy(presence = Presence(), lastFix = null) }
-        app.scope.launch { runCatching { app.cloud.deleteLocations(keepFrom = null) } }
+        app.store.update { it.copy(presence = Presence(), lastFix = null, locationStored = true) }
+        app.scope.launch {
+            try {
+                app.cloud.deleteLocations(keepFrom = null)
+                // Bu arada yeniden açıldıysa yazılan yeni konum da bir gün silinmeli.
+                app.store.update { if (it.sharesLocation) it else it.copy(locationStored = false) }
+                nextErase = 0
+            } catch (e: Exception) {
+                Log.w(TAG, "Konumlar silinemedi, yeniden denenecek", e)
+                nextErase = System.currentTimeMillis() + ERASE_RETRY_MILLIS
+            }
+        }
     }
 
     /** "Şimdi nerede?" */
@@ -149,8 +165,8 @@ class Whereabouts(private val app: App) {
     }
 
     private fun onLocation(location: Location): Unit = attempt("konum") {
-        // Sahte konum uygulamalarıyla yer kuralı aşılamasın.
-        if (location.isMock) return@attempt
+        // Sahte konum uygulamalarıyla yer kuralı aşılamasın. Kapatıldıktan sonra gelen cevap da saklanmaz.
+        if (location.isMock || mode == Mode.OFF) return@attempt
         val now = System.currentTimeMillis()
         val fix = LocationFix(
             GeoPoint(location.latitude, location.longitude),
@@ -229,6 +245,7 @@ class Whereabouts(private val app: App) {
         if (!force && now - lastPublish < PUBLISH_EVERY_MILLIS) return
         val manager = state.managerUid ?: return
         lastPublish = now
+        if (!state.locationStored) app.store.update { it.copy(locationStored = true) }
         app.cloud.publishLocation(
             manager,
             LocationReport(
@@ -268,6 +285,7 @@ class Whereabouts(private val app: App) {
         const val PUBLISH_EVERY_MILLIS = 2 * 60_000L
         const val PUBLISH_IDLE_MILLIS = 30 * 60_000L
         const val ROUTE_PUBLISH_MILLIS = 5 * 60_000L
+        const val ERASE_RETRY_MILLIS = 60_000L
         const val PRECISE_WAIT_MILLIS = 30_000L
         const val PRECISE_EVERY_MILLIS = 5 * 60_000L
 

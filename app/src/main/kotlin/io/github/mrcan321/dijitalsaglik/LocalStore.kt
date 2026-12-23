@@ -83,6 +83,8 @@ data class LocalState(
     val consent: Int = 0,
     val presence: Presence = Presence(),
     val lastFix: LocationFix? = null,
+    /** Sunucuya konum yazıldı ve henüz silinmedi. */
+    val locationStored: Boolean = false,
     val answeredLocateId: String? = null,
     val sos: Sos? = null,
     /** Sunucuya ulaşmış çağrı. */
@@ -115,6 +117,9 @@ data class LocalState(
 
     /** Konum yalnızca yönetici açtıysa ve kişi bunu kabul ettiyse okunur. */
     val sharesLocation: Boolean get() = isSupervised && policy.locationOn && consent >= CONSENT_LOCATION
+
+    /** Konum artık paylaşılmıyor ama telefonda veya sunucuda eskisi duruyor. */
+    val mustEraseLocation: Boolean get() = !sharesLocation && (locationStored || lastFix != null)
 
     /** [day] içinde kazanılan ve tavana sığan süreler. */
     fun earnedOn(day: UsageDay): List<Earned> = (earned + requests.earnedTasks()).within(day, earnRules(day).dailyCapMinutes)

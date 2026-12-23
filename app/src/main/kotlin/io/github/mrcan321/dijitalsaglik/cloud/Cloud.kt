@@ -266,7 +266,7 @@ class Cloud(context: Context) {
         val uid = uid ?: return
         val old = if (keepFrom == null) routes(uid) else routes(uid).whereLessThan(FieldPath.documentId(), keepFrom)
         deleteAll(old)
-        if (keepFrom == null) locationRef(uid).delete()
+        if (keepFrom == null) locationRef(uid).delete().await()
     }
 
     fun sendRequest(request: SupervisionRequest) = quietly {

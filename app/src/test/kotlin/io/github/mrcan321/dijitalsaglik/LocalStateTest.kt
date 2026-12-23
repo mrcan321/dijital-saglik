@@ -38,6 +38,16 @@ class LocalStateTest {
     private fun earned(id: String, minutes: Int) = Earned(id, "kural", "Matematik", phone, minutes, noon.toEpochMilli())
 
     @Test
+    fun `paylasim bitince sunucudaki konum silinene kadar unutulmaz`() {
+        val sharing = supervised.copy(locationStored = true)
+        assertFalse(sharing.mustEraseLocation)
+        assertTrue(sharing.copy(policy = Policy()).mustEraseLocation)
+        assertTrue(sharing.afterRelease().mustEraseLocation)
+        assertTrue(supervised.copy(policy = Policy(), lastFix = LocationFix(GeoPoint(41.0, 29.0), 10, 0)).mustEraseLocation)
+        assertFalse(supervised.copy(policy = Policy()).mustEraseLocation)
+    }
+
+    @Test
     fun `koruma kalkinca suren komutlar yeniden eslesince geri gelmez`() {
         val control = RemoteControl(
             lock = InstantLock("k", 0, 0),
