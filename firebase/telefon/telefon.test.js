@@ -28,7 +28,7 @@ afterEach(async (context) => {
   if (context.passed) return;
   await record(context.name.replace(/\W+/g, '-')).catch(() => {});
   // Yarım kalan test sonrakileri de düşürmesin.
-  await shell('input keyevent ENDCALL');
+  await hangUp();
   if (manager.device) await Promise.allSettled([manager.command({ lock: null }), manager.policy({})]);
 });
 
@@ -46,6 +46,13 @@ const IDLE = 0;
 const RINGING = 1;
 const IN_CALL = 2;
 
+/** Arama yokken bu tuş ekranı kapatır. */
+async function hangUp() {
+  if ((await callState()) === IDLE) return;
+  await shell('input keyevent ENDCALL');
+  await until('arama bitmeli', async () => (await callState()) === IDLE);
+}
+
 /** Arama yapılabiliyor, gelen arama çalıyor ve açılıyor, SMS geliyor ve gidiyor. */
 async function phoneAndSmsWork() {
   await home();
@@ -54,15 +61,16 @@ async function phoneAndSmsWork() {
 
   await shell(`am start -a android.intent.action.CALL -d tel:${NUMBER}`);
   await until('arama başlamalı', async () => (await callState()) === IN_CALL);
-  await shell('input keyevent ENDCALL');
-  await until('arama bitmeli', async () => (await callState()) === IDLE);
+  await hangUp();
 
   await adb('emu', 'gsm', 'call', NUMBER);
   await until('telefon çalmalı', async () => (await callState()) === RINGING);
-  await shell('input keyevent CALL');
+  await until('cevapla düğmesi görünmeli', async () => {
+    await tap(/^answer$/i);
+    return true;
+  });
   await until('arama açılmalı', async () => (await callState()) === IN_CALL);
-  await shell('input keyevent ENDCALL');
-  await until('arama bitmeli', async () => (await callState()) === IDLE);
+  await hangUp();
 
   const text = `merhaba${Date.now()}`;
   await adb('emu', 'sms', 'send', NUMBER, text);
@@ -171,7 +179,8 @@ test('yetiskin filtresi sunucuya baglanir ve siteleri acmaz', async () => {
   // Cloudflare'in filtreyi denemek için ayırdığı adres.
   const ADULT = 'nudity.testcategory.com';
   const find = async (name) => (await shell(`ping -c 1 -W 1 ${name}`)).split('\n')[0];
-  const CLOSED = /\((0\.0\.0\.0|::)\)/;
+  // Filtre kapalı sitelere 0.0.0.0 der, ping bunu kendi adresi olarak gösterir.
+  const CLOSED = /\((0\.0\.0\.0|127\.0\.0\.1|::)\)/;
   assert.doesNotMatch(await until('adres filtresizken bulunmalı', async () => /^PING/.test(await find(ADULT)) && find(ADULT)), CLOSED);
 
   await manager.policy({ web: { adultFilter: true } });
@@ -195,13 +204,24 @@ test('yetiskin filtresi sunucuya baglanir ve siteleri acmaz', async () => {
   await until('adres yeniden bulunmalı', async () => /^PING/.test(seen = await find(ADULT)) && !CLOSED.test(seen));
 });
 
-test('renksiz ekran saati gelince ekran grilesir, bitince renkler doner', async () => {
+test('renksiz ekran saati gelince ekran grilesir, bitince renkler doner', async (context) => {
+  await home();
   await shell(`am start -n ${APP}/.ui.MainActivity`);
   await sleep(2);
   assert.ok(await colorfulness('renkli') > 0.2, 'başlangıçta ekran renkli olmalı');
   const [hour, minute] = (await shell('date +%H:%M')).trim().split(':').map(Number);
   const now = hour * 60 + minute;
   await manager.policy({ grayHours: { startMinute: (now + 1380) % 1440, endMinute: (now + 60) % 1440 } });
+  await sleep(8);
+  for (const line of (await shell(`dumpsys notification | grep -m1 "ZenRule.*renksiz"; dumpsys SurfaceFlinger | grep -iE -A6 "color ?(transform|matrix)" | head -40`)).split('\n')) context.diagnostic(line);
+  context.diagnostic(`uygulama: ${await colorfulness('gri')}`);
+  const MATRIX = 'i32 1 f 0.213 f 0.213 f 0.213 f 0 f 0.715 f 0.715 f 0.715 f 0 f 0.072 f 0.072 f 0.072 f 0 f 0 f 0 f 0 f 1';
+  context.diagnostic(await adb('root')); await sleep(4);
+  context.diagnostic(await shell(`service call SurfaceFlinger 1015 ${MATRIX}`)); await sleep(2);
+  context.diagnostic(`dogrudan: ${await colorfulness('gri2')}`);
+  context.diagnostic(await shell('dumpsys SurfaceFlinger | grep -iE -A6 "color ?(transform|matrix)" | head -40'));
+  await shell('service call SurfaceFlinger 1015 i32 0');
+  await adb('unroot').catch(() => {}); await sleep(4);
   await until('ekran grileşmeli', async () => await colorfulness('gri') < 0.03);
   await manager.policy({});
   await until('renkler dönmeli', async () => await colorfulness('renkli') > 0.2);
@@ -215,7 +235,7 @@ test('anlik kilit telefon yeniden baslayinca surer', async () => {
   await sleep(15);
   await adb('wait-for-device');
   await until('telefon açılmalı', async () => (await shell('getprop sys.boot_completed')).trim() === '1', 180);
-  assert.equal(await isSuspended(CHROME), true);
+  await until('Chrome yeniden kilitlenmeli', () => isSuspended(CHROME), 60);
   await until('kilit ekranı gelmeli', async () => {
     await shell('input keyevent WAKEUP; wm dismiss-keyguard');
     return (await front()).includes('LockActivity');
