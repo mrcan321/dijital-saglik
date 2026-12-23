@@ -521,11 +521,12 @@ class Supervisor(private val app: App) {
         val toCover = app.protection.enforce(evaluation, entries, appsJustChanged, nowMillis)
         _evaluation.value = evaluation
         val screenOn = app.getSystemService(PowerManager::class.java).isInteractive
+        val uncovered = tracker.foreground.firstOrNull { it in toCover }
         if (evaluation.lockActive) {
-            showPhoneLock(evaluation.lock!!, screenOn)
+            if (!showPhoneLock(evaluation.lock!!, screenOn)) uncovered?.let(::showLockScreen)
         } else {
             shownLockId = null
-            tracker.foreground.firstOrNull { it in toCover }?.let(::showLockScreen)
+            uncovered?.let(::showLockScreen)
             if (screenOn) warn(now, zone, evaluation, tracker.foreground, apps)
         }
         userPresent = false
@@ -579,14 +580,18 @@ class Supervisor(private val app: App) {
             .map { AppEntry(it, AppKind.NORMAL, installed = false, category = categories[it]) }
     }
 
-    /** Kilit başlayınca ve kilitliyken ekran her açıldığında gösterilir. Telefon görüşmesi bölünmez. */
-    private fun showPhoneLock(lock: InstantLock, screenOn: Boolean) {
-        if (!screenOn || (lock.id == shownLockId && !userPresent)) return
+    /**
+     * Kilit başlayınca ve kilitliyken ekran her açıldığında gösterilir. Telefon görüşmesi bölünmez.
+     * @return şimdi gösterildi mi
+     */
+    private fun showPhoneLock(lock: InstantLock, screenOn: Boolean): Boolean {
+        if (!screenOn || (lock.id == shownLockId && !userPresent)) return false
         val mode = app.getSystemService(AudioManager::class.java).mode
-        if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE) return
+        if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE) return false
         shownLockId = lock.id
         app.notifier.cancel(LOCK_NOTICE)
         showLockScreen("")
+        return true
     }
 
     private fun warn(

@@ -1,8 +1,11 @@
 package io.github.mrcan321.dijitalsaglik.device
 
 import android.accessibilityservice.AccessibilityService
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.ComponentName
 import android.content.pm.ActivityInfo
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import io.github.mrcan321.dijitalsaglik.App
 import io.github.mrcan321.dijitalsaglik.core.AppEntry
@@ -19,6 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
@@ -93,6 +97,25 @@ class LockServiceTest {
         apply(Policy(blockedApps = setOf(GAME)))
         assertNull(open(GAME, "android.widget.FrameLayout"))
     }
+
+    @Test
+    fun `arka plana dusen uygulamanin gec gelen olayi ondeki uygulamayi ortmez`() {
+        apply(Policy(blockedApps = setOf(GAME)))
+        used(UsageEvents.Event.ACTIVITY_RESUMED, secondsAgo = 4)
+        used(UsageEvents.Event.ACTIVITY_PAUSED, secondsAgo = 2)
+        assertNull(open(GAME))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertNull(shadowOf(app).nextStartedActivity)
+
+        // Geri dönüldüğünde kayıt olaydan sonra yazılsa da örtülür.
+        assertNull(open(GAME))
+        used(UsageEvents.Event.ACTIVITY_RESUMED, secondsAgo = 0)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertEquals(GAME, shadowOf(app).nextStartedActivity.getStringExtra("paket"))
+    }
+
+    private fun used(type: Int, secondsAgo: Int) = shadowOf(app.getSystemService(UsageStatsManager::class.java))
+        .addEvent(GAME, System.currentTimeMillis() - secondsAgo * 1000, type)
 
     @Test
     fun `denetim bitince hicbir sey ortulmez`() {
