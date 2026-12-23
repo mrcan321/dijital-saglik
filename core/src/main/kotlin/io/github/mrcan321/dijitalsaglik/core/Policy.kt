@@ -93,6 +93,7 @@ data class Policy(
     /** Pil bitmek üzereyken, SIM değişince ve telefon kapanınca yöneticiye haber verilir. */
     val phoneAlerts: Boolean = true,
     val web: WebPolicy = WebPolicy(),
+    val earn: EarnPolicy = EarnPolicy(),
 ) {
     init {
         require(resetMinute in 0 until MINUTES_PER_DAY)

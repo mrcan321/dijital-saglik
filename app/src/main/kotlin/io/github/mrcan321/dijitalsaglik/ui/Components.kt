@@ -123,12 +123,12 @@ fun Section(title: String? = null, highlight: Boolean = false, content: @Composa
 
 /** Uzun sürerse nedenini de söyler; ekran sessizce beklemesin. */
 @Composable
-fun LoadingNote() {
+fun LoadingNote(fromServer: Boolean = true) {
     val slow by produceState(false) {
         delay(10_000)
         value = true
     }
-    Note(if (slow) "Henüz yüklenemedi, deneniyor. İnternet bağlantısını kontrol et." else "Yükleniyor…")
+    Note(if (slow && fromServer) "Henüz yüklenemedi, deneniyor. İnternet bağlantısını kontrol et." else "Yükleniyor…")
 }
 
 @Composable

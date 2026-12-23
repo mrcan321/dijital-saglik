@@ -74,7 +74,10 @@ class Protection(private val context: Context) {
     fun dropLocationPermission() = drop(LOCATION_PERMISSIONS)
 
     /** Denetim bitti: hiçbir izne gerek kalmadı. */
-    fun dropAllPermissions() = drop(LOCATION_PERMISSIONS + Manifest.permission.SEND_SMS + Manifest.permission.READ_PHONE_STATE)
+    fun dropAllPermissions() = drop(
+        LOCATION_PERMISSIONS + Manifest.permission.SEND_SMS + Manifest.permission.READ_PHONE_STATE +
+            Manifest.permission.ACTIVITY_RECOGNITION + Manifest.permission.CAMERA,
+    )
 
     private fun drop(permissions: List<String>) = step("izinleri bırakma") {
         val held = permissions.filter { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
@@ -86,6 +89,11 @@ class Protection(private val context: Context) {
         if (!isDeviceOwner) return
         permission(Manifest.permission.SEND_SMS, sms)
         permission(Manifest.permission.READ_PHONE_STATE, sim)
+    }
+
+    /** Yürüyerek süre kazanma için adım sayacı. */
+    fun setStepPermission(on: Boolean) {
+        if (isDeviceOwner) permission(Manifest.permission.ACTIVITY_RECOGNITION, on)
     }
 
     /**
@@ -173,6 +181,7 @@ class Protection(private val context: Context) {
         cameraOff = false
         setLocationForced(false)
         setPhonePermissions(sms = false, sim = false)
+        setStepPermission(false)
         setOwnVpn(false)
         setVpnBlocked(false)
         setBrowserRules(BrowserRules(emptyList(), emptyList(), safeSearch = false, systemDnsOnly = false))

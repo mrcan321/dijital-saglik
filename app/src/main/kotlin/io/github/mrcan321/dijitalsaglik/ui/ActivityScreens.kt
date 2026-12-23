@@ -106,6 +106,7 @@ fun LazyListScope.activityOverview(
                 HighlightsSection(summary, view.period, labels, onApp)
                 HoursSection(summary.hourSeconds, view.period)
                 AppsSection(summary, view.period, labels, onApp)
+                EarnedSection(summary.days.flatMap { it.report?.earned.orEmpty() })
             }
         }
     }

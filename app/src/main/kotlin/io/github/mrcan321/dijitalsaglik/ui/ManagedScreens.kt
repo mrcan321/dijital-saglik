@@ -52,6 +52,7 @@ import io.github.mrcan321.dijitalsaglik.core.RequestKind
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.describe
+import io.github.mrcan321.dijitalsaglik.core.describeEarnRule
 import io.github.mrcan321.dijitalsaglik.core.describePlace
 import io.github.mrcan321.dijitalsaglik.core.describePolicyChanges
 import io.github.mrcan321.dijitalsaglik.core.formatLimit
@@ -359,6 +360,7 @@ private fun PendingRequest(app: App, deviceId: String, request: SupervisionReque
         RequestKind.EXTRA_OPENINGS -> "${request.label} için ${request.requestedOpenings ?: 0} açma daha istiyor"
         RequestKind.RULE_PROPOSAL -> "Kural değişikliği öneriyor"
         RequestKind.APP_APPROVAL -> "${request.label} yüklendi"
+        RequestKind.TASK -> "${request.label} yapıldı"
     }
     Section(title, highlight = true) {
         if (request.reason.isNotEmpty()) Text("“${request.reason}”")
@@ -381,14 +383,20 @@ private fun PendingRequest(app: App, deviceId: String, request: SupervisionReque
                 changes.forEach { Text("• $it") }
             }
             RequestKind.APP_APPROVAL -> Text("Sen onaylayana kadar kilitli.")
+            RequestKind.TASK -> {
+                TaskPhoto(app, deviceId, request.id)
+                Text("Kaç dakika kazansın?")
+                MinuteChoice(minutes, (listOf(5, 10, 15, 20, 30, 45, 60) + (request.requestedMinutes ?: 10)).distinct().sorted()) { minutes = it }
+                if (policy != null) Note("Günlük tavan ${formatMinutes(policy.earn.dailyCapMinutes)}. Aşan kısım eklenmez.")
+            }
         }
         ErrorText(error)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
-                enabled = !busy && (request.kind.isExtra || policy != null),
+                enabled = !busy && (request.kind.isExtra || request.kind == RequestKind.TASK || policy != null),
                 onClick = {
                     when (request.kind) {
-                        RequestKind.EXTRA_TIME -> decide(true, granted = minutes)
+                        RequestKind.EXTRA_TIME, RequestKind.TASK -> decide(true, granted = minutes)
                         RequestKind.EXTRA_OPENINGS -> decide(true, grantedOpenings = openings)
                         RequestKind.RULE_PROPOSAL -> decide(true, newPolicy = proposed)
                         RequestKind.APP_APPROVAL ->
@@ -398,7 +406,7 @@ private fun PendingRequest(app: App, deviceId: String, request: SupervisionReque
             ) {
                 Text(
                     when (request.kind) {
-                        RequestKind.EXTRA_TIME -> "${formatMinutes(minutes)} ver"
+                        RequestKind.EXTRA_TIME, RequestKind.TASK -> "${formatMinutes(minutes)} ver"
                         RequestKind.EXTRA_OPENINGS -> "$openings açma ver"
                         else -> "Onayla"
                     },
@@ -423,6 +431,7 @@ private fun RulesSummary(policy: Policy?, labels: Map<String, String>, onEdit: (
     policy.places.filter { it.hasRules }.forEach { place ->
         UsageRow("${place.name} bölgesinde", "", detail = describePlace(place, policy) { labels[it] ?: it })
     }
+    policy.earn.rules.forEach { rule -> UsageRow("Kazanma: ${rule.name}", "", detail = describeEarnRule(rule, policy) { labels[it] ?: it }) }
     val web = policy.web.describe { labels[it] ?: it }
     if (web.isNotEmpty()) UsageRow("İnternet", "", detail = web.joinToString("\n"))
     Button(onClick = onEdit) { Text("Kuralları düzenle") }

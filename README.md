@@ -17,6 +17,7 @@ Uygulama gizli çalışmaz. Denetlenen kişi uygulamayı, kurallarını ve kalan
 - Süre dolunca uygulama tamamen kilitlenir. Arama, SMS, harita, banka ve yöneticinin seçtikleri açık kalır.
 - Yeni yüklenen uygulama, yönetici onaylayana kadar kilitlidir.
 - Ek süre isteği: kişi süreyi ve sebebini yazar, ne kadar verileceğine yönetici karar verir. Cevap gelmezse günde bir kez 5 dakika açılır, saat kilidi sürerken açılmaz.
+- Süre kazanma: fotoğraflı görev (yönetici onaylar), matematik ve İngilizce kelime soruları, yöneticinin kendi soruları, adım sayısı. Sürenin nerede kullanılacağını ve günlük tavanı yönetici belirler.
 - Denetlenen kişi kural değişikliği önerebilir.
 - Konum: haritada son yer ve günlük rota, belirlenen yerlere giriş ve çıkış haberi.
 - Yere göre kural: haritada daire veya serbest şekil çizilir, istenirse okulun Wi-Fi'ı eklenir (görmek yeter, bağlanmak gerekmez). Oradayken uygulamalar kapanır, telefon veya kamera kilitlenir ya da süreler uzar.

@@ -7,7 +7,7 @@ import {
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
-  collection, deleteDoc, doc, documentId, getDoc, getDocs, query, serverTimestamp, setDoc, Timestamp, updateDoc, where,
+  Bytes, collection, deleteDoc, doc, documentId, getDoc, getDocs, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 
 const CODE = 'ABCD2345';
@@ -357,5 +357,36 @@ describe('konum ve güvenlik', () => {
   test('rızayı yalnızca denetlenen telefon yazar', async () => {
     await assertSucceeds(updateDoc(doc(child, 'devices/child'), { consent: 2 }));
     await assertFails(updateDoc(doc(parent, 'devices/child'), { consent: 2 }));
+  });
+
+  test('görev fotoğrafı: telefon gönderir, yalnızca yöneticisi görür ve kararla birlikte siler', async () => {
+    const photo = (over = {}) => ({ managerUid: 'parent', jpeg: Bytes.fromUint8Array(new Uint8Array(1000)), at: serverTimestamp(), ...over });
+    const send = writeBatch(child);
+    send.set(doc(child, 'devices/child/requests/g1'), request({ kind: 'TASK', ruleId: 'oda' }));
+    send.set(doc(child, 'devices/child/photos/g1'), photo());
+    await assertSucceeds(send.commit());
+    await assertSucceeds(getDoc(doc(parent, 'devices/child/photos/g1')));
+    await assertFails(getDoc(doc(stranger, 'devices/child/photos/g1')));
+    await assertFails(setDoc(doc(parent, 'devices/child/photos/g2'), photo()));
+    await assertFails(setDoc(doc(child, 'devices/child/photos/g2'), photo({ managerUid: 'stranger' })));
+    await assertFails(setDoc(doc(child, 'devices/child/photos/g2'), photo({ jpeg: 'metin' })));
+    await assertFails(setDoc(doc(child, 'devices/child/photos/g2'), photo({ jpeg: Bytes.fromUint8Array(new Uint8Array(900001)) })));
+    // Kişi kendi görevini onaylayamaz.
+    await assertFails(updateDoc(doc(child, 'devices/child/requests/g1'), { status: 'APPROVED', grantedMinutes: 20, decidedAt: serverTimestamp() }));
+
+    const decide = writeBatch(parent);
+    decide.update(doc(parent, 'devices/child/requests/g1'), { status: 'APPROVED', grantedMinutes: 20, grantedOpenings: null, decidedAt: serverTimestamp() });
+    decide.delete(doc(parent, 'devices/child/photos/g1'));
+    await assertSucceeds(decide.commit());
+    await assertSucceeds(getDoc(doc(parent, 'devices/child/photos/g1')));
+  });
+
+  test('görev fotoğrafı: sonraki yönetici göremez, telefon geri çekebilir', async () => {
+    await seed('devices/child/photos/g1', { managerUid: 'parent', jpeg: Bytes.fromUint8Array(new Uint8Array(10)), at: Timestamp.now() });
+    await seed('devices/child', device({ managerUid: 'stranger', protection: 'active' }));
+    await assertFails(getDoc(doc(stranger, 'devices/child/photos/g1')));
+    await assertFails(getDoc(doc(parent, 'devices/child/photos/g1')));
+    await assertSucceeds(getDocs(collection(child, 'devices/child/photos')));
+    await assertSucceeds(deleteDoc(doc(child, 'devices/child/photos/g1')));
   });
 });

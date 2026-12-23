@@ -81,6 +81,23 @@ fun describePolicyChanges(old: Policy, new: Policy, appLabel: (String) -> String
     changed("VPN", if (old.web.vpnBlocked) "kapalı" else "serbest", if (new.web.vpnBlocked) "kapalı" else "serbest")
     addSetChanges("İnternet durunca bağlı kalan", old.web.keepOnline, new.web.keepOnline, "eklenir", "çıkar", appLabel)
 
+    val oldEarn = old.earn.rules.associateBy { it.id }
+    val newEarn = new.earn.rules.associateBy { it.id }
+    (oldEarn.keys + newEarn.keys).forEach { id ->
+        val before = oldEarn[id]
+        val after = newEarn[id]
+        when {
+            before == null && after != null -> add("Süre kazandıran: ${after.name}, ${describeEarnRule(after, new, appLabel)}")
+            before != null && after == null -> add("Artık süre kazandırmaz: ${before.name}")
+            before != null && after != null -> {
+                if (before.name != after.name) add("Görevin adı: ${before.name} → ${after.name}")
+                changed(after.name, describeEarnRule(before, old, appLabel), describeEarnRule(after, new, appLabel))
+                if (before.items != after.items) add("${after.name}: sorular değişir")
+            }
+        }
+    }
+    changed("Günde kazanılabilecek en çok süre", formatMinutes(old.earn.dailyCapMinutes), formatMinutes(new.earn.dailyCapMinutes))
+
     addSetChanges("Her zaman açık", old.alwaysOpen, new.alwaysOpen, "eklenir", "çıkar", appLabel)
     addSetChanges("Her zaman açık", new.notAlwaysOpen, old.notAlwaysOpen, "eklenir", "çıkar", appLabel)
     addSetChanges("Anlık kilitte açık", old.lockOpen, new.lockOpen, "eklenir", "çıkar", appLabel)
@@ -88,6 +105,30 @@ fun describePolicyChanges(old: Policy, new: Policy, appLabel: (String) -> String
     addSetChanges("Yeni uygulama onayı", old.approvedApps, new.approvedApps, "onaylanır", "onayı kalkar", appLabel)
     addSetChanges("Tümüyle kapalı", old.blockedApps, new.blockedApps, "eklenir", "çıkar", appLabel)
 }
+
+/** "Matematik, 3-4. sınıf, 10 dk, Telefonun tamamı için" */
+fun describeEarnRule(rule: EarnRule, policy: Policy, appLabel: (String) -> String): String = buildList {
+    when (rule.kind) {
+        EarnKind.TASK -> add(if (rule.days.size == 7) "fotoğrafla, her gün" else "fotoğrafla, ${rule.days.sorted().joinToString(" ") { shortDayName(it) }}")
+        EarnKind.MATH -> add(Quiz.MATH_LEVELS.getOrElse(rule.level - 1) { "" })
+        EarnKind.WORDS -> add(
+            listOfNotNull(
+                Quiz.WORD_LEVELS.getOrNull(rule.level - 1)?.lowercase(),
+                "${rule.items.size} özel kelime".takeIf { rule.items.isNotEmpty() },
+            ).joinToString(" + "),
+        )
+        EarnKind.OWN_QUESTIONS -> add("${rule.items.size} soru")
+        EarnKind.STEPS -> add("her ${rule.stepsPerReward} adım")
+    }
+    add(formatMinutes(rule.minutes))
+    add(
+        when (rule.target.type) {
+            TargetType.DEVICE -> "telefonun tamamı"
+            TargetType.GROUP -> policy.group(rule.target.id)?.name ?: "silinmiş grup"
+            TargetType.APP -> appLabel(rule.target.id)
+        },
+    )
+}.filter { it.isNotEmpty() }.joinToString(", ")
 
 val SiteMode.title: String
     get() = when (this) {

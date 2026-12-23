@@ -33,6 +33,13 @@ Bu belge neyin neden böyle yapıldığını anlatır. Kurulum için [README](..
 - Cevap gelmezse günde bir kez 5 dakika açılır. Saat kilidini aşmaz.
 - Açma hakkı bitince ek açma istenir. Uygulamaya verilen ek süre açma sınırını da aşar.
 
+### Süre kazanma
+
+- Fotoğraflı görevi yönetici onaylar. Matematik, İngilizce kelime, yöneticinin kendi soruları ve adımlar kendiliğinden sayılır.
+- Bir soru turu 10 sorudur, en az 8 doğru gerekir. Görev günde bir kez yapılır. Yöneticinin soruları, listedeki her soru bir kez sorulacak kadar; matematik ve kelime tavan dolana kadar çözülebilir.
+- Kazanılan süre ek süre gibi çalışır ve nerede kullanılacağını yönetici seçer. Saat ve yer kilidini, anlık kilidi açmaz.
+- Günlük tavanı aşan kısım eklenmez, kullanılmayan süre ertesi güne kalmaz. Görevin süresi, yöneticinin **onayladığı** güne yazılır.
+
 ### Yoruma açık bırakılmış, seçilen değerler
 
 Bunlar varsayımdır, değiştirilebilir.
@@ -53,6 +60,9 @@ Bunlar varsayımdır, değiştirilebilir.
 | Yetişkin filtresinin sunucusu | `family.cloudflare-dns.com` | `Protection.kt` |
 | YouTube sitesinde kısıtlı mod | En sıkı seviye | `Protection.kt` |
 | İnternet durunca bağlı kalanlar | Başlangıçta yok, yönetici ekler | Yönetici, kurallar ekranı |
+| Günde kazanılabilecek en çok süre | 45 dakika | Yönetici, kurallar ekranı |
+| Soru turunu geçme | 10 soruda 8 doğru | `core/Quiz.kt` |
+| Görev fotoğrafı | En uzun kenarı 1280 piksel, en çok 700 KB | `EarnScreens.kt` |
 | Pil uyarısı | %10 | `core/Safety.kt` |
 | Acil durum SMS'i | Çağrı sunucuya 15 saniyede ulaşmazsa veya 2 dakikada görülmezse | `core/Safety.kt` |
 
@@ -119,6 +129,12 @@ Konumu Android'in kendi `LocationManager` hizmeti verir; Device Owner yetkisi iz
 - **Site listesi ve güvenli arama.** Chrome'un kurumsal kurallarıyla yapılır (`URLBlocklist`, `URLAllowlist`, `ForceGoogleSafeSearch`, `ForceYouTubeRestrict`). Bu yüzden liste açıkken diğer tarayıcılar kilitlenir. Uygulamaların kendi içinde açtığı sayfalar kapsam dışıdır.
 - **Uygulama ve sitesi.** "Sitesi de kapansın" seçilen uygulama kapanınca bilinen siteleri (`KnownSites`) Chrome'da kapanır. Süresi dolan uygulamayı kaldırmak siteyi açmaz.
 
+### Görev fotoğrafları ve adımlar
+
+- **Kamera.** Fotoğraf uygulamanın içinde çekilir, galeriden seçilemez; eski fotoğraf gönderilemesin diye. Kamera izni kişiden o ekranda istenir. Kamera kuralla kapatılmışken görev gönderilemez.
+- **Fotoğrafın yeri.** Cloud Storage kart bağlı hesap istediği için fotoğraf küçültülüp Firestore'a yazılır. Yalnızca o anki yönetici görür; karar verince, kişi görevi geri çekince veya telefon başka bir yöneticiyle eşleşince silinir.
+- **Adımlar** telefonun kendi adım sayacından okunur, sağlık uygulamalarına bağlanılmaz. Sayaç telefonu sallayarak kandırılabilir; günlük tavan bunun etkisini sınırlar. Bazı telefonlarda sayaç yoktur, o zaman ekranda yazar.
+
 ### Acil durum
 
 Düğmeyi yönetici açar. Basan kişi yöneticinin haber alacağını ve 15 dakika izleneceğini o anda okur, bu yüzden konum kuralı kapalıyken de yalnızca o 15 dakika için konum alınır. Yöneticide sesli uyarı sessiz modda da çalar. Anlık kilidi açmaz: kilitli telefonda da acil arama ve arama uygulaması açıktır.
@@ -139,7 +155,8 @@ devices/{uid}/state/apps      yüklü uygulamalar
 devices/{uid}/state/location  son konum, pil, görünen Wi-Fi ağları
 devices/{uid}/routes/{gün}    rota, 7 gün sonra silinir
 devices/{uid}/usage/{gün}     süreler, açma sayıları, saat dağılımı
-devices/{uid}/requests/{id}   ek süre ve ek açma isteği, kural önerisi, yeni uygulama onayı
+devices/{uid}/requests/{id}   ek süre ve ek açma isteği, kural önerisi, yeni uygulama onayı, görev
+devices/{uid}/photos/{istek}   görev fotoğrafı, karar verilince silinir
 devices/{uid}/bonuses/{id}    istenmeden verilen süre
 devices/{uid}/messages/{id}   kısa mesajlar, 7 gün sonra silinir
 devices/{uid}/events/{id}     ADB çıkışı gibi olaylar. Değiştirilemez, silinemez.
@@ -188,9 +205,12 @@ Android 15 emülatöründe, yerel Firebase emülatörüyle:
 - İnterneti durdurma: süreli ve süresiz, bağlı kalan uygulama, kesinti sırasında uygulamayı öldürme, başka bir VPN uygulamasıyla dolanma
 - Site kuralları: Chrome'a giden kurallar, diğer tarayıcının kilitlenmesi, kapanan uygulamanın sitesi, site isteme. Listelerin anlamı ayrıca gerçek Chromium ile sınandı
 - İnternet kesik ve bütün internet kuralları açıkken normal ve acil çıkış
+- Süre kazanma: fotoğraf çekip gönderme, yöneticinin onaylaması ve fotoğrafın silinmesi, soru turu, tavana kırpılma, toplam süre dolunca kazanılan sürenin kullanılması
 - Yöneticiye giden uyarılar: ADB çıkışı, kullanım erişimi kapatıldı, haber alınamıyor, pil azaldı
 
 Kullanılan emülatör imajında Ayarlar uygulaması ve telefon çevirici yoktu. Kilitli uygulamaya dokununca çıkan Android penceresi, arama ve SMS'in açık kalması ve kaldırma engeli gerçek telefonda ayrıca denenmelidir.
+
+Emülatörde adım sayacı yoktur; adımla süre kazanma yalnızca birim testleriyle sınandı, gerçek telefonda denenmelidir.
 
 Emülatörün dış ağı ve Chrome'u olmadığı için yetişkin filtresinin sunucuya bağlanması ve kuralların Android'deki Chrome'da uygulanması da gerçek telefonda denenmelidir.
 

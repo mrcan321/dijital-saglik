@@ -104,6 +104,8 @@ data class Evaluation(
     /** Kendisi kapalı olduğu için sitesi de kapanan uygulamalar. Süresi dolunca kaldırılmış olanlar da sayılır. */
     val sitesClosedFor: Set<String>,
     val alwaysOpenPackages: Set<String>,
+    /** Verilmiş veya kazanılmış ama henüz kullanılmamış süre. */
+    val grantMillisLeft: Map<TimeTarget, Long>,
     /** Kararların en geç bu kadar sonra yeniden hesaplanması gerekir. */
     val recheckInMillis: Long,
 ) {
@@ -217,6 +219,8 @@ object RuleEngine {
             internetCut = internetCut,
             sitesClosedFor = sitesClosed,
             alwaysOpenPackages = apps.filter(policy::isAlwaysOpen).mapTo(HashSet()) { it.packageName },
+            grantMillisLeft = grants.groupBy { it.target }
+                .mapValues { (_, own) -> own.sumOf { (it.millis - (consumedByGrant[it.id] ?: 0)).coerceAtLeast(0) } }.filterValues { it > 0 },
             recheckInMillis = minOf(untilBoundary, untilLimit ?: Long.MAX_VALUE, untilLastOpeningEnds).coerceAtLeast(0),
         )
     }

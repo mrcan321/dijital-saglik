@@ -181,7 +181,7 @@ service cloud.firestore {
         allow read: if isDevice() || managesThis();
 
         allow create: if isDevice()
-          && request.resource.data.kind in ['EXTRA_TIME', 'EXTRA_OPENINGS', 'RULE_PROPOSAL', 'APP_APPROVAL']
+          && request.resource.data.kind in ['EXTRA_TIME', 'EXTRA_OPENINGS', 'RULE_PROPOSAL', 'APP_APPROVAL', 'TASK']
           && request.resource.data.status == 'PENDING'
           && request.resource.data.get('grantedMinutes', null) == null
           && request.resource.data.get('grantedOpenings', null) == null
@@ -198,6 +198,20 @@ service cloud.firestore {
           && changedOnly(['status', 'grantedMinutes', 'grantedOpenings', 'decidedAt'])
           && request.resource.data.status in ['APPROVED', 'DENIED']
           && request.resource.data.decidedAt == request.time;
+      }
+
+      // Görev fotoğrafı, isteğin kimliğiyle. Karar verilince silinir.
+      match /photos/{requestId} {
+        allow get: if isDevice() || ownPeriod();
+        allow list: if isDevice();
+        allow create: if isDevice()
+          && request.resource.data.keys().hasOnly(['managerUid', 'jpeg', 'at'])
+          && request.resource.data.managerUid
+               == get(/databases/$(database)/documents/devices/$(deviceId)).data.managerUid
+          && request.resource.data.jpeg is bytes
+          && request.resource.data.jpeg.size() <= 900000
+          && request.resource.data.at == request.time;
+        allow delete: if isDevice() || ownPeriod();
       }
 
       // İstenmeden verilen süre. Telefon kendine yazamaz.

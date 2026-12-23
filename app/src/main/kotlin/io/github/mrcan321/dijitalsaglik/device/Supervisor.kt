@@ -15,6 +15,8 @@ import io.github.mrcan321.dijitalsaglik.core.AUTO_GRANT_MINUTES
 import io.github.mrcan321.dijitalsaglik.core.AppEntry
 import io.github.mrcan321.dijitalsaglik.core.AppKind
 import io.github.mrcan321.dijitalsaglik.core.Bonus
+import io.github.mrcan321.dijitalsaglik.core.EarnRule
+import io.github.mrcan321.dijitalsaglik.core.Earned
 import io.github.mrcan321.dijitalsaglik.core.Evaluation
 import io.github.mrcan321.dijitalsaglik.core.InstantLock
 import io.github.mrcan321.dijitalsaglik.core.OfflineCode
@@ -24,6 +26,7 @@ import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RequestKind
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
 import io.github.mrcan321.dijitalsaglik.core.RuleEngine
+import io.github.mrcan321.dijitalsaglik.core.StepCount
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.TargetType
 import io.github.mrcan321.dijitalsaglik.core.TimeTarget
@@ -32,33 +35,37 @@ import io.github.mrcan321.dijitalsaglik.core.UsageDay
 import io.github.mrcan321.dijitalsaglik.core.UsageInterval
 import io.github.mrcan321.dijitalsaglik.core.UsageReport
 import io.github.mrcan321.dijitalsaglik.core.autoGrantCandidate
+import io.github.mrcan321.dijitalsaglik.core.blockFor
 import io.github.mrcan321.dijitalsaglik.core.bonusGrantsFor
 import io.github.mrcan321.dijitalsaglik.core.dueWarnings
+import io.github.mrcan321.dijitalsaglik.core.earnedGrants
 import io.github.mrcan321.dijitalsaglik.core.extraOpeningsFor
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
 import io.github.mrcan321.dijitalsaglik.core.formatRemaining
 import io.github.mrcan321.dijitalsaglik.core.grantsFor
-import io.github.mrcan321.dijitalsaglik.core.millisByPackage
-import io.github.mrcan321.dijitalsaglik.core.openings
 import io.github.mrcan321.dijitalsaglik.core.isActive
 import io.github.mrcan321.dijitalsaglik.core.isApproved
 import io.github.mrcan321.dijitalsaglik.core.isInForce
+import io.github.mrcan321.dijitalsaglik.core.millisByPackage
+import io.github.mrcan321.dijitalsaglik.core.next
+import io.github.mrcan321.dijitalsaglik.core.openings
 import io.github.mrcan321.dijitalsaglik.core.restoreLostUsage
 import io.github.mrcan321.dijitalsaglik.core.secondsByHour
 import io.github.mrcan321.dijitalsaglik.core.staleExtras
+import io.github.mrcan321.dijitalsaglik.core.stepRewards
 import io.github.mrcan321.dijitalsaglik.release
 import io.github.mrcan321.dijitalsaglik.ui.LockActivity
 import io.github.mrcan321.dijitalsaglik.ui.clock
 import io.github.mrcan321.dijitalsaglik.ui.untilText
+import java.time.Instant
+import java.time.ZoneId
+import kotlin.concurrent.withLock
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.time.Instant
-import java.time.ZoneId
-import kotlin.concurrent.withLock
 
 /**
  * Denetlenen telefonun döngüsü: süreyi ölç, kuralları hesapla, uygulamaları kilitle veya aç.
@@ -71,6 +78,7 @@ class Supervisor(private val app: App) {
     val whereabouts = Whereabouts(app)
     val safety = Safety(app)
     private val web = WebGuard(app)
+    val pedometer = Pedometer(app)
     private val wakeUp = Channel<Unit>(Channel.CONFLATED)
     private val _evaluation = MutableStateFlow<Evaluation?>(null)
     val evaluation: StateFlow<Evaluation?> = _evaluation.asStateFlow()
@@ -86,6 +94,8 @@ class Supervisor(private val app: App) {
 
     private val suspended = HashSet<String>()
     private var lastTick = 0L
+
+    @Volatile
     private var lastUpload = 0L
     private var usageAccess = true
     private var rememberedUsage: List<UsageInterval>? = null
@@ -158,6 +168,8 @@ class Supervisor(private val app: App) {
                 codeSecret = OfflineCode.newSecret(),
                 codeBonuses = emptyList(),
                 usedCodes = emptySet(),
+                earned = emptyList(),
+                steps = StepCount(),
                 wrongCodes = 0,
                 presence = Presence(),
                 lastFix = null,
@@ -167,7 +179,7 @@ class Supervisor(private val app: App) {
         }
         // Önceki yönetici döneminin rotası yenisine kalmasın; kurallar da göstermez.
         app.store.writeRoute(null)
-        app.scope.launch { runCatching { app.cloud.deleteLocations(keepFrom = null) } }
+        app.scope.launch { runCatching { app.cloud.deletePrivateData() } }
         appsChanged = true
         syncAllLocks = true
         lastUpload = 0
@@ -309,6 +321,61 @@ class Supervisor(private val app: App) {
         wake()
     }
 
+    /** Görevi fotoğrafıyla yöneticiye gönderir. */
+    fun submitTask(rule: EarnRule, note: String, jpeg: ByteArray) {
+        val manager = app.store.value.managerUid ?: return
+        val at = System.currentTimeMillis()
+        val request = SupervisionRequest(
+            id = "gorev-$at",
+            kind = RequestKind.TASK,
+            createdAtMillis = at,
+            reason = note,
+            label = rule.name,
+            target = rule.target,
+            requestedMinutes = rule.minutes,
+            ruleId = rule.id,
+        )
+        app.store.update { it.copy(requests = listOf(request) + it.requests) }
+        app.cloud.sendTask(manager, request, jpeg)
+    }
+
+    /** Kişi, yönetici bakmadan görevi ve fotoğrafını geri çeker. */
+    fun withdrawTask(request: SupervisionRequest) {
+        app.store.update { it.copy(requests = it.requests.replace(request.copy(status = RequestStatus.EXPIRED))) }
+        app.cloud.withdrawTask(request.id)
+    }
+
+    /**
+     * Soru turu geçildi.
+     * @return bugünkü tavana sığan dakika
+     */
+    @Synchronized
+    fun earn(rule: EarnRule): Int {
+        val state = app.store.value
+        val day = UsageDay.at(Instant.now(), state.policy.resetMinute, ZoneId.systemDefault())
+        val before = state.earnedOn(day)
+        if (state.policy.earn.blockFor(rule, day, before, state.requests) != null) return 0
+        val at = System.currentTimeMillis()
+        app.store.update { it.copy(earned = it.earned + Earned("tur-$at", rule.id, rule.name, rule.target, rule.minutes, at)) }
+        lastUpload = 0
+        wake()
+        return app.store.value.earnedOn(day).sumOf { it.minutes } - before.sumOf { it.minutes }
+    }
+
+    /** Adımları sayar, hak edilen ödülleri yazar, dünden kalanları siler. */
+    private fun countEarnings(state: LocalState, day: UsageDay, nowMillis: Long) {
+        pedometer.update(state)
+        val counter = pedometer.counter
+        val steps = if (counter == null) state.steps else state.steps.next(day.key, counter)
+        val rewards = state.policy.earn.stepRewards(steps, day, state.earned, nowMillis)
+        app.store.update { current ->
+            current.copy(steps = steps, earned = (current.earned + rewards).filter { it.atMillis >= day.start.toEpochMilli() })
+        }
+        rewards.groupBy { it.ruleId }.values.forEach { own ->
+            app.notifier.info("adim-${own.first().ruleId}", "${formatMinutes(own.sumOf { it.minutes })} kazandın", "${own.first().label}: bugün ${steps.steps} adım attın.")
+        }
+    }
+
     /** @return bir sonraki hesaba kadar beklenecek süre */
     private fun tick(): Long {
         val state = app.store.value
@@ -318,6 +385,7 @@ class Supervisor(private val app: App) {
             syncAllLocks = true
             cameraOff = null
             whereabouts.update(state)
+            pedometer.update(state)
             web.stop()
             app.notifier.updateStatus(if (state.released) "Koruma kaldırıldı" else "Eşleşme bekleniyor")
             return IDLE_MILLIS
@@ -335,6 +403,9 @@ class Supervisor(private val app: App) {
         whereabouts.update(state)
         safety.update(state)
 
+        countEarnings(state, day, nowMillis)
+        val earned = app.store.value.earnedOn(day)
+
         checkUsageAccess()
         val tracker = app.usage.sync(day.start.toEpochMilli(), nowMillis, app.catalog.homePackages)
         val usage = remember(tracker.intervals(day.start.toEpochMilli(), nowMillis), day.start.toEpochMilli(), nowMillis)
@@ -345,7 +416,7 @@ class Supervisor(private val app: App) {
         lastTick = nowMillis
 
         val entries = entriesFor(apps, usage.mapTo(HashSet()) { it.packageName })
-        val bonuses = (state.bonuses + state.codeBonuses).bonusGrantsFor(day)
+        val bonuses = (state.bonuses + state.codeBonuses).bonusGrantsFor(day) + earned.earnedGrants()
         fun evaluate(requests: List<SupervisionRequest>) = RuleEngine.evaluate(
             now, zone, state.policy, entries, usage, requests.grantsFor(day) + bonuses, consumed, tracker.foreground, usageAccess,
             state.activeControl, requests.extraOpeningsFor(day), app.store.value.placeIds,
@@ -397,7 +468,7 @@ class Supervisor(private val app: App) {
         }
         userPresent = false
         askApprovalForNewApps(state, apps)
-        upload(evaluation, usage, tracker.unlocksSince(day.start.toEpochMilli()), zone, nowMillis)
+        upload(evaluation, usage, earned, tracker.unlocksSince(day.start.toEpochMilli()), zone, nowMillis)
         answerCommands()
         app.notifier.updateStatus(statusText(evaluation))
 
@@ -562,7 +633,7 @@ class Supervisor(private val app: App) {
         }
     }
 
-    private fun upload(evaluation: Evaluation, usage: List<UsageInterval>, unlocks: Int, zone: ZoneId, nowMillis: Long) {
+    private fun upload(evaluation: Evaluation, usage: List<UsageInterval>, earned: List<Earned>, unlocks: Int, zone: ZoneId, nowMillis: Long) {
         if (nowMillis - lastUpload < UPLOAD_EVERY_MILLIS || app.cloud.uid == null) return
         lastUpload = nowMillis
         val core = _apps.value.filter { it.kind == AppKind.CORE }.mapTo(HashSet()) { it.packageName }
@@ -579,6 +650,7 @@ class Supervisor(private val app: App) {
                 unlocks = unlocks,
                 hourSeconds = shown.filter { it.packageName !in evaluation.alwaysOpenPackages }.secondsByHour(zone),
                 hourSecondsByPackage = shown.groupBy { it.packageName }.mapValues { (_, own) -> own.secondsByHour(zone) },
+                earned = earned,
             ),
         )
         app.cloud.reportStatus("active", usageAccess)
@@ -609,6 +681,7 @@ class Supervisor(private val app: App) {
                 RequestKind.EXTRA_OPENINGS -> "$name ${request.grantedOpenings ?: 0} açma daha verdi"
                 RequestKind.RULE_PROPOSAL -> "$name önerini kabul etti, kurallar değişti"
                 RequestKind.APP_APPROVAL -> "$name uygulamayı onayladı"
+                RequestKind.TASK -> "$name onayladı, ${formatMinutes(request.grantedMinutes ?: 0)} kazandın"
             }
         }
         app.notifier.info(request.id, request.label.ifEmpty { "Kural önerisi" }, text)
@@ -623,7 +696,8 @@ class Supervisor(private val app: App) {
             place != null -> "${place.name}: telefon kilitli"
             window != null -> "${window.window.name} kilidi sürüyor"
             limit == null -> "Kurallar işliyor"
-            limit <= evaluation.totalUsedMillis -> "Bugünkü ekran süresi doldu"
+            limit <= evaluation.totalUsedMillis -> evaluation.grantMillisLeft[TimeTarget(TargetType.DEVICE)]
+                ?.let { "Süre doldu, ek süreden kalan: ${formatRemaining(it)}" } ?: "Bugünkü ekran süresi doldu"
             else -> "Bugün kalan: ${formatRemaining(limit - evaluation.totalUsedMillis)}"
         }
     }

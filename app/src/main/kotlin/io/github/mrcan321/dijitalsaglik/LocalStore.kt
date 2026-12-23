@@ -6,20 +6,25 @@ import android.util.Log
 import io.github.mrcan321.dijitalsaglik.core.BatteryWatch
 import io.github.mrcan321.dijitalsaglik.core.Bonus
 import io.github.mrcan321.dijitalsaglik.core.CoreJson
+import io.github.mrcan321.dijitalsaglik.core.Earned
 import io.github.mrcan321.dijitalsaglik.core.LocationFix
 import io.github.mrcan321.dijitalsaglik.core.Policy
 import io.github.mrcan321.dijitalsaglik.core.Presence
 import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RoutePoint
 import io.github.mrcan321.dijitalsaglik.core.Sos
+import io.github.mrcan321.dijitalsaglik.core.StepCount
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
+import io.github.mrcan321.dijitalsaglik.core.UsageDay
 import io.github.mrcan321.dijitalsaglik.core.UsageInterval
+import io.github.mrcan321.dijitalsaglik.core.earnedTasks
+import io.github.mrcan321.dijitalsaglik.core.within
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
-import java.io.File
 
 /** Telefonda saklanan her şey. İnternet yokken kurallar buradan uygulanır. */
 @Serializable
@@ -48,6 +53,9 @@ data class LocalState(
     val usedCodes: Set<String> = emptySet(),
     val wrongCodes: Int = 0,
     val codesBlockedUntil: Long = 0,
+    /** Soru turları ve adımlarla kazanılan süreler. Görevler [requests] içindedir. */
+    val earned: List<Earned> = emptyList(),
+    val steps: StepCount = StepCount(),
     /** Kişinin okuyup kabul ettiği metnin sürümü; bkz. [CONSENT_LOCATION]. */
     val consent: Int = 0,
     val presence: Presence = Presence(),
@@ -79,6 +87,9 @@ data class LocalState(
 
     /** Konum yalnızca yönetici açtıysa ve kişi bunu kabul ettiyse okunur. */
     val sharesLocation: Boolean get() = isSupervised && policy.locationOn && consent >= CONSENT_LOCATION
+
+    /** [day] içinde kazanılan ve tavana sığan süreler. */
+    fun earnedOn(day: UsageDay): List<Earned> = (earned + requests.earnedTasks()).within(day, policy.earn.dailyCapMinutes)
 
     /** Telefonun şu an bulunduğu yerler. */
     val placeIds: Set<String> get() = if (sharesLocation) presence.placeIds else emptySet()

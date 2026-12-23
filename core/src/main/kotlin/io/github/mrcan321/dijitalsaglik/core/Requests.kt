@@ -10,7 +10,7 @@ enum class TargetType { APP, GROUP, DEVICE }
 data class TimeTarget(val type: TargetType, val id: String = "")
 
 @Serializable
-enum class RequestKind { EXTRA_TIME, EXTRA_OPENINGS, RULE_PROPOSAL, APP_APPROVAL }
+enum class RequestKind { EXTRA_TIME, EXTRA_OPENINGS, RULE_PROPOSAL, APP_APPROVAL, TASK }
 
 /** Bir gün için geçerli olan ve cevapsız kalınca [AUTO_GRANT_MINUTES] dakika açılan istekler. */
 val RequestKind.isExtra: Boolean get() = this == RequestKind.EXTRA_TIME || this == RequestKind.EXTRA_OPENINGS
@@ -37,6 +37,8 @@ data class SupervisionRequest(
     val proposedPolicy: String? = null,
     /** APP_APPROVAL: yeni yüklenen uygulama. */
     val packageName: String? = null,
+    /** TASK: yapılan görev ([EarnRule.id]). Fotoğrafı isteğin kimliğiyle ayrıca saklanır. */
+    val ruleId: String? = null,
     /** Yöneticinin verdiği süre; istenen süreden farklı olabilir. */
     val grantedMinutes: Int? = null,
     val grantedOpenings: Int? = null,
@@ -45,7 +47,7 @@ data class SupervisionRequest(
     val autoGrantedAtMillis: Long? = null,
 )
 
-enum class GrantSource { MANAGER, AUTO }
+enum class GrantSource { MANAGER, AUTO, EARNED }
 
 data class Grant(
     val id: String,

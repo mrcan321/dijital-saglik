@@ -376,7 +376,7 @@ private fun BlockDialog(policy: Policy, apps: List<InstalledApp>, onDismiss: () 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TargetChips(choices: List<Pair<TimeTarget, String>>, selected: TimeTarget?, onSelect: (Pair<TimeTarget, String>) -> Unit) {
+internal fun TargetChips(choices: List<Pair<TimeTarget, String>>, selected: TimeTarget?, onSelect: (Pair<TimeTarget, String>) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         choices.forEach { FilterChip(it.first == selected, { onSelect(it) }, { Text(it.second) }) }
     }

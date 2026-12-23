@@ -112,6 +112,9 @@ internal fun Ack.toMap() = mapOf(
     "internetCut" to internetCut, "filterWorks" to filterWorks,
 )
 
+/** @param jpeg silinmiş veya hiç gelmemişse `null` */
+class PhotoDoc(val jpeg: ByteArray?)
+
 internal val BLOCKS = ListSerializer(InstantBlock.serializer())
 
 /** Okunamayan komut yok sayılır; bozuk bir kayıt yüzünden telefon kilitli kalmaz. */
@@ -187,6 +190,7 @@ internal fun DocumentSnapshot.toRequest(): SupervisionRequest? = runCatching {
         requestedOpenings = getLong("requestedOpenings")?.toInt(),
         proposedPolicy = getString("proposedPolicy"),
         packageName = getString("packageName"),
+        ruleId = getString("ruleId"),
         grantedMinutes = getLong("grantedMinutes")?.toInt(),
         grantedOpenings = getLong("grantedOpenings")?.toInt(),
         decidedAtMillis = estimatedMillis("decidedAt"),
@@ -206,6 +210,7 @@ internal fun SupervisionRequest.toMap(): Map<String, Any?> = mapOf(
     "requestedOpenings" to requestedOpenings,
     "proposedPolicy" to proposedPolicy,
     "packageName" to packageName,
+    "ruleId" to ruleId,
     "grantedMinutes" to null,
     "grantedOpenings" to null,
     "decidedAt" to null,

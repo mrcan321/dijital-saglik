@@ -69,6 +69,7 @@ class ManagerWatcher(private val app: App) {
         RequestKind.EXTRA_OPENINGS -> "${request.label} için ${request.requestedOpenings ?: 0} açma daha istiyor"
         RequestKind.RULE_PROPOSAL -> "kural değişikliği öneriyor"
         RequestKind.APP_APPROVAL -> "${request.label} yükledi"
+        RequestKind.TASK -> "${request.label} görevini yaptı, fotoğraf gönderdi"
     }
 
     private fun textOf(request: SupervisionRequest) = when (request.kind) {

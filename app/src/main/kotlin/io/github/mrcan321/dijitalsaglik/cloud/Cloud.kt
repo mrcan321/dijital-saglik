@@ -5,6 +5,7 @@ import android.util.Log
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
@@ -25,6 +26,7 @@ import io.github.mrcan321.dijitalsaglik.core.InternetCut
 import io.github.mrcan321.dijitalsaglik.core.LocationReport
 import io.github.mrcan321.dijitalsaglik.core.Policy
 import io.github.mrcan321.dijitalsaglik.core.RemoteControl
+import io.github.mrcan321.dijitalsaglik.core.RequestKind
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
 import io.github.mrcan321.dijitalsaglik.core.RingCommand
 import io.github.mrcan321.dijitalsaglik.core.RoutePoint
@@ -32,6 +34,9 @@ import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.UsageReport
 import io.github.mrcan321.dijitalsaglik.core.isActive
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
+import java.security.SecureRandom
+import java.time.LocalDate
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -41,9 +46,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
-import java.security.SecureRandom
-import java.time.LocalDate
-import kotlin.time.Duration.Companion.seconds
 
 /** Kullanıcıya olduğu gibi gösterilebilecek hata. */
 class CloudException(message: String) : Exception(message)
@@ -170,6 +172,28 @@ class Cloud(context: Context) {
         routes(it).document(route.day).set(locationMap(managerUid, CoreJson.encodeToString(DayRoute.serializer(), route)))
     }
 
+    /** Görev isteği ve fotoğrafı birlikte gider. İnternet yoksa kuyrukta bekler. */
+    fun sendTask(managerUid: String, request: SupervisionRequest, jpeg: ByteArray) = quietly {
+        val batch = db.batch()
+        batch.set(requestRef(it, request.id), request.toMap())
+        batch.set(photoRef(it, request.id), mapOf("managerUid" to managerUid, "jpeg" to Blob.fromBytes(jpeg), "at" to now))
+        batch.commit()
+    }
+
+    fun withdrawTask(requestId: String) = quietly {
+        val batch = db.batch()
+        batch.update(requestRef(it, requestId), "status", RequestStatus.EXPIRED.name)
+        batch.delete(photoRef(it, requestId))
+        batch.commit()
+    }
+
+    /** Yönetici değişti: konumlar ve cevaplanmamış görev fotoğrafları silinir. */
+    suspend fun deletePrivateData() {
+        deleteLocations(keepFrom = null)
+        val uid = uid ?: return
+        device(uid).collection("photos").get().await().documents.forEach { it.reference.delete() }
+    }
+
     /** Eski rotaları siler. @param keepFrom bu günden öncekiler silinir; `null` ise son konum dahil hepsi */
     suspend fun deleteLocations(keepFrom: String?) {
         val uid = uid ?: return
@@ -179,15 +203,15 @@ class Cloud(context: Context) {
     }
 
     fun sendRequest(request: SupervisionRequest) = quietly {
-        device(it).collection("requests").document(request.id).set(request.toMap())
+        requestRef(it, request.id).set(request.toMap())
     }
 
     fun markAutoGranted(requestId: String, atMillis: Long) = quietly {
-        device(it).collection("requests").document(requestId).update("autoGrantedAt", atMillis)
+        requestRef(it, requestId).update("autoGrantedAt", atMillis)
     }
 
     fun markExpired(requestId: String) = quietly {
-        device(it).collection("requests").document(requestId).update("status", RequestStatus.EXPIRED.name)
+        requestRef(it, requestId).update("status", RequestStatus.EXPIRED.name)
     }
 
     fun reportAck(ack: Ack) = quietly { device(it).update("ack", ack.toMap()) }
@@ -304,7 +328,7 @@ class Cloud(context: Context) {
     ) {
         val batch = db.batch()
         batch.update(
-            device(deviceUid).collection("requests").document(request.id),
+            requestRef(deviceUid, request.id),
             mapOf(
                 "status" to (if (approved) RequestStatus.APPROVED else RequestStatus.DENIED).name,
                 "grantedMinutes" to grantedMinutes,
@@ -313,8 +337,14 @@ class Cloud(context: Context) {
             ),
         )
         if (newPolicy != null) batch.set(policyRef(deviceUid), policyMap(newPolicy))
+        // Fotoğraf karardan sonra gerekmez.
+        if (request.kind == RequestKind.TASK) batch.delete(photoRef(deviceUid, request.id))
         batch.commit().await()
     }
+
+    /** Görev fotoğrafı (JPEG); yoksa `null`. */
+    fun photo(deviceUid: String, requestId: String): Flow<PhotoDoc> =
+        photoRef(deviceUid, requestId).snapshots { PhotoDoc(it.getBlob("jpeg")?.toBytes()) }
 
     /** Kilitler; [lock] `null` ise kilidi açar. İnternet yoksa kuyruğa girmez, hata verir: saatler sonra gelen kilit şaşırtır. */
     suspend fun setLock(deviceUid: String, lock: InstantLock?) = control(deviceUid) { mapOf("lock" to lock?.toMap()) }
@@ -436,6 +466,8 @@ class Cloud(context: Context) {
     }
 
     private fun device(uid: String) = db.document("devices/$uid")
+    private fun requestRef(uid: String, id: String) = device(uid).collection("requests").document(id)
+    private fun photoRef(uid: String, id: String) = device(uid).collection("photos").document(id)
     private fun policyRef(uid: String) = device(uid).collection("state").document("policy")
     private fun controlRef(uid: String) = device(uid).collection("state").document("control")
     private fun locationRef(uid: String) = device(uid).collection("state").document("location")

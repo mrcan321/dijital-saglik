@@ -75,6 +75,14 @@ class LockActivity : ComponentActivity() {
             it is BlockReason.NotApproved || it is BlockReason.BlockedByManager || it is BlockReason.UsageAccessLost ||
                 it is BlockReason.ClosedNow || it is BlockReason.OtherBrowser
         }
+        // Kazanılan süre saat ve yer kilidini açmaz; yalnızca bu uygulamaya yarayan bir kural varsa önerilir.
+        val canEarn = timeHelps && reasons.none { it is BlockReason.Window || it is BlockReason.AtPlace } && state.policy.earn.rules.any { rule ->
+            when (rule.target.type) {
+                TargetType.DEVICE -> reasons.all { it is BlockReason.TotalLimit }
+                TargetType.GROUP -> pkg in state.policy.group(rule.target.id)?.packages.orEmpty() && reasons.none { it is BlockReason.AppLimit }
+                TargetType.APP -> rule.target.id == pkg
+            }
+        }
         val openingsDone = lock == null && reasons.any { it is BlockReason.OpeningLimit }
         val policy = state.policy
         val open = apps.filter {
@@ -124,6 +132,12 @@ class LockActivity : ComponentActivity() {
                         startActivity(MainActivity.askTimeIntent(this@LockActivity, TimeTarget(TargetType.APP, pkg)))
                         finish()
                     }) { Text("Ek süre iste") }
+                }
+                if (canEarn) {
+                    OutlinedButton(onClick = {
+                        startActivity(MainActivity.earnIntent(this@LockActivity))
+                        finish()
+                    }) { Text("Süre kazan") }
                 }
                 OutlinedButton(onClick = {
                     startActivity(

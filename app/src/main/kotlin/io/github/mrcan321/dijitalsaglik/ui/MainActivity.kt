@@ -77,6 +77,15 @@ sealed interface Screen {
     @Serializable
     data object MyActivity : Screen
 
+    @Serializable
+    data object Earn : Screen
+
+    @Serializable
+    data class EarnQuiz(val ruleId: String) : Screen
+
+    @Serializable
+    data class EarnTask(val ruleId: String) : Screen
+
     /** [deviceId] yoksa kişinin kendi telefonu. */
     @Serializable
     data class AppActivity(val deviceId: String?, val packageName: String, val view: ActivityView) : Screen
@@ -156,6 +165,7 @@ class MainActivity : ComponentActivity() {
             }
             HOST_MAP -> uri.lastPathSegment?.let { listOf(Screen.Managed, Screen.Device(it), Screen.Map(it)) }
             HOST_ASK_OPENINGS -> uri.lastPathSegment?.let { listOf(Screen.MyTime, Screen.AskOpenings(it)) }
+            HOST_EARN -> listOf(Screen.MyTime, Screen.Earn)
             HOST_CODE -> listOf(Screen.MyTime, Screen.EnterCode)
             HOST_ASK -> listOf(
                 Screen.MyTime,
@@ -172,6 +182,7 @@ class MainActivity : ComponentActivity() {
         private const val HOST_MESSAGES = "mesajlar"
         private const val HOST_ASK_OPENINGS = "ek-acma"
         private const val HOST_CODE = "acma-kodu"
+        private const val HOST_EARN = "sure-kazan"
 
         fun intent(context: Context, deviceId: String? = null, tab: DeviceTab = DeviceTab.CONTROL): Intent = base(context).apply {
             data = (if (deviceId != null) "dijitalsaglik://$HOST_DEVICE/$deviceId?sekme=$tab" else "dijitalsaglik://ana").toUri()
@@ -190,6 +201,8 @@ class MainActivity : ComponentActivity() {
         }
 
         fun enterCodeIntent(context: Context): Intent = base(context).apply { data = "dijitalsaglik://$HOST_CODE".toUri() }
+
+        fun earnIntent(context: Context): Intent = base(context).apply { data = "dijitalsaglik://$HOST_EARN".toUri() }
 
         fun askTimeIntent(context: Context, target: TimeTarget): Intent = base(context).apply {
             data = Uri.Builder().scheme("dijitalsaglik").authority(HOST_ASK)
@@ -224,6 +237,9 @@ private fun Content(app: App, nav: Navigator) {
         Screen.EnterCode -> EnterCodeScreen(app, nav)
         is Screen.AskOpenings -> AskOpeningsScreen(app, nav, screen.packageName)
         Screen.MyActivity -> MyActivityScreen(app, nav)
+        Screen.Earn -> EarnScreen(app, nav)
+        is Screen.EarnQuiz -> EarnQuizScreen(app, nav, screen.ruleId)
+        is Screen.EarnTask -> EarnTaskScreen(app, nav, screen.ruleId)
         is Screen.AppActivity -> AppActivityScreen(app, nav, screen.deviceId, screen.packageName, screen.view)
         is Screen.EditRules -> EditRulesScreen(app, nav, screen.deviceId)
     }

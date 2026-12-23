@@ -8,7 +8,7 @@
 | Aktivite özeti ve açma sınırı (5. paketten öne alındı) | Yapıldı |
 | 2. Konum ve güvenlik | Yapıldı |
 | 3. İnternet ve içerik | Yapıldı |
-| 4. Süre kazanma | Bekliyor |
+| 4. Süre kazanma | Yapıldı |
 | 5. Kurallar, raporlar ve aile düzeni | Bekliyor |
 
 ## 1. Anlık kilit ve komutlar
@@ -74,7 +74,7 @@ Site kuralları ve güvenli arama yalnızca Chrome'da geçerlidir; YouTube **uyg
 | Nerede kullanılır | Her görevde yönetici belirler: telefonun tamamı, bir grup veya bir uygulama. |
 | Sınır | Günlük tavan. Kullanılmayan süre ertesi gün silinir. |
 
-Cloud Storage kartlı plan istediği için fotoğraflar küçültülüp Firestore'da tutulacak ve karar verilince silinecek (varsayım).
+Cloud Storage kartlı plan istediği için fotoğraflar küçültülüp Firestore'da tutulur ve karar verilince silinir (varsayım).
 
 ## 5. Kurallar, raporlar ve aile düzeni
 

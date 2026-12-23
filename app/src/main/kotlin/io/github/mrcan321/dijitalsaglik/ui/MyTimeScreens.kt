@@ -82,7 +82,7 @@ fun MyTimeScreen(app: App, nav: Navigator) {
             else -> {
                 if (!usageAccess) item { UsageAccessCard() }
                 if (state.policy.locationOn && state.consent < LocalState.CONSENT_LOCATION) item { LocationConsentCard(app, state) }
-                evaluation?.let { supervised(app, it, state, apps, nav) }
+                evaluation?.let { supervised(app, it, state, apps, nav) } ?: item { LoadingNote(fromServer = false) }
             }
         }
     }
@@ -239,6 +239,10 @@ private fun LazyListScope.supervised(app: App, evaluation: Evaluation, state: Lo
     }
     item {
         Section {
+            if (policy.earn.rules.isNotEmpty()) {
+                val earned = state.earnedOn(evaluation.day).sumOf { it.minutes }
+                SettingRow("Süre kazan", "", detail = "Bugün ${formatMinutes(earned)} kazandın, en çok ${formatMinutes(policy.earn.dailyCapMinutes)}.") { nav.open(Screen.Earn) }
+            }
             SettingRow("Mesajlar", "", detail = "Kısa mesaj yaz veya gelenleri oku.") { nav.open(Screen.Messages()) }
             SettingRow("Kullanım özetim", "", detail = "Günlük, haftalık ve aylık süreler, açma sayıları.") { nav.open(Screen.MyActivity) }
             SettingRow("Açma kodu gir", "", detail = "İnternetin yoksa yöneticini ara, söylediği kodu yaz.") { nav.open(Screen.EnterCode) }
@@ -319,9 +323,17 @@ private fun TotalCard(evaluation: Evaluation) {
             Text("bugünkü ekran süren. Toplam sınır yok.")
         } else {
             val left = limit - used
-            Text(if (left > 0) formatRemaining(left) else "Süre doldu", style = MaterialTheme.typography.displaySmall)
-            Bar(if (limit == 0L) 1f else used.toFloat() / limit, warning = left <= 0)
-            Text("${if (left > 0) "kaldı. " else ""}Bugün ${formatUsed(used)} kullandın, sınır ${formatUsed(limit)}.")
+            val extra = evaluation.grantMillisLeft[TimeTarget(TargetType.DEVICE)]?.takeIf { it > 0 }
+            val sum = "Bugün ${formatUsed(used)} kullandın, sınır ${formatUsed(limit)}."
+            val (headline, detail) = when {
+                left > 0 -> formatRemaining(left) to "kaldı. $sum"
+                extra != null -> formatRemaining(extra) to "ek süren kaldı. Günlük süren doldu. $sum"
+                else -> "Süre doldu" to sum
+            }
+            Text(headline, style = MaterialTheme.typography.displaySmall)
+            Bar(if (limit == 0L) 1f else used.toFloat() / limit, warning = left <= 0 && extra == null)
+            Text(detail)
+            if (left > 0 && extra != null) Text("Ayrıca ${formatRemaining(extra)} ek süren var.")
         }
     }
 }
@@ -345,11 +357,12 @@ fun RequestSummary(request: SupervisionRequest) {
         RequestKind.EXTRA_OPENINGS -> "${request.label}, ${request.requestedOpenings ?: 0} açma"
         RequestKind.RULE_PROPOSAL -> "Kural önerisi"
         RequestKind.APP_APPROVAL -> "${request.label}, yeni uygulama"
+        RequestKind.TASK -> "${request.label}, görev"
     }
     val status = when (request.status) {
         RequestStatus.PENDING -> "bekliyor"
         RequestStatus.DENIED -> "reddedildi"
-        RequestStatus.EXPIRED -> "gün geçti"
+        RequestStatus.EXPIRED -> if (request.kind == RequestKind.TASK) "geri çekildi" else "gün geçti"
         RequestStatus.APPROVED -> request.grantedMinutes?.let { "${formatMinutes(it)} verildi" }
             ?: request.grantedOpenings?.let { "$it açma verildi" } ?: "onaylandı"
     }

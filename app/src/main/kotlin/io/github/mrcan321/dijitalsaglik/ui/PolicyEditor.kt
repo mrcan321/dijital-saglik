@@ -45,6 +45,8 @@ import io.github.mrcan321.dijitalsaglik.core.AppGroup
 import io.github.mrcan321.dijitalsaglik.core.AppKind
 import io.github.mrcan321.dijitalsaglik.core.MINUTES_PER_DAY
 import io.github.mrcan321.dijitalsaglik.core.Policy
+import io.github.mrcan321.dijitalsaglik.core.TargetType
+import io.github.mrcan321.dijitalsaglik.core.TimeTarget
 import io.github.mrcan321.dijitalsaglik.core.TimeWindow
 import io.github.mrcan321.dijitalsaglik.core.WeekLimit
 import io.github.mrcan321.dijitalsaglik.core.formatClock
@@ -64,6 +66,7 @@ enum class RuleTopic(val title: String) {
     TIME("Süreler"),
     HOURS("Saatler"),
     APPS("Uygulamalar"),
+    EARN("Kazanma"),
     WEB("İnternet"),
     PHONE("Telefon"),
 }
@@ -95,6 +98,7 @@ fun LazyListScope.policyEditor(
             item { AlwaysOpenSection(policy, limitable, onChange) }
             item { LockOpenSection(policy, apps.filter { it.kind != AppKind.CORE }, onChange) }
         }
+        RuleTopic.EARN -> item { EarnSection(policy, limitable, ::label, onChange) }
         RuleTopic.WEB -> item { WebSection(policy, apps, ::label, onChange) }
         RuleTopic.PHONE -> item { AlertsSection(policy, onChange) }
     }
@@ -211,6 +215,11 @@ private fun GroupsSection(policy: Policy, apps: List<InstalledApp>, onChange: (P
                         windows = policy.windows.map { it.copy(groupIds = it.groupIds - group.id) }
                             .filter { it.wholePhone || it.groupIds.isNotEmpty() },
                         places = policy.places.map { it.copy(closedGroups = it.closedGroups - group.id) },
+                        earn = policy.earn.copy(
+                            rules = policy.earn.rules.map {
+                                if (it.target == TimeTarget(TargetType.GROUP, group.id)) it.copy(target = TimeTarget(TargetType.DEVICE)) else it
+                            },
+                        ),
                     ),
                 )
             },
