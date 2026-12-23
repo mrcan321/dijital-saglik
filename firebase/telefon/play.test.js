@@ -10,18 +10,23 @@ import { Child, Manager } from './yonetici.js';
 const APP = 'io.github.mrcan321.dijitalsaglik.ebeveyn';
 const SERVICE = `${APP}/io.github.mrcan321.dijitalsaglik.device.LockService`;
 const APK = process.env.PLAY_APK ?? new URL('../../app/build/outputs/apk/play/debug/app-play-debug.apk', import.meta.url).pathname;
-const DIALER = 'com.google.android.dialer';
-const MESSAGES = 'com.google.android.apps.messaging';
 const MAPS = 'com.google.android.apps.maps';
 const CHROME = 'com.android.chrome';
 const SETTINGS = 'com.android.settings';
 let manager;
+// Android sürümüne göre değişir, telefona sorulur.
+let dialer;
+let messages;
+let launcher;
 
 before(async () => {
   assert.equal((await shell('getprop ro.boot.qemu')).trim(), '1', 'bağlı cihaz emülatör değil');
   manager = await Manager.signIn();
   await shell('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; svc power stayon true; locksettings set-disabled true');
   await shell(`pm uninstall ${APP}`);
+  dialer = await handlerOf('android.intent.action.DIAL -d tel:123');
+  messages = await handlerOf('android.intent.action.SENDTO -d smsto:123');
+  launcher = await handlerOf('android.intent.action.MAIN -c android.intent.category.HOME');
 });
 after(() => manager.close());
 afterEach(async (context) => {
@@ -29,6 +34,12 @@ afterEach(async (context) => {
   await record(`play-${context.name.replace(/\W+/g, '-')}`).catch(() => {});
   if (manager.device) await Promise.allSettled([manager.command({ lock: null }), manager.policy({})]);
 });
+
+async function handlerOf(intent) {
+  const found = (await shell(`cmd package resolve-activity --brief -a ${intent}`)).trim().split('\n').at(-1);
+  assert.match(found, /^[\w.]+\/\S+$/, `${intent} için uygulama yok: ${found}`);
+  return found.split('/')[0];
+}
 
 const lockShown = async () => (await front()).includes('.ui.LockActivity');
 const allowLock = (on) => shell(on
@@ -96,7 +107,7 @@ test('suresi dolan uygulamanin yerine kilit ekrani gelir, arama ve SMS acik kali
   await manager.policy({ totalLimit: { minutes: Array(7).fill(0) } });
   await until('açık olan Chrome örtülmeli', lockShown);
   await isCovered(CHROME);
-  for (const name of [DIALER, MESSAGES, MAPS]) await opens(name);
+  for (const name of [dialer, messages, MAPS]) await opens(name);
   assert.deepEqual(await suspendedApps(), [], 'bu sürüm uygulamaları askıya alamaz');
 });
 
@@ -119,7 +130,7 @@ test('anlik kilitte harita da kapanir, kilit acilinca ekran kendiliginden kalkar
   await until('kilit telefona ulaşmalı', async () => (await manager.status()).ack?.lock === id);
   await until('kilit ekranı gelmeli', lockShown);
   await isCovered(MAPS);
-  await opens(DIALER);
+  await opens(dialer);
   await isCovered(MAPS);
   await manager.command({ lock: null });
   await until('kilit ekranı kalkmalı', async () => !await lockShown());
@@ -132,6 +143,8 @@ test('ayar kilidi ayarlari ve uygulama silmeyi kapatir', async () => {
   await applied(SETTINGS, true);
   for (const intent of ['android.settings.ACCESSIBILITY_SETTINGS', `android.settings.APPLICATION_DETAILS_SETTINGS -d package:${APP}`, `android.intent.action.DELETE -d package:${APP}`]) {
     await home();
+    // Ana ekran tuşu hemen işlenmez; beklenmezse açılan ayar ekranının üstüne ana ekran gelir.
+    await until('ana ekran gelmeli', async () => (await front()).startsWith(`${launcher}/`));
     await shell(`am start -a ${intent}`);
     await until(`${intent} açılmamalı`, lockShown);
   }
