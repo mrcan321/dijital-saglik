@@ -225,7 +225,7 @@ Kimin neyi yazabildiği `firebase/firestore.rules` içindedir ve testlidir. Uygu
 
 ## Ne denendi
 
-Her gönderimde GitHub Actions'da çalışan birim testleri: kural motoru (`core`), telefonda saklanan durum, yetkiler ve komutların okunması (`app`), adımla süre kazanma (`app`, taklit sayaçla), Firestore güvenlik kuralları (`firebase`). Kurallara eklenen her alanın değişiklik geçmişinde anlatıldığı da sınanır. `araclar/firebase.sh` gerçek Firebase aracıyla, Google'ın yerine geçen yerel bir sunucuya karşı çalıştırılır; gerçek bir Google hesabıyla henüz denenmedi.
+Her gönderimde GitHub Actions'da çalışan birim testleri: kural motoru (`core`), telefonda saklanan durum, yetkiler ve komutların okunması (`app`), adımla süre kazanma (`app`, taklit sayaçla), Firestore güvenlik kuralları (`firebase`). Kurallara eklenen her alanın değişiklik geçmişinde anlatıldığı da sınanır. `araclar/firebase.sh` gerçek Firebase aracıyla, Google'ın yerine geçen yerel bir sunucuya karşı çalıştırılır (gerçek hesapla da bir kez kuruldu).
 
 **Her gönderimde, kendiliğinden** (`firebase/telefon/`): GitHub Actions içinde Telefon, Mesajlar, Haritalar, Ayarlar ve Chrome bulunan bir Android 15 emülatörü açar, uygulamayı `telefon.sh` ile kurar, yönetici telefonunun yerine geçer ve şunları sınar:
 
@@ -277,7 +277,9 @@ Emülatörde olmayan parçalar:
 - **Adım sayacı** taklit edilir (`StepEarningTest`): adım gelince sürenin açılması ve günlük tavan, uygulamanın kendi döngüsüyle sınanır. Telefonun adımı ne kadar doğru saydığı gerçek telefonda görülür.
 - **Gri görüntü:** Android'in ekrana verdiği gri ayarı okunup sınanır, ama emülatörün ekranı bu ayarı göstermez. Görüntüye gerçek telefonda bir kez bakmak yeter.
 
-Gerçek bir telefonda ve gerçek Firebase projesinde henüz denenmedi. Üreticilerin (Samsung, Xiaomi) eklediği farklar ancak orada ortaya çıkar.
+Gerçek Firebase projesinde telefonun ve yöneticinin yerine geçen istemcilerle bir kez denendi: giriş, eşleşme, kural, anlık kilit ve çıkış haberi karşı tarafa bir saniyeden kısa sürede ulaştı; yabancı ve girişsiz istemci hiçbir şey okuyamadı.
+
+Gerçek bir telefonda henüz denenmedi. Üreticilerin (Samsung, Xiaomi) eklediği farklar ancak orada ortaya çıkar.
 
 ## Bilinen sınırlar
 
