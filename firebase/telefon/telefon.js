@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { inflateSync } from 'node:zlib';
 
 const run = promisify(execFile);
-const ADB = process.env.ADB ?? 'adb';
+const ADB = process.env.ADB ?? (process.env.ANDROID_HOME ? `${process.env.ANDROID_HOME}/platform-tools/adb` : 'adb');
 /** Donanım hızlandırması olmayan bir makinede süreleri uzatmak için. */
 const SLOW = Number(process.env.YAVAS ?? 1);
 export const APP = 'io.github.mrcan321.dijitalsaglik';
@@ -24,6 +24,7 @@ export async function shell(command) {
   try {
     return await adb('shell', command);
   } catch (error) {
+    if (typeof error.code !== 'number') throw error;
     return `${error.stdout ?? ''}${error.stderr ?? ''}`;
   }
 }

@@ -157,9 +157,24 @@ Birincisi kilitleri açar ve yetkiyi bırakır. İkincisi yalnızca birincisi ce
 cd firebase && npm test
 ```
 
+Uygulamayı emülatörde baştan sona sınamak için (GitHub Actions da her gönderimde yapar). Emülatör ilk seferde yaklaşık 2 GB indirir ve donanım hızlandırması (`/dev/kvm`) ister. Testler gerçek telefonda çalışmayı reddeder:
+
+```bash
+./gradlew :app:assembleDenetlenenDebug -PfirebaseEmulator=10.0.2.2
+```
+
+```bash
+./araclar/emulator.sh
+```
+
+```bash
+cd firebase && npm run telefon
+```
+
 - `core/`: kural motoru. Android'e bağlı değildir, bütün süre ve kilit kararları buradadır.
 - `app/`: Android uygulaması.
-- `firebase/`: Firestore güvenlik kuralları ve testleri.
+- `firebase/`: Firestore güvenlik kuralları ve testleri, emülatördeki telefon testi (`telefon/`).
 - `araclar/telefon.sh`: telefonla ilgili ADB işleri.
+- `araclar/emulator.sh`: testler için Android 15 emülatörü.
 
 Gerçek Firebase projesi olmadan denemek için `firebase/` içinde `npx firebase emulators:start --only auth,firestore --project demo-dijital-saglik` çalıştır, uygulamayı `-PfirebaseEmulator=10.0.2.2` ile derle.

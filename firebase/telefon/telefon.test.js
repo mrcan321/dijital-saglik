@@ -17,6 +17,8 @@ const NUMBER = '5551234567';
 let manager;
 
 before(async () => {
+  // Testler telefonu kilitler, yeniden başlatır ve uygulamayı siler; gerçek telefonda çalışmasın.
+  assert.equal((await shell('getprop ro.boot.qemu')).trim(), '1', 'bağlı cihaz emülatör değil');
   manager = await Manager.signIn();
   // Kilit ekranı ve animasyonlar testleri yavaşlatmasın.
   await shell('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; svc power stayon true; locksettings set-disabled true');
