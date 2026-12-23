@@ -5,10 +5,12 @@ import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.service.notification.Condition
 import android.service.notification.ZenDeviceEffects
 import android.service.notification.ZenPolicy
 import android.util.Log
+import androidx.annotation.RequiresApi
 import io.github.mrcan321.dijitalsaglik.TAG
 import io.github.mrcan321.dijitalsaglik.ui.MainActivity
 
@@ -19,11 +21,13 @@ import io.github.mrcan321.dijitalsaglik.ui.MainActivity
  */
 class QuietModes(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
-
-    val hasAccess: Boolean get() = manager.isNotificationPolicyAccessGranted
-
     private var shown: Pair<Boolean, Boolean>? = null
     private var checkedAt = 0L
+
+    /** Uygulamanın kendi kuralını açıp kapatabilmesi Android 15'te geldi. */
+    val isSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+
+    val hasAccess: Boolean get() = isSupported && manager.isNotificationPolicyAccessGranted
 
     /** Kişi bu modları hızlı ayarlardan kapatabilir; açık kalması gerekenler ara sıra yeniden açılır. */
     fun keep(quiet: Boolean, gray: Boolean, nowMillis: Long) {
@@ -32,9 +36,9 @@ class QuietModes(private val context: Context) {
         if (wanted == shown && !(due && (quiet || gray))) return
         shown = wanted
         checkedAt = nowMillis
-        if (!hasAccess) return
-        apply(QUIET, quiet)
-        apply(GRAY, gray)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM || !hasAccess) return
+        guarded("sessizlik") { ZenRules(context, manager).quiet(quiet) }
+        guarded("renksiz ekran") { ZenRules(context, manager).gray(gray) }
     }
 
     /** Uygulamanın eklediği bütün kuralları siler. */
@@ -43,11 +47,49 @@ class QuietModes(private val context: Context) {
         if (hasAccess) manager.automaticZenRules.keys.forEach(manager::removeAutomaticZenRule)
     }
 
-    private fun apply(mode: Mode, on: Boolean) = guarded(mode.title) {
+    private inline fun guarded(name: String, action: () -> Unit) {
+        try {
+            action()
+        } catch (e: Exception) {
+            Log.e(TAG, "Mod değiştirilemedi: $name", e)
+        }
+    }
+
+    private companion object {
+        const val CHECK_MILLIS = 30_000L
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+private class ZenRules(private val context: Context, private val manager: NotificationManager) {
+    /** Aramalar, alarmlar ve müzik duyulur; diğer bildirimler sessizce listeye düşer. */
+    fun quiet(on: Boolean) = apply(
+        Mode(
+            "Bildirim sessizliği",
+            "sessiz",
+            policy = ZenPolicy.Builder()
+                .disallowAllSounds()
+                .allowCalls(ZenPolicy.PEOPLE_TYPE_ANYONE)
+                .allowRepeatCallers(true)
+                .allowAlarms(true)
+                .allowMedia(true)
+                .allowSystem(true)
+                .build(),
+            effects = null,
+        ),
+        on,
+    )
+
+    fun gray(on: Boolean) = apply(
+        Mode("Renksiz ekran", "renksiz", policy = null, effects = ZenDeviceEffects.Builder().setShouldDisplayGrayscale(true).build()),
+        on,
+    )
+
+    private fun apply(mode: Mode, on: Boolean) {
         val id = manager.automaticZenRules.entries.firstOrNull { it.value.conditionId == mode.condition }?.key
-            ?: if (on) manager.addAutomaticZenRule(mode.rule()) else return@guarded
+            ?: if (on) manager.addAutomaticZenRule(mode.rule()) else return
         val isOn = manager.getAutomaticZenRuleState(id) == Condition.STATE_TRUE
-        if (isOn == on) return@guarded
+        if (isOn == on) return
         // Kişi kuralı elle kapattıysa Android bir sonraki açılışa kadar bekler; önce kapatmak bunu sıfırlar.
         if (on) manager.setAutomaticZenRuleState(id, mode.state(Condition.STATE_FALSE))
         manager.setAutomaticZenRuleState(id, mode.state(if (on) Condition.STATE_TRUE else Condition.STATE_FALSE))
@@ -70,38 +112,7 @@ class QuietModes(private val context: Context) {
         .setTriggerDescription("Dijital Sağlık açar ve kapatır")
         .build()
 
-    private inline fun guarded(name: String, action: () -> Unit) {
-        try {
-            action()
-        } catch (e: Exception) {
-            Log.e(TAG, "Mod değiştirilemedi: $name", e)
-        }
-    }
-
     private companion object {
         const val AUTHORITY = "io.github.mrcan321.dijitalsaglik"
-        const val CHECK_MILLIS = 30_000L
-
-        /** Aramalar, alarmlar ve müzik duyulur; diğer bildirimler sessizce listeye düşer. */
-        val QUIET = Mode(
-            "Bildirim sessizliği",
-            "sessiz",
-            policy = ZenPolicy.Builder()
-                .disallowAllSounds()
-                .allowCalls(ZenPolicy.PEOPLE_TYPE_ANYONE)
-                .allowRepeatCallers(true)
-                .allowAlarms(true)
-                .allowMedia(true)
-                .allowSystem(true)
-                .build(),
-            effects = null,
-        )
-
-        val GRAY = Mode(
-            "Renksiz ekran",
-            "renksiz",
-            policy = null,
-            effects = ZenDeviceEffects.Builder().setShouldDisplayGrayscale(true).build(),
-        )
     }
 }

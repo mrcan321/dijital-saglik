@@ -110,6 +110,8 @@ data class Policy(
     val uninstallsBlocked: Boolean = false,
     /** Kamera her zaman kapalı. Belirli saatler için [TimeWindow.cameraOff]. */
     val cameraOff: Boolean = false,
+    /** Ayarlar ve uygulama silme kapalı. Yalnızca Play sürümünde: orada izinler ayarlardan kapatılabilir. */
+    val settingsLocked: Boolean = false,
     /** Ekranın renksizleştiği saatler. */
     val grayHours: Hours? = null,
     val holiday: Holiday? = null,

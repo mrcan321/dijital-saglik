@@ -5,11 +5,12 @@ import io.github.mrcan321.dijitalsaglik.App
 import io.github.mrcan321.dijitalsaglik.TAG
 import io.github.mrcan321.dijitalsaglik.core.AppEntry
 import io.github.mrcan321.dijitalsaglik.core.Evaluation
+import io.github.mrcan321.dijitalsaglik.ui.LockActivity
 
 fun createProtection(app: App): Protection = OwnerProtection(app)
 
 /** Kuralları Device Owner yetkisiyle uygular. */
-class OwnerProtection(app: App) : Protection {
+class OwnerProtection(private val app: App) : Protection {
     private val owner = DeviceOwner(app)
     private val web = WebGuard(app, owner)
     private val suspended = HashSet<String>()
@@ -25,6 +26,8 @@ class OwnerProtection(app: App) : Protection {
 
     override val isReady: Boolean get() = owner.isActive
     override val isLost: Boolean get() = !owner.isActive
+    override val lockWorks: Boolean? get() = null
+    override val locationWorks: Boolean? get() = null
     override val modes: QuietModes get() = owner.modes
     override val internetCut: Boolean get() = web.internetCut
     override val filterWorks: Boolean? get() = web.filterWorks
@@ -42,6 +45,8 @@ class OwnerProtection(app: App) : Protection {
         web.update(evaluation, entries, appsChanged, nowMillis)
         return justClosed
     }
+
+    override fun showLockScreen(packageName: String) = app.startActivity(LockActivity.intent(app, packageName))
 
     override fun forget() {
         suspended.clear()

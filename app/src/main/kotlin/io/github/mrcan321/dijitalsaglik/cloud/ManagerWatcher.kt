@@ -153,6 +153,8 @@ class ManagerWatcher(private val app: App) {
                 "${device.name}: koruma kaldırıldı" to "Telefon yönetim yetkisi kalktı, büyük olasılıkla acil ADB çıkışı kullanıldı."
             EventType.USAGE_ACCESS_OFF ->
                 "${device.name}: kullanım erişimi kapatıldı" to "Süre ölçülemediği için erişim açılana kadar uygulamalar kilitli."
+            EventType.LOCK_ACCESS_OFF ->
+                "${device.name}: erişilebilirlik izni kapatıldı" to "Kurallar uygulanamıyor. İzin telefonda Dijital Sağlık uygulamasından yeniden açılabilir."
             EventType.CODE_USED -> "${device.name}: açma kodu kullanıldı" to event.detail
             EventType.BATTERY_LOW ->
                 "${device.name}: pili bitmek üzere" to "${dateTime(event.atMillis)}: ${event.detail}. Kapanırsa kuralları ve konumu göremezsin."

@@ -32,9 +32,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 
+/** Telefon kimin? */
+enum class PhoneRole { PARENT, CHILD }
+
 /** Telefonda saklanan her şey. İnternet yokken kurallar buradan uygulanır. */
 @Serializable
 data class LocalState(
+    /** Play sürümünde kurulumda seçilir. Aile sürümünde telefon iki rolü birden taşıyabildiği için kullanılmaz. */
+    val role: PhoneRole? = null,
+
     // Denetlenen telefon
     val deviceName: String? = null,
     val managerUid: String? = null,
@@ -66,6 +72,8 @@ data class LocalState(
     val usedCodes: Set<String> = emptySet(),
     val wrongCodes: Int = 0,
     val codesBlockedUntil: Long = 0,
+    /** Kilitli ayarlar açma koduyla bu ana kadar açıldı. */
+    val settingsOpenUntil: Long = 0,
     /** Soru turları ve adımlarla kazanılan süreler. Görevler [requests] içindedir. */
     val earned: List<Earned> = emptyList(),
     val steps: StepCount = StepCount(),
@@ -98,6 +106,9 @@ data class LocalState(
     val notified: Set<String> = emptySet(),
 ) {
     val isSupervised: Boolean get() = managerUid != null && !released
+
+    /** Bu telefonda kurallar işleyebilir mi? */
+    val canBeSupervised: Boolean get() = BuildConfig.CAN_BE_SUPERVISED && (!BuildConfig.PLAY || role == PhoneRole.CHILD)
     val activeControl: RemoteControl get() = control.without(openedIds)
 
     /** Konum yalnızca yönetici açtıysa ve kişi bunu kabul ettiyse okunur. */

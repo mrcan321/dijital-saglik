@@ -77,7 +77,12 @@ class Whereabouts(private val app: App) {
         val now = System.currentTimeMillis()
         // Çağrıyı kişi kendisi başlatır ve konumunun izleneceğini orada okur; ayrıca onay aranmaz.
         val live = state.isSupervised && state.sos.let { it != null && now < it.liveUntilMillis }
-        val wanted = if (live) Mode.LIVE else if (state.sharesLocation) Mode.NORMAL else Mode.OFF
+        val wanted = when {
+            app.protection.locationWorks == false -> Mode.OFF
+            live -> Mode.LIVE
+            state.sharesLocation -> Mode.NORMAL
+            else -> Mode.OFF
+        }
         if (wanted != mode) attempt("konum dinleme") { change(wanted) }
         if (wanted == Mode.OFF) return
 
@@ -99,7 +104,8 @@ class Whereabouts(private val app: App) {
         if (wanted == Mode.OFF) {
             if (before != null) app.unregisterReceiver(scanReceiver)
             // Uygulama kapalıyken kapatıldıysa da geride konum kalmasın.
-            if (before != null || app.store.value.lastFix != null || app.store.readRoute() != null) forget()
+            val state = app.store.value
+            if (!state.sharesLocation && (before != null || state.lastFix != null || app.store.readRoute() != null)) forget()
             app.protection.dropLocationPermission()
             return
         }

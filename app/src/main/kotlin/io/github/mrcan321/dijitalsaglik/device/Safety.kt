@@ -1,17 +1,20 @@
 package io.github.mrcan321.dijitalsaglik.device
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.util.Log
 import io.github.mrcan321.dijitalsaglik.App
+import io.github.mrcan321.dijitalsaglik.BuildConfig
 import io.github.mrcan321.dijitalsaglik.LocalState
 import io.github.mrcan321.dijitalsaglik.TAG
 import io.github.mrcan321.dijitalsaglik.app
@@ -41,7 +44,7 @@ class Safety(private val app: App) {
         followSos(state, now)
         if (state.policy.phoneAlerts) {
             checkBattery(state)
-            if (now - lastSimCheck >= SIM_CHECK_MILLIS) {
+            if (app.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED && now - lastSimCheck >= SIM_CHECK_MILLIS) {
                 lastSimCheck = now
                 checkSim(state)
             }
@@ -92,7 +95,7 @@ class Safety(private val app: App) {
             app.store.update { if (it.sos?.id == sos.id) it.copy(sos = null) else it }
             return
         }
-        val number = state.policy.sosNumber.takeIf { it.isNotBlank() } ?: return
+        val number = state.policy.sosNumber.takeIf { it.isNotBlank() && !BuildConfig.PLAY } ?: return
         val pending = sos.needsSms(now, reachedServer = state.sosReached == sos.id, seen = state.control.sosSeen == sos.id)
         if (!pending || state.sosSmsSent == sos.id || now - lastSmsTry < SMS_RETRY_MILLIS) return
         lastSmsTry = now

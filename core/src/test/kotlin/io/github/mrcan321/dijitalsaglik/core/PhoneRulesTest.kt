@@ -257,9 +257,9 @@ class PhoneRulesTest {
             listOf(
                 "Zorunlu mola" to "45 dk kullanınca 5 dk",
                 "Renksiz ekran" to "her gün 21.00-23.00",
-                "Kapalı olanlar" to "kamera, uygulama silme",
+                "Kapalı olanlar" to "kamera, ayarlar ve uygulama silme",
             ),
-            Policy(breaks = BreakRule(), grayHours = Hours(21 * 60, 23 * 60), cameraOff = true, uninstallsBlocked = true).describePhoneRules(),
+            Policy(breaks = BreakRule(), grayHours = Hours(21 * 60, 23 * 60), cameraOff = true, settingsLocked = true).describePhoneRules(),
         )
     }
 
@@ -329,5 +329,30 @@ class PhoneRulesTest {
             ),
             changes,
         )
+    }
+
+    // --- Ayarların kilitlenmesi ---
+
+    private val phone = APPS + AppEntry("com.android.settings", AppKind.CORE, settings = true)
+
+    @Test
+    fun `ayarlar yalnizca yonetici kilitlerse kapanir`() {
+        assertEquals(emptySet(), evaluate(Policy(totalLimit = WeekLimit.everyDay(0), alwaysOpen = setOf(INSTA, TIKTOK, WHATSAPP)), apps = phone).blockedPackages)
+        val locked = evaluate(Policy(settingsLocked = true), apps = phone)
+        assertEquals(setOf("com.android.settings"), locked.blockedPackages)
+        assertEquals(listOf<BlockReason>(BlockReason.SettingsLocked), locked.decisions["com.android.settings"]!!.reasons)
+    }
+
+    @Test
+    fun `ek sure ayarlarin kilidini acmaz`() {
+        val policy = Policy(settingsLocked = true)
+        assertEquals(setOf("com.android.settings"), evaluate(policy, apps = phone, grants = listOf(grant(TargetType.DEVICE, ""))).blockedPackages)
+    }
+
+    @Test
+    fun `kullanim erisimi kapaliysa ayarlar acik kalir`() {
+        val lost = RuleEngine.evaluate(noon, IST, Policy(settingsLocked = true), phone, emptyList(), emptyList(), usageAccessOk = false)
+        assertFalse("com.android.settings" in lost.blockedPackages)
+        assertTrue(INSTA in lost.blockedPackages)
     }
 }

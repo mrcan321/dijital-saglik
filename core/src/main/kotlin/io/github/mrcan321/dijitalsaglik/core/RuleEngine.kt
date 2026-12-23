@@ -28,6 +28,8 @@ data class AppEntry(
     /** Chrome dışında bir tarayıcı. Site listesini uygulatamadığımız için liste açıkken kapanır. */
     val otherBrowser: Boolean = false,
     val category: AppCategory? = null,
+    /** Ayarlar ve uygulama kaldırma ekranı. Play sürümünde korumanın izinleri buradan kapatılabilir. */
+    val settings: Boolean = false,
 )
 
 /** Telefonun çalışması ve arama için gerekenler: hiçbir süre veya saat kuralı kapatmaz. */
@@ -60,6 +62,9 @@ sealed interface BlockReason {
 
     /** Kullanım erişimi kapatılmış: süre ölçülemediği için yalnızca açık kalması gerekenler çalışır. */
     data object UsageAccessLost : BlockReason
+
+    /** Yönetici ayarları kilitledi; bkz. [Policy.settingsLocked]. */
+    data object SettingsLocked : BlockReason
     data class AppLimit(val limitMinutes: Int) : BlockReason
     data class GroupLimit(val groupId: String, val name: String, val limitMinutes: Int) : BlockReason
     data class TotalLimit(val limitMinutes: Int) : BlockReason
@@ -385,6 +390,8 @@ object RuleEngine {
         // Onay denetimi önce gelir: sonradan yüklenen bir uygulama kendini SMS veya ana ekran uygulaması
         // olarak seçtirip onaydan kaçamasın.
         if (!policy.isApproved(app, now.toEpochMilli())) add(BlockReason.NotApproved)
+        // Kullanım erişimi kapandıysa geri açılabilsin diye ayarlar da açılır.
+        if (app.settings && policy.settingsLocked && usageAccessOk) add(BlockReason.SettingsLocked)
         if (app.isEssential) return@buildList
 
         val alwaysOpen = policy.isAlwaysOpen(app)
@@ -444,7 +451,7 @@ object RuleEngine {
     }
 
     private fun Grant.covers(reason: BlockReason, now: Instant): Boolean = when (reason) {
-        BlockReason.NotApproved, BlockReason.BlockedByManager, BlockReason.OtherBrowser, BlockReason.UsageAccessLost,
+        BlockReason.NotApproved, BlockReason.BlockedByManager, BlockReason.OtherBrowser, BlockReason.UsageAccessLost, BlockReason.SettingsLocked,
         is BlockReason.Locked, is BlockReason.ClosedNow, is BlockReason.Break,
         -> false
         is BlockReason.OutsideHours ->

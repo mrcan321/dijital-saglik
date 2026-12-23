@@ -5,7 +5,8 @@ import io.github.mrcan321.dijitalsaglik.core.Evaluation
 
 /**
  * Kuralların telefona uygulandığı katman. Kuralları [Supervisor] hesaplar, burada yalnızca uygulanırlar.
- * Aile sürümündeki karşılığı src/aile'dedir ve Device Owner yetkisini kullanır.
+ * Aile sürümündeki karşılığı src/aile'dedir ve Device Owner yetkisini kullanır. Play sürümündeki src/play'dedir
+ * ve erişilebilirlik iznini kullanır.
  */
 interface Protection {
     /** Denetimin başlaması için telefonda gereken her şey hazır mı? */
@@ -13,6 +14,12 @@ interface Protection {
 
     /** Yetki geri gelmeyecek biçimde kalktı mı? Kurallar o zaman biter ve yöneticiye haber gider. */
     val isLost: Boolean
+
+    /** Kapalı uygulamaları kilitleme izni açık mı? `null`: kişinin kapatabileceği bir izin değil. */
+    val lockWorks: Boolean?
+
+    /** Konum izni açık mı? `null`: kişinin kapatabileceği bir izin değil. */
+    val locationWorks: Boolean?
 
     /** Bildirim sessizliği ve renksiz ekran. */
     val modes: QuietModes
@@ -32,6 +39,9 @@ interface Protection {
      */
     fun enforce(evaluation: Evaluation, entries: List<AppEntry>, appsChanged: Boolean, nowMillis: Long): Set<String>
 
+    /** Kapalı uygulamanın yerine kilit ekranını gösterir. Paket adı boşsa telefonun tamamı kilitlidir. */
+    fun showLockScreen(packageName: String)
+
     /** Denetim yok veya bitti: bir sonraki [enforce] sıfırdan başlar. */
     fun forget()
 
@@ -41,7 +51,7 @@ interface Protection {
     /** Bizim gizlediklerimiz. Android bunları listelemez ama telefondadırlar. */
     fun hiddenPackages(): Set<String>
 
-    // --- Uygulamanın kendi izinleri ---
+    // --- Uygulamanın kendi izinleri. Play sürümünde bunları kişi verir, o yüzden orada bir şey yapmazlar. ---
 
     /** Konum açıkken kişi telefonun konumunu kapatamaz. */
     fun setLocationForced(on: Boolean)

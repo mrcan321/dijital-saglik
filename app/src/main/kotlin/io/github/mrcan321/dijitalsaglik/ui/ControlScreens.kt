@@ -642,7 +642,12 @@ fun EnterCodeScreen(app: App, nav: Navigator) {
                 )
                 when (val r = result) {
                     null -> Unit
-                    Supervisor.CodeResult.Opened -> Text("Kilit açıldı.")
+                    is Supervisor.CodeResult.Opened -> Text(
+                        listOfNotNull(
+                            "Kilit açıldı.".takeIf { r.lock },
+                            "Ayarlar ${Supervisor.SETTINGS_OPEN_MINUTES} dakika açık.".takeIf { r.settings },
+                        ).joinToString(" "),
+                    )
                     is Supervisor.CodeResult.TimeGiven -> Text("Telefonun tamamına ${formatMinutes(r.minutes)} eklendi.")
                     Supervisor.CodeResult.NothingToOpen -> Text("Şu an anlık kilit yok. Bu kod yalnızca anlık kilidi açar.")
                     Supervisor.CodeResult.Wrong -> ErrorText("Kod yanlış veya süresi geçmiş. Yöneticinden yeniden iste.")

@@ -9,8 +9,14 @@ plugins {
 }
 
 // Firebase ayarı repoda durmaz. Dosya yoksa proje yine derlenir, uygulama "Firebase ayarı yok" der.
-if (file("google-services.json").exists()) {
+// Play sürümünün Firebase projesi ayrıdır: yabancıların verisi ve kotası aileninkine karışmaz.
+val familyFirebase = file("google-services.json").exists()
+val playFirebase = file("src/play/google-services.json").exists()
+if (familyFirebase || playFirebase) {
     apply(plugin = libs.plugins.google.services.get().pluginId)
+    tasks.matching { it.name.startsWith("process") && it.name.endsWith("GoogleServices") }.configureEach {
+        enabled = if (name.startsWith("processPlay")) playFirebase else familyFirebase
+    }
 }
 
 val keystoreProperties = rootProject.file("keystore.properties").takeIf { it.exists() }
@@ -34,6 +40,7 @@ android {
         // Harita karoları. Başka bir sunucu için: -PkaroAdresi=https://sunucu/{z}/{x}/{y}.png
         val tiles = providers.gradleProperty("karoAdresi").getOrElse("https://tile.openstreetmap.org/{z}/{x}/{y}.png")
         buildConfigField("String", "TILE_URL", "\"$tiles\"")
+        buildConfigField("boolean", "PLAY", "false")
     }
 
     flavorDimensions += "rol"

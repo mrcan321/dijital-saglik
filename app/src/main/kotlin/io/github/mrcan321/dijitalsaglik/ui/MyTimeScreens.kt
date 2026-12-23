@@ -562,6 +562,7 @@ fun reasonText(reason: BlockReason): String = when (reason) {
     BlockReason.OtherBrowser -> "Site listesi bu tarayıcıda uygulanamadığı için kapalı. Chrome'u kullan."
     is BlockReason.Locked -> "Yöneticin telefonu kilitledi. ${untilText(reason.until?.toEpochMilli())}"
     is BlockReason.ClosedNow -> "Yöneticin şimdilik kapattı. ${untilText(reason.until?.toEpochMilli())}"
+    BlockReason.SettingsLocked -> "Yöneticin ayarları kilitledi. Gerekirse ondan açma kodu iste."
     BlockReason.UsageAccessLost -> "Kullanım erişimi kapalı. Erişim açılınca uygulamalar da açılır."
     is BlockReason.AppLimit ->
         if (reason.limitMinutes == 0) "Bugün kapalı." else "Bugünkü ${formatMinutes(reason.limitMinutes)} süresi doldu."

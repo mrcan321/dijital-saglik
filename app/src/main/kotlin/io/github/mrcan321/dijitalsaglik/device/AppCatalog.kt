@@ -12,6 +12,7 @@ import android.provider.Telephony
 import android.telecom.TelecomManager
 import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
+import io.github.mrcan321.dijitalsaglik.BuildConfig
 import io.github.mrcan321.dijitalsaglik.core.AppCategory
 import io.github.mrcan321.dijitalsaglik.core.AppEntry
 import io.github.mrcan321.dijitalsaglik.core.AppKind
@@ -28,8 +29,10 @@ data class InstalledApp(
     /** Chrome dışında bir tarayıcı. */
     val otherBrowser: Boolean = false,
     val category: AppCategory? = null,
+    /** Ayarlar veya uygulama kaldırma ekranı. */
+    val settings: Boolean = false,
 ) {
-    fun toEntry() = AppEntry(packageName, kind, preinstalled, otherBrowser = otherBrowser, category = category)
+    fun toEntry() = AppEntry(packageName, kind, preinstalled, otherBrowser = otherBrowser, category = category, settings = settings)
 }
 
 class AppCatalog(private val context: Context) {
@@ -54,8 +57,9 @@ class AppCatalog(private val context: Context) {
         val core = corePackages()
         val phone = phonePackages()
         val browsers = browserPackages()
+        val settings = settingsPackages()
         val concealed = hidden.mapNotNull { runCatching { pm.getApplicationInfo(it, PackageManager.MATCH_UNINSTALLED_PACKAGES) }.getOrNull() }
-        return (pm.getInstalledApplications(0).filter { it.packageName in launchable || !it.isSystem } + concealed)
+        return (pm.getInstalledApplications(0).filter { it.packageName in launchable || !it.isSystem || it.packageName in settings } + concealed)
             .distinctBy { it.packageName }
             .map { info ->
                 val pkg = info.packageName
@@ -63,7 +67,7 @@ class AppCatalog(private val context: Context) {
                     packageName = pkg,
                     label = pm.getApplicationLabel(info).toString(),
                     kind = when (pkg) {
-                        in core -> AppKind.CORE
+                        in core, in settings -> AppKind.CORE
                         in phone -> AppKind.PHONE
                         in KnownApps.MAPS -> AppKind.MAPS
                         in KnownApps.BANKS -> AppKind.BANK
@@ -72,6 +76,7 @@ class AppCatalog(private val context: Context) {
                     preinstalled = info.isSystem || pkg in baseline || pkg == context.packageName,
                     otherBrowser = pkg in browsers && pkg != KnownApps.CHROME,
                     category = categoryOf(info),
+                    settings = pkg in settings,
                 )
             }
             .sortedBy { it.label.lowercase() }
@@ -105,6 +110,19 @@ class AppCatalog(private val context: Context) {
             .map { it.packageName }
         return KnownApps.SYSTEM + context.packageName + homePackages + clock + keyboards + accessibility +
             listOfNotNull(settings)
+    }
+
+    /**
+     * Korumanın izinlerinin kapatılabildiği veya uygulamanın kaldırılabildiği ekranlar. Üreticiye göre birkaç
+     * uygulamaya dağılmış olabilirler. Aile sürümünde bunları Device Owner zaten engeller.
+     */
+    private fun settingsPackages(): Set<String> {
+        if (!BuildConfig.PLAY) return emptySet()
+        val self = Uri.fromParts("package", context.packageName, null)
+        return listOf(
+            Intent(Settings.ACTION_SETTINGS), Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, self), Intent(Intent.ACTION_DELETE, self),
+        ).flatMapTo(HashSet(), ::systemHandlers)
     }
 
     private fun phonePackages(): Set<String> {

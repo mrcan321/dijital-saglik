@@ -20,6 +20,7 @@ import io.github.mrcan321.dijitalsaglik.core.EarnRule
 import io.github.mrcan321.dijitalsaglik.core.Earned
 import io.github.mrcan321.dijitalsaglik.core.Evaluation
 import io.github.mrcan321.dijitalsaglik.core.InstantLock
+import io.github.mrcan321.dijitalsaglik.core.MILLIS_PER_MINUTE
 import io.github.mrcan321.dijitalsaglik.core.OfflineCode
 import io.github.mrcan321.dijitalsaglik.core.Policy
 import io.github.mrcan321.dijitalsaglik.core.Presence
@@ -57,7 +58,6 @@ import io.github.mrcan321.dijitalsaglik.core.secondsByHour
 import io.github.mrcan321.dijitalsaglik.core.staleExtras
 import io.github.mrcan321.dijitalsaglik.core.stepRewards
 import io.github.mrcan321.dijitalsaglik.release
-import io.github.mrcan321.dijitalsaglik.ui.LockActivity
 import io.github.mrcan321.dijitalsaglik.ui.TURKISH
 import io.github.mrcan321.dijitalsaglik.ui.clock
 import io.github.mrcan321.dijitalsaglik.ui.clockUp
@@ -106,6 +106,7 @@ class Supervisor(private val app: App) {
     @Volatile
     private var lastUpload = 0L
     private var usageAccess = true
+    private var lockAccess = true
     private var rememberedUsage: List<UsageInterval>? = null
     private var writtenUsage: List<UsageInterval>? = null
     private var lastUsageWrite = 0L
@@ -312,7 +313,8 @@ class Supervisor(private val app: App) {
     }
 
     sealed interface CodeResult {
-        data object Opened : CodeResult
+        /** Açılanlar: anlık kilit, bir süreliğine ayarlar veya ikisi. */
+        data class Opened(val lock: Boolean, val settings: Boolean) : CodeResult
         data class TimeGiven(val minutes: Int) : CodeResult
         data object NothingToOpen : CodeResult
         data object Wrong : CodeResult
@@ -335,21 +337,29 @@ class Supervisor(private val app: App) {
             return if (blocked) CodeResult.Blocked(now + CODE_PAUSE_MILLIS) else CodeResult.Wrong
         }
         val lock = state.activeControl.lock?.takeIf { it.isInForce(now) }
-        if (match.action == 0 && lock == null) return CodeResult.NothingToOpen
+        val settings = state.policy.settingsLocked
+        if (match.action == 0 && lock == null && !settings) return CodeResult.NothingToOpen
         app.store.update {
             val used = it.copy(usedCodes = (it.usedCodes + match.useKey).toList().takeLast(20).toSet(), wrongCodes = 0)
             if (match.action == 0) {
-                used.copy(openedIds = it.openedIds.intersect(it.control.commandIds()) + setOfNotNull(lock?.id))
+                used.copy(
+                    openedIds = it.openedIds.intersect(it.control.commandIds()) + setOfNotNull(lock?.id),
+                    settingsOpenUntil = if (settings) now + SETTINGS_OPEN_MINUTES * MILLIS_PER_MINUTE else it.settingsOpenUntil,
+                )
             } else {
                 val bonus = Bonus("kod-$now", TimeTarget(TargetType.DEVICE), match.action, now, "Telefonun tamamı")
                 used.copy(codeBonuses = (listOf(bonus) + it.codeBonuses).take(20))
             }
         }
-        val detail = if (match.action == 0) "Kilit kodla açıldı." else "Kodla ${formatMinutes(match.action)} açıldı."
+        val detail = when {
+            match.action != 0 -> "Kodla ${formatMinutes(match.action)} açıldı."
+            lock != null -> "Kilit kodla açıldı."
+            else -> "Ayarlar kodla $SETTINGS_OPEN_MINUTES dakika açıldı."
+        }
         app.scope.launch { runCatching { app.cloud.reportEvent(EventType.CODE_USED, detail = detail) } }
         app.notifier.cancel(LOCK_NOTICE)
         wake()
-        return if (match.action == 0) CodeResult.Opened else CodeResult.TimeGiven(match.action)
+        return if (match.action == 0) CodeResult.Opened(lock != null, settings) else CodeResult.TimeGiven(match.action)
     }
 
     fun onRequests(requests: List<SupervisionRequest>) {
@@ -453,6 +463,7 @@ class Supervisor(private val app: App) {
         val earned = app.store.value.earnedOn(day)
 
         checkUsageAccess()
+        checkLockAccess()
         val tracker = app.usage.sync(day.start.toEpochMilli(), nowMillis, app.catalog.homePackages)
         val usage = remember(tracker.intervals(day.start.toEpochMilli(), nowMillis), day.start.toEpochMilli(), nowMillis)
 
@@ -463,8 +474,9 @@ class Supervisor(private val app: App) {
 
         val entries = entriesFor(apps, usage.mapTo(HashSet()) { it.packageName })
         val bonuses = (state.bonuses + state.codeBonuses).bonusGrantsFor(day) + earned.earnedGrants()
+        val policy = if (nowMillis < state.settingsOpenUntil) state.policy.copy(settingsLocked = false) else state.policy
         fun evaluate(requests: List<SupervisionRequest>) = RuleEngine.evaluate(
-            now, zone, state.policy, entries, usage, requests.grantsFor(day) + bonuses, consumed, tracker.foreground, usageAccess,
+            now, zone, policy, entries, usage, requests.grantsFor(day) + bonuses, consumed, tracker.foreground, usageAccess,
             state.activeControl, requests.extraOpeningsFor(day), app.store.value.placeIds,
             elsewhere = DayUsage.elsewhere(state.siblingReports.values.flatten(), day),
         )
@@ -630,6 +642,7 @@ class Supervisor(private val app: App) {
             state.openedIds.intersect(state.control.commandIds()), state.sos?.id, state.sos?.startedAtMillis,
             internetCut = state.control.internetCut?.id?.takeIf { app.protection.internetCut }, filterWorks = app.protection.filterWorks,
             modesWork = if (state.policy.usesModes) app.protection.modes.hasAccess else null,
+            lockWorks = app.protection.lockWorks, locationWorks = if (state.sharesLocation) app.protection.locationWorks else null,
         )
         if (ack != sentAck) {
             sentAck = ack
@@ -637,9 +650,9 @@ class Supervisor(private val app: App) {
         }
     }
 
-    private fun showLockScreen(packageName: String) {
+    fun showLockScreen(packageName: String) {
         try {
-            app.startActivity(LockActivity.intent(app, packageName))
+            app.protection.showLockScreen(packageName)
         } catch (e: Exception) {
             Log.w(TAG, "Kilit ekranı gösterilemedi", e)
         }
@@ -678,6 +691,18 @@ class Supervisor(private val app: App) {
             app.notifier.info("erisim", "Kullanım erişimi kapalı", "Süre ölçülemiyor. Uygulamaların açılması için erişimi yeniden aç.")
         } else {
             app.notifier.cancel("erisim")
+        }
+    }
+
+    private fun checkLockAccess() {
+        val now = app.protection.lockWorks ?: return
+        if (now == lockAccess) return
+        lockAccess = now
+        if (!now) {
+            app.scope.launch { runCatching { app.cloud.reportEvent(EventType.LOCK_ACCESS_OFF) } }
+            app.notifier.info("kilit-izni", "Erişilebilirlik izni kapalı", "Kurallar uygulanamıyor. Yöneticin bunu görüyor. İzni yeniden açmak için dokun.")
+        } else {
+            app.notifier.cancel("kilit-izni")
         }
     }
 
@@ -758,20 +783,22 @@ class Supervisor(private val app: App) {
 
     private fun List<SupervisionRequest>.replace(new: SupervisionRequest) = map { if (it.id == new.id) new else it }
 
-    private companion object {
-        const val MIN_TICK_MILLIS = 500L
-        const val TICK_SCREEN_ON_MILLIS = 10_000L
-        const val TICK_SOS_MILLIS = 5_000L
-        const val TICK_SCREEN_OFF_MILLIS = 60_000L
-        const val IDLE_MILLIS = 60_000L
-        const val REPORT_TIMEOUT_MILLIS = 30_000L
-        const val UPLOAD_EVERY_MILLIS = 5 * 60_000L
-        const val SHARED_UPLOAD_EVERY_MILLIS = 60_000L
-        const val USAGE_WRITE_EVERY_MILLIS = 60_000L
-        const val LOCK_NOTICE = "anlik-kilit"
-        const val CUT_NOTICE = "internet"
-        const val BONUS_NEWS_MILLIS = 12 * 3_600_000L
-        const val MAX_WRONG_CODES = 5
-        const val CODE_PAUSE_MILLIS = 5 * 60_000L
+    companion object {
+        /** Kilitli ayarlar açma koduyla bu kadar açılır. */
+        const val SETTINGS_OPEN_MINUTES = 10
+        private const val MIN_TICK_MILLIS = 500L
+        private const val TICK_SCREEN_ON_MILLIS = 10_000L
+        private const val TICK_SOS_MILLIS = 5_000L
+        private const val TICK_SCREEN_OFF_MILLIS = 60_000L
+        private const val IDLE_MILLIS = 60_000L
+        private const val REPORT_TIMEOUT_MILLIS = 30_000L
+        private const val UPLOAD_EVERY_MILLIS = 5 * 60_000L
+        private const val SHARED_UPLOAD_EVERY_MILLIS = 60_000L
+        private const val USAGE_WRITE_EVERY_MILLIS = 60_000L
+        private const val LOCK_NOTICE = "anlik-kilit"
+        private const val CUT_NOTICE = "internet"
+        private const val BONUS_NEWS_MILLIS = 12 * 3_600_000L
+        private const val MAX_WRONG_CODES = 5
+        private const val CODE_PAUSE_MILLIS = 5 * 60_000L
     }
 }

@@ -89,6 +89,10 @@ data class Ack(
     val filterWorks: Boolean? = null,
     /** Bildirim sessizliği ve renksiz ekran için gereken erişim açık mı? `null`: gerekmiyor. */
     val modesWork: Boolean? = null,
+    /** Play sürümünde kapalı uygulamaları kilitleyen erişilebilirlik izni açık mı? `null`: gerekmiyor. */
+    val lockWorks: Boolean? = null,
+    /** Konum açıkken telefonda konum izni verilmiş mi? `null`: gerekmiyor. */
+    val locationWorks: Boolean? = null,
 )
 
 data class Message(val id: String, val fromManager: Boolean, val text: String, val atMillis: Long)
@@ -105,6 +109,9 @@ enum class EventType {
 
     /** Kullanım erişimi kapatıldı, süre ölçülemiyor. */
     USAGE_ACCESS_OFF,
+
+    /** Play sürümünde erişilebilirlik izni kapatıldı, uygulamalar kilitlenemiyor. */
+    LOCK_ACCESS_OFF,
 
     /** İnternetsiz açma kodu kullanıldı. */
     CODE_USED,
@@ -142,6 +149,7 @@ internal fun DocumentSnapshot.toDevice() = DeviceDoc(
             (it["opened"] as? List<*>).orEmpty().mapTo(LinkedHashSet()) { id -> "$id" },
             it["sos"] as? String, (it["sosAtMillis"] as? Number)?.toLong(),
             it["internetCut"] as? String, it["filterWorks"] as? Boolean, it["modesWork"] as? Boolean,
+            it["lockWorks"] as? Boolean, it["locationWorks"] as? Boolean,
         )
     },
     consent = getLong("consent")?.toInt() ?: 0,
@@ -161,6 +169,7 @@ internal fun Any?.toPowers(): Set<Power> =
 internal fun Ack.toMap() = mapOf(
     "lock" to lock, "ring" to ring, "ringStopped" to ringStopped, "opened" to opened.toList(), "sos" to sos, "sosAtMillis" to sosAtMillis,
     "internetCut" to internetCut, "filterWorks" to filterWorks, "modesWork" to modesWork,
+    "lockWorks" to lockWorks, "locationWorks" to locationWorks,
 )
 
 /** @param jpeg silinmiş veya hiç gelmemişse `null` */

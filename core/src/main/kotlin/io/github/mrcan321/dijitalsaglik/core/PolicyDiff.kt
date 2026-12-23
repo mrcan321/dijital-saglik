@@ -119,6 +119,7 @@ fun describePolicyChanges(old: Policy, new: Policy, appLabel: (String) -> String
     changed("Kapatılanların simgesi", if (old.hideBlocked) "gizli" else "görünür", if (new.hideBlocked) "gizli" else "görünür")
     changed("Uygulama yükleme", if (old.installsBlocked) "kapalı" else "serbest", if (new.installsBlocked) "kapalı" else "serbest")
     changed("Uygulama kaldırma", if (old.uninstallsBlocked) "kapalı" else "serbest", if (new.uninstallsBlocked) "kapalı" else "serbest")
+    changed("Ayarlar ve uygulama silme", if (old.settingsLocked) "kilitli" else "serbest", if (new.settingsLocked) "kilitli" else "serbest")
     changed("Kamera", onOff(!old.cameraOff), onOff(!new.cameraOff))
     changed("Renksiz ekran", old.grayHours?.let(::formatHours) ?: "yok", new.grayHours?.let(::formatHours) ?: "yok")
 }
@@ -132,6 +133,7 @@ fun Policy.describePhoneRules(): List<Pair<String, String>> = buildList {
         "kamera".takeIf { cameraOff },
         "uygulama yükleme".takeIf { installsBlocked },
         "uygulama silme".takeIf { uninstallsBlocked },
+        "ayarlar ve uygulama silme".takeIf { settingsLocked },
     )
     if (closed.isNotEmpty()) add("Kapalı olanlar" to closed.joinToString(", "))
 }

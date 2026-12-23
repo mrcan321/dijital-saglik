@@ -61,6 +61,7 @@ class PolicyDiffTest {
             "hideBlocked" to base.copy(hideBlocked = true),
             "installsBlocked" to base.copy(installsBlocked = true),
             "uninstallsBlocked" to base.copy(uninstallsBlocked = true),
+            "settingsLocked" to base.copy(settingsLocked = true),
             "cameraOff" to base.copy(cameraOff = true),
             "grayHours" to base.copy(grayHours = Hours(0, 60)),
             "holiday" to base.copy(holiday = Holiday("2027-01-25", "2027-01-26")),

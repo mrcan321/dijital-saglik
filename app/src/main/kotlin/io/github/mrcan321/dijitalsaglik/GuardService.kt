@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
@@ -45,17 +46,21 @@ class GuardService : Service() {
         startForeground(
             Notifier.STATUS_ID,
             app.notifier.status("Başlıyor"),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            // Bu tür Android 14'te geldi; öncesinde türsüz başlatılır.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
         )
         running = true
         app.notifier.onServiceState(running = true)
-        if (BuildConfig.CAN_BE_SUPERVISED) startSupervising()
+        if (app.store.value.canBeSupervised) startSupervising()
         startManaging()
         // Başlatma isteği beklerken gerek kalmamış olabilir; bkz. startIfNeeded.
         if (!isNeeded(app)) stopSelf()
     }
 
+    private var supervising = false
+
     private fun startSupervising() {
+        supervising = true
         registerReceiver(
             screenReceiver,
             IntentFilter().apply {
@@ -130,7 +135,7 @@ class GuardService : Service() {
         running = false
         scope.cancel()
         app.notifier.onServiceState(running = false)
-        if (BuildConfig.CAN_BE_SUPERVISED) {
+        if (supervising) {
             unregisterReceiver(screenReceiver)
             unregisterReceiver(packageReceiver)
         }
@@ -152,7 +157,7 @@ class GuardService : Service() {
         private fun isNeeded(app: App): Boolean {
             val state = app.store.value
             // Yetki kalkmış ama bu henüz işlenmemişse de servis gerekir: yöneticiye haber verecek olan odur.
-            val supervised = BuildConfig.CAN_BE_SUPERVISED && (app.protection.isReady || state.isSupervised)
+            val supervised = state.canBeSupervised && (app.protection.isReady || state.isSupervised)
             val managing = state.isManager && state.instantNotifications
             return supervised || managing
         }
