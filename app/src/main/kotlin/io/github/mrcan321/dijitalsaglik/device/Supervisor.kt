@@ -149,13 +149,17 @@ class Supervisor(private val app: App) {
 
     /** Sunucudaki telefon belgesi değişti: eşleşme tamamlandı veya yönetici denetimi bitirdi. */
     suspend fun onDeviceDoc(doc: DeviceDoc?) {
-        if (doc == null) return
         val local = app.store.value
-        if (doc.releaseRequested && local.isSupervised) {
+        // Yönetici, uzun süre ulaşamadığı telefonun kayıtlarını silmiş olabilir.
+        if (local.isSupervised && (doc == null || doc.releaseRequested)) {
             release(app, EventType.MANAGER_RELEASE)
             app.notifier.info("denetim", "Denetim bitti", "${local.managerName ?: "Yöneticin"} bu telefondaki kuralları kaldırdı.")
-            return
         }
+        if (doc == null && local.managerUid != null) {
+            app.store.update { it.copy(managerUid = null, managerName = null) }
+            runCatching { app.cloud.deletePrivateData(null) }
+        }
+        if (doc == null || doc.releaseRequested && local.isSupervised) return
         val justPaired = doc.protection == "setup"
         val forgotten = local.managerUid == null && !local.released
         if (doc.managerUid != null && app.protection.isReady && (justPaired || forgotten)) {
@@ -230,7 +234,9 @@ class Supervisor(private val app: App) {
         }
         // Önceki yönetici döneminin rotası yenisine kalmasın; kurallar da göstermez.
         app.store.writeRoute(null)
-        app.scope.launch { runCatching { app.cloud.deletePrivateData() } }
+        app.store.value.pairingCode?.let(app.cloud::deletePairingCode)
+        app.store.update { it.copy(pairingCode = null) }
+        app.scope.launch { runCatching { app.cloud.deletePrivateData(managerUid) } }
         appsChanged = true
         lastUpload = 0
         app.cloud.reportStatus("active", app.usage.hasAccess)

@@ -7,6 +7,8 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 
 /**
@@ -21,6 +23,9 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             if (app.store.value.isSupervised && !app.protection.isLost) {
                 app.cloud.reportStatus("active", app.usage.hasAccess)
                 app.supervisor.wake()
+                app.store.once("eski-kayitlar-${LocalDate.now()}") {
+                    app.scope.launch { runCatching { app.cloud.deleteOldRecords() }.onFailure { Log.w(TAG, "Eski kayıtlar silinemedi", it) } }
+                }
             }
             app.cloud.flush()
             if (app.store.value.isManager && app.cloud.available) app.managerWatcher.checkOnce()

@@ -199,11 +199,11 @@ describe('eşleşmiş telefon', () => {
     await assertSucceeds(updateDoc(doc(child, 'devices/child'), { releaseRequestedAt: null, protection: 'released' }));
   });
 
-  test('yönetici telefonu ancak serbest kaldıktan sonra listeden çıkarır', async () => {
-    const ref = doc(parent, 'devices/child');
-    await assertFails(updateDoc(ref, { managerUid: null, managerName: null }));
-    await seed('devices/child', device({ managerUid: 'parent', protection: 'released' }));
-    await assertSucceeds(updateDoc(ref, { managerUid: null, managerName: null }));
+  test('telefon yöneticisiz bırakılamaz', async () => {
+    for (const protection of ['active', 'released']) {
+      await seed('devices/child', device({ managerUid: 'parent', protection }));
+      for (const db of [child, parent]) await assertFails(updateDoc(doc(db, 'devices/child'), { managerUid: null, managerName: null }));
+    }
   });
 
   const lock = (over = {}) => ({
@@ -646,12 +646,10 @@ describe('kayıtların silinmesi', () => {
   };
   const path = (record) => `devices/child/${record}`;
 
-  /** Uygulama gibi: kayıtlar ve telefonun belgesi tek seferde. */
-  function eraseAll(db) {
-    const batch = writeBatch(db);
-    for (const record of Object.keys(RECORDS)) batch.delete(doc(db, path(record)));
-    batch.delete(doc(db, 'devices/child'));
-    return batch.commit();
+  /** Uygulama gibi: önce kayıtlar, en son telefonun belgesi. */
+  async function eraseAll(db) {
+    for (const record of Object.keys(RECORDS)) await deleteDoc(doc(db, path(record)));
+    await deleteDoc(doc(db, 'devices/child'));
   }
   const setUp = async (over) => {
     if (over) await seed('devices/child', device({ managerUid: 'parent', protection: 'active', ...over }));

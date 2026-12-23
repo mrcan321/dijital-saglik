@@ -1,25 +1,58 @@
-// Yönetici telefonunun yerine geçer: aynı güvenlik kurallarıyla, istemci olarak bağlanır.
+// Karşı telefonun yerine geçer: aynı güvenlik kurallarıyla, istemci olarak bağlanır.
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth, signInAnonymously } from 'firebase/auth';
 import {
   collection, connectFirestoreEmulator, doc, getDoc, getDocs, getFirestore, serverTimestamp, setDoc, terminate, updateDoc,
 } from 'firebase/firestore';
 
-export class Manager {
+class Peer {
   static async signIn() {
-    const app = initializeApp({ projectId: 'demo-dijital-saglik', apiKey: 'demo' });
+    const app = initializeApp({ projectId: 'demo-dijital-saglik', apiKey: 'demo' }, this.name);
     const auth = getAuth(app);
     connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
     const db = getFirestore(app);
     connectFirestoreEmulator(db, '127.0.0.1', 8080);
     const { user } = await signInAnonymously(auth);
-    return new Manager(db, user.uid);
+    return new this(db, user.uid);
   }
 
   constructor(db, uid) {
     this.db = db;
     this.uid = uid;
   }
+
+  close() {
+    return terminate(this.db);
+  }
+}
+
+/** Denetlenen telefon; uygulamanın yönetici tarafını sınamak için. */
+export class Child extends Peer {
+  /** @returns eşleşme kodu */
+  async createCode() {
+    await setDoc(doc(this.db, 'devices', this.uid), {
+      name: 'Elif', managerUid: null, managerName: null, protection: 'setup', lastSeenAt: serverTimestamp(),
+      appVersion: 1, usageAccess: true, releaseRequestedAt: null, consent: 2,
+    });
+    const code = 'ABCD2345';
+    await setDoc(doc(this.db, 'pairings', code), { deviceUid: this.uid, deviceName: 'Elif', createdAt: serverTimestamp() });
+    return code;
+  }
+
+  report(fields) {
+    return updateDoc(doc(this.db, 'devices', this.uid), { ...fields, lastSeenAt: serverTimestamp() });
+  }
+
+  write(path, data) {
+    return setDoc(doc(this.db, `devices/${this.uid}/${path}`), data);
+  }
+
+  async read(path = '') {
+    return (await getDoc(doc(this.db, `devices/${this.uid}/${path}`.replace(/\/$/, '')))).data();
+  }
+}
+
+export class Manager extends Peer {
 
   async pair(code) {
     const { deviceUid } = (await getDoc(doc(this.db, 'pairings', code))).data();
@@ -56,9 +89,5 @@ export class Manager {
 
   async events() {
     return (await getDocs(collection(this.db, `devices/${this.device}/events`))).docs.map((it) => it.data().type);
-  }
-
-  close() {
-    return terminate(this.db);
   }
 }

@@ -12,6 +12,7 @@ import io.github.mrcan321.dijitalsaglik.core.InstantLock
 import io.github.mrcan321.dijitalsaglik.core.InternetCut
 import io.github.mrcan321.dijitalsaglik.core.Power
 import io.github.mrcan321.dijitalsaglik.core.RemoteControl
+import io.github.mrcan321.dijitalsaglik.core.MILLIS_PER_DAY
 import io.github.mrcan321.dijitalsaglik.core.RequestKind
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
 import io.github.mrcan321.dijitalsaglik.core.RingCommand
@@ -47,6 +48,10 @@ data class DeviceDoc(
     val commandGroup: List<String> = listOf(id),
 ) {
     fun can(power: Power): Boolean = power in access.powers
+
+    /** Denetim bitti mi? Bitirme isteğine bir gündür cevap vermeyen telefon da (kaybolmuş, sıfırlanmış) bitmiş sayılır. */
+    fun hasEnded(nowMillis: Long): Boolean =
+        protection == "released" || (releaseRequested && lastSeenMillis != null && nowMillis - lastSeenMillis > MILLIS_PER_DAY)
 }
 
 /** Yöneticinin kendisi veya geçici vekili. [name], o telefonda bilinen adıdır ve değişiklik geçmişine yazılır. */

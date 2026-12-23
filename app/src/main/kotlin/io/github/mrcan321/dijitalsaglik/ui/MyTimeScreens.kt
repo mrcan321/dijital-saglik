@@ -162,7 +162,9 @@ private fun PairingCard(app: App, state: LocalState, enabled: Boolean) {
                 scope.launch {
                     try {
                         app.store.update { it.copy(deviceName = name.trim(), consent = LocalState.CONSENT_LOCATION) }
-                        code = app.cloud.createPairingCode(name.trim(), LocalState.CONSENT_LOCATION)
+                        val new = app.cloud.createPairingCode(name.trim(), LocalState.CONSENT_LOCATION, app.store.value.pairingCode)
+                        app.store.update { it.copy(pairingCode = new) }
+                        code = new
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
 import { adb, front, home, launch, record, screen, scrollAndTap, setting, shell, sleep, suspendedApps, tap, until } from './telefon.js';
-import { Manager } from './yonetici.js';
+import { Child, Manager } from './yonetici.js';
 
 const APP = 'io.github.mrcan321.dijitalsaglik.ebeveyn';
 const SERVICE = `${APP}/io.github.mrcan321.dijitalsaglik.device.LockService`;
@@ -58,6 +58,16 @@ const applied = (name, covered) => until(`${name} ${covered ? 'kapanmalı' : 'a�
   return (await lockShown()) === covered;
 }, 45);
 
+async function pair() {
+  await scrollAndTap('Kabul ediyorum, kod oluştur');
+  const code = await until('eşleşme kodu görünmeli', async () =>
+    (await screen()).map((it) => /^([A-HJ-NP-Z2-9]{4}) ([A-HJ-NP-Z2-9]{4})$/.exec(it.label)).find(Boolean));
+  await manager.pair(code[1] + code[2]);
+  await until('koruma başlamalı', async () => (await manager.status()).protection === 'active', 60);
+}
+
+const sees = (label) => until(`ekranda "${label}" olmalı`, async () => (await screen()).some((it) => it.label === label));
+
 test('rol secilir, izinler acilir ve telefon eslesir', async () => {
   await adb('install', '-r', APK);
   await launch(APP);
@@ -77,11 +87,7 @@ test('rol secilir, izinler acilir ve telefon eslesir', async () => {
   await shell(`appops set ${APP} GET_USAGE_STATS allow; pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
   await home();
   await launch(APP);
-  await scrollAndTap('Kabul ediyorum, kod oluştur');
-  const code = await until('eşleşme kodu görünmeli', async () =>
-    (await screen()).map((it) => /^([A-HJ-NP-Z2-9]{4}) ([A-HJ-NP-Z2-9]{4})$/.exec(it.label)).find(Boolean));
-  await manager.pair(code[1] + code[2]);
-  await until('koruma başlamalı', async () => (await manager.status()).protection === 'active', 60);
+  await pair();
   await until('kilitleme izni açık görünmeli', async () => (await manager.status()).ack?.lockWorks !== false);
 });
 
@@ -166,4 +172,63 @@ test('denetim bitince her sey acilir ve izin birakilir', async () => {
   await until('denetim bitmeli', async () => (await manager.status()).protection === 'released', 60);
   await until('erişilebilirlik izni bırakılmalı', async () => !(await setting('secure', 'enabled_accessibility_services')).includes(APP));
   await opens(CHROME);
+});
+
+test('sunucudaki kayitlari silinen telefon kurallari kendiliginden kaldirir', async () => {
+  await allowLock(true);
+  await until('hizmet bağlanmalı', lockAllowed);
+  await home();
+  await launch(APP);
+  await pair();
+  await manager.policy({ totalLimit: { minutes: Array(7).fill(0) } });
+  await applied(CHROME, true);
+  // Yönetici bunu ancak telefondan bir gün haber gelmeyince yapabilir; burada güvenlik kuralları atlanır.
+  const { status } = await fetch(
+    `http://127.0.0.1:8080/v1/projects/demo-dijital-saglik/databases/(default)/documents/devices/${manager.device}`,
+    { method: 'DELETE', headers: { authorization: 'Bearer owner' } },
+  );
+  assert.equal(status, 200);
+  await applied(CHROME, false);
+  assert.ok(!(await setting('secure', 'enabled_accessibility_services')).includes(APP));
+});
+
+test('ebeveyn telefonu kodla eslesir, denetim bitince kayitlari siler', async () => {
+  const child = await Child.signIn();
+  try {
+    const code = await child.createCode();
+    await shell(`pm clear ${APP}`);
+    await launch(APP);
+    await sees('Bu telefonu kim kullanıyor?');
+    await tap('Ebeveyn');
+    // Google bu tür uygulamalara yalnızca çocuk için izin verir.
+    await sees('Yalnızca kendi çocuğun için');
+    await tap('Ebeveyni veya velisiyim');
+    await sees('Henüz telefon yok');
+    await tap('Telefon ekle');
+    await sees('Karşı tarafta görünecek adın');
+    await tap('Kod');
+    await shell(`input text ${code}`);
+    await tap('Karşı tarafta görünecek adın');
+    await shell('input text Anne; input keyevent ESCAPE');
+    await scrollAndTap('Eşleş');
+    await until('eşleşme tamamlanmalı', async () => (await child.read()).managerName === 'Anne');
+
+    await child.write('usage/2026-12-22', { json: '{}', updatedAt: new Date() });
+    await child.write('events/e1', { type: 'BATTERY_LOW', at: Date.now(), detail: '' });
+    await child.report({ protection: 'active' });
+    await sees('Elif');
+    assert.ok(!(await screen()).some((it) => it.label === 'Kayıtları sil ve listeden çıkar'), 'denetim sürerken silinemez');
+    await child.report({ protection: 'released' });
+    await sees('Kayıtları sil ve listeden çıkar');
+    await tap('Kayıtları sil ve listeden çıkar');
+    await sees('Elif silinsin mi?');
+    await tap('Sil');
+    await until('telefonun belgesi silinmeli', async () => await child.read() === undefined);
+    for (const path of ['state/policy', 'state/control', 'usage/2026-12-22', 'events/e1']) {
+      assert.equal(await child.read(path), undefined, `${path} silinmeli`);
+    }
+    await sees('Henüz telefon yok');
+  } finally {
+    await child.close();
+  }
 });

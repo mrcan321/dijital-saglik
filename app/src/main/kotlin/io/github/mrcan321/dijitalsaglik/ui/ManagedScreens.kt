@@ -205,6 +205,7 @@ fun ManagedScreen(app: App, nav: Navigator) {
 private fun PersonCard(app: App, nav: Navigator, devices: List<DeviceDoc>, controls: Map<String, RemoteControl>, silentAfterHours: Int) {
     val action = rememberAction()
     val now = rememberNow()
+    var erasing by remember { mutableStateOf<DeviceDoc?>(null) }
     val locks = devices.associate { it.id to currentLock(it, controls[it.id], now) }
     devices.filter { openSos(it, controls[it.id]) }.forEach { device ->
         SosSection(app, device, controls[device.id], onMap = { nav.open(Screen.Map(device.id)) }.takeIf { device.can(Power.LOCATION) })
@@ -214,8 +215,8 @@ private fun PersonCard(app: App, nav: Navigator, devices: List<DeviceDoc>, contr
             UsageRow(device.name, "", detail = locks[device.id]?.let { lockStatus(device, it, now) } ?: statusOf(device, silentAfterHours)) {
                 nav.open(Screen.Device(device.id))
             }
-            if (device.protection == "released" && device.access.isOwner) {
-                OutlinedButton(onClick = { app.launchQuietly { forget(device) } }) { Text("Listeden çıkar") }
+            if (device.access.isOwner && device.hasEnded(now)) {
+                OutlinedButton(enabled = !action.busy, onClick = { erasing = device }) { Text("Kayıtları sil ve listeden çıkar") }
             }
         }
         devices.first().access.takeIf { !it.isOwner }?.let { Note("Geçici vekilsin. Bitiş: ${dateTime(it.untilMillis!!)}") }
@@ -229,6 +230,14 @@ private fun PersonCard(app: App, nav: Navigator, devices: List<DeviceDoc>, contr
             }
         }
         ErrorText(action.error)
+    }
+    erasing?.let { device ->
+        ConfirmDialog(
+            "${device.name} silinsin mi?",
+            "Kurallar, süreler, istekler, mesajlar ve konumlar sunucudan kalıcı olarak silinir. Geri alınamaz.",
+            "Sil",
+            { erasing = null },
+        ) { action.run { app.cloud.erase(device) } }
     }
 }
 

@@ -13,6 +13,7 @@ import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SetOptions
@@ -61,6 +62,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.sync.Mutex
@@ -121,9 +123,13 @@ class Cloud(context: Context) {
 
     // --- Denetlenen telefon ---
 
-    /** Kısa ömürlü eşleşme kodu üretir. Kodu gören yönetici bu telefonu yönetmeye başlayabilir. */
-    suspend fun createPairingCode(deviceName: String, consent: Int): String {
+    /**
+     * Kısa ömürlü eşleşme kodu üretir. Kodu gören yönetici bu telefonu yönetmeye başlayabilir.
+     * @param previous bir önceki kod; artık işe yaramaz
+     */
+    suspend fun createPairingCode(deviceName: String, consent: Int, previous: String?): String {
         val uid = signIn()
+        previous?.let(::deletePairingCode)
         val ref = device(uid)
         if (ref.get(Source.SERVER).await().exists()) {
             ref.update(mapOf("name" to deviceName, "consent" to consent)).await()
@@ -149,7 +155,20 @@ class Cloud(context: Context) {
         return code
     }
 
-    fun ownDevice(uid: String): Flow<DeviceDoc?> = device(uid).snapshots { it.takeIf { d -> d.exists() }?.toDevice() }
+    fun deletePairingCode(code: String) = quietly { db.document("pairings/$code").delete() }
+
+    /** Belge yoksa `null`. Boş önbellek de "yok" dediği için bu ancak sunucu doğrulayınca verilir. */
+    fun ownDevice(uid: String): Flow<DeviceDoc?> = callbackFlow {
+        val registration = device(uid).addSnapshotListener(MetadataChanges.INCLUDE) { doc, error ->
+            when {
+                error != null -> close(error)
+                doc == null -> Unit
+                doc.exists() -> trySend(doc.toDevice())
+                !doc.metadata.isFromCache -> trySend(null)
+            }
+        }
+        awaitClose { registration.remove() }
+    }.retryForever(denied = null).distinctUntilChanged()
 
     /** İnternet yoksa kuyrukta bekler, bağlantı gelince gider. */
     fun reportStatus(protection: String, usageAccess: Boolean) = quietly {
@@ -217,17 +236,36 @@ class Cloud(context: Context) {
     }
 
     /** Yönetici değişti: konumlar ve cevaplanmamış görev fotoğrafları silinir. */
-    suspend fun deletePrivateData() {
+    suspend fun deletePrivateData(managerUid: String?) {
         deleteLocations(keepFrom = null)
-        val uid = uid ?: return
-        device(uid).collection("photos").get().await().documents.forEach { it.reference.delete() }
+        val root = device(uid ?: return)
+        deleteAll(root.collection("photos"))
+        for (name in listOf("messages", "changes")) deleteAll(root.collection(name).whereNotEqualTo("managerUid", managerUid ?: ""))
     }
+
+    /** Denetlenen telefon, sunucudaki [RECORD_DAYS] günden eski kayıtlarını siler. */
+    suspend fun deleteOldRecords() {
+        val root = device(uid ?: return)
+        // Telefonun saati biraz ileri olabilir; sunucu erken silmeyi reddeder.
+        val oldest = System.currentTimeMillis() - RECORD_DAYS * MILLIS_PER_DAY - 3_600_000L
+        val oldestDate = Timestamp(Date(oldest))
+        deleteAll(root.collection("usage").whereLessThan("updatedAt", oldestDate).limit(100))
+        deleteAll(root.collection("bonuses").whereLessThan("at", oldestDate).limit(100))
+        deleteAll(root.collection("requests").whereLessThan("createdAt", oldest).limit(100))
+        deleteAll(root.collection("events").whereLessThan("at", oldest).limit(100))
+    }
+
+    private suspend fun deleteAll(query: Query) = deleteAll(query.get(Source.SERVER).await().documents.map { it.reference })
+
+    // Toplu yazımda güvenlik kurallarının bakabileceği belge sayısı sınırlı olduğu için tek tek silinir.
+    private suspend fun deleteAll(records: List<DocumentReference>) =
+        records.chunked(20).forEach { some -> some.map { it.delete() }.forEach { it.await() } }
 
     /** Eski rotaları siler. @param keepFrom bu günden öncekiler silinir; `null` ise son konum dahil hepsi */
     suspend fun deleteLocations(keepFrom: String?) {
         val uid = uid ?: return
         val old = if (keepFrom == null) routes(uid) else routes(uid).whereLessThan(FieldPath.documentId(), keepFrom)
-        old.get().await().documents.forEach { it.reference.delete() }
+        deleteAll(old)
         if (keepFrom == null) locationRef(uid).delete()
     }
 
@@ -611,9 +649,23 @@ class Cloud(context: Context) {
         device(deviceUid).update("releaseRequestedAt", now).await()
     }
 
-    suspend fun forget(device: DeviceDoc) {
+    /**
+     * Denetimi bitmiş telefonun sunucudaki bütün kayıtlarını siler ve listeden çıkarır. Bitirme isteğini hiç almamış
+     * telefon, yeniden bağlandığında belgesini bulamaz ve kuralları kendiliğinden kaldırır.
+     */
+    suspend fun erase(device: DeviceDoc) {
+        val uid = signIn()
+        val root = device(device.id)
+        val deputies = root.get(Source.SERVER).await().get("deputies") as? Map<*, *>
         if (device.siblings.isNotEmpty()) unlinkDevice(device)
-        device(device.id).update(mapOf("managerUid" to null, "managerName" to null)).await()
+        for (name in listOf("usage", "requests", "bonuses", "events")) deleteAll(root.collection(name))
+        // Yönetici koşulu, sonraki yöneticinin eski dönemi görmesini engelleyen güvenlik kuralının gereği.
+        for (name in listOf("routes", "photos", "messages", "changes")) deleteAll(root.collection(name).whereEqualTo("managerUid", uid))
+        deleteAll(listOf("policy", "control", "secret", "apps", "location").map { root.collection("state").document(it) })
+        deputies.orEmpty().values.mapNotNull { (it as? Map<*, *>)?.get("code") as? String }.toSet()
+            .forEach { code -> quietly { db.document("invites/$code").delete() } }
+        // Silme izni bu belgeye bakar, o yüzden en son gider; yarıda kalırsa baştan denenebilir.
+        root.delete().await()
     }
 
     // --- Ortak ---
@@ -739,6 +791,9 @@ class Cloud(context: Context) {
         const val MESSAGE_DAYS = 7
         const val MESSAGE_LENGTH = 500
         const val HISTORY_DAYS = 30
+
+        /** Süreler, istekler, ek süreler ve olaylar sunucuda bu kadar gün durur. */
+        const val RECORD_DAYS = 90
         const val RULES_CHANGED = "Kurallar değişti"
         private val COMMAND_TIMEOUT = 10.seconds
 

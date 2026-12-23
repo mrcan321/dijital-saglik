@@ -130,7 +130,7 @@ service cloud.firestore {
              ['name', 'managerUid', 'managerName', 'protection', 'lastSeenAt', 'appVersion', 'usageAccess', 'releaseRequestedAt', 'ack', 'consent'])
         && request.resource.data.managerUid == null;
 
-      allow update: if deviceReports() || managerClaims() || managerRequestsRelease() || managerForgets()
+      allow update: if deviceReports() || managerClaims() || managerRequestsRelease()
         || managerSetsFamily() || deputyJoins() || deputyLeaves();
 
       // Telefon kendi durumunu bildirir. Çıkış isteğini yalnızca temizleyebilir.
@@ -163,14 +163,6 @@ service cloud.firestore {
         return isManager()
           && changedOnly(['releaseRequestedAt'])
           && request.resource.data.releaseRequestedAt == request.time;
-      }
-
-      // Serbest kalmış telefonu listeden çıkarma. Koruma sürerken telefon yöneticisiz kalamaz.
-      function managerForgets() {
-        return isManager()
-          && resource.data.protection == 'released'
-          && changedOnly(['managerUid', 'managerName'])
-          && request.resource.data.managerUid == null;
       }
 
       // Yönetici aynı kişinin cihazlarını birbirine bağlar ({uid: ad}) ve vekili kaldırır.

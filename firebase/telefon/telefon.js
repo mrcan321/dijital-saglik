@@ -65,7 +65,8 @@ export async function suspendedApps() {
 
 /** Şu an ekranda olan "paket/etkinlik". */
 export async function front() {
-  return /topResumedActivity=ActivityRecord\{\S+ \S+ (\S+)/.exec(await shell('dumpsys activity activities'))?.[1] ?? '';
+  // Android 12 yalnızca ikinci biçimi yazar.
+  return /(?:topResumedActivity=|^ {2}ResumedActivity: )ActivityRecord\{\S+ \S+ (\S+)/m.exec(await shell('dumpsys activity activities'))?.[1] ?? '';
 }
 
 export const home = () => shell('input keyevent WAKEUP; wm dismiss-keyguard; input keyevent HOME');

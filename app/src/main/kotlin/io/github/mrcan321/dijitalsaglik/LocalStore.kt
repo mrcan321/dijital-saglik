@@ -47,6 +47,8 @@ data class LocalState(
     val managerName: String? = null,
     /** ADB veya yönetici koruma kaldırdı. Yeniden başlatılana kadar hiçbir kural uygulanmaz. */
     val released: Boolean = false,
+    /** Sunucuda duran son eşleşme kodu. */
+    val pairingCode: String? = null,
     val policy: Policy = Policy(),
     /** Koruma başladığında telefonda olan uygulamalar; bunlar ayrıca onay istemez. */
     val baseline: Set<String> = emptySet(),

@@ -32,6 +32,15 @@ class ModelsTest {
         siblings = siblings.associateWith { it }, deputies = deputies,
     )
 
+    @Test
+    fun `denetim serbest kalinca veya bitirme istegi bir gun cevapsiz kalinca bitmistir`() {
+        val day = 86_400_000L
+        assertFalse(device("tel", lastSeen = now - 5 * day).hasEnded(now))
+        assertTrue(device("tel", protection = "released").hasEnded(now))
+        assertFalse(device("tel", lastSeen = now - day).copy(releaseRequested = true).hasEnded(now))
+        assertTrue(device("tel", lastSeen = now - day - 1).copy(releaseRequested = true).hasEnded(now))
+    }
+
     private fun fatma(vararg powers: Power, until: Long = now + 1) = Deputy("fatma", "Fatma", powers.toSet(), until)
 
     @Test
