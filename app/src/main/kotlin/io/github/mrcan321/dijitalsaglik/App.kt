@@ -6,9 +6,9 @@ import android.util.Log
 import io.github.mrcan321.dijitalsaglik.cloud.Cloud
 import io.github.mrcan321.dijitalsaglik.cloud.ManagerWatcher
 import io.github.mrcan321.dijitalsaglik.device.AppCatalog
-import io.github.mrcan321.dijitalsaglik.device.Protection
 import io.github.mrcan321.dijitalsaglik.device.Supervisor
 import io.github.mrcan321.dijitalsaglik.device.UsageReader
+import io.github.mrcan321.dijitalsaglik.device.createProtection
 import io.github.mrcan321.dijitalsaglik.ui.TileStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,7 +19,7 @@ const val TAG = "DijitalSaglik"
 class App : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val store by lazy { LocalStore(this) }
-    val protection by lazy { Protection(this) }
+    val protection by lazy { createProtection(this) }
     val cloud by lazy { Cloud(this) }
     val catalog by lazy { AppCatalog(this) }
     val usage by lazy { UsageReader(this) }

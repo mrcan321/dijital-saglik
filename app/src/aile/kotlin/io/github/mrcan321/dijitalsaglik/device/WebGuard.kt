@@ -4,7 +4,6 @@ import io.github.mrcan321.dijitalsaglik.App
 import io.github.mrcan321.dijitalsaglik.core.AppEntry
 import io.github.mrcan321.dijitalsaglik.core.BrowserRules
 import io.github.mrcan321.dijitalsaglik.core.Evaluation
-import io.github.mrcan321.dijitalsaglik.core.WebPolicy
 import io.github.mrcan321.dijitalsaglik.core.browserRules
 import io.github.mrcan321.dijitalsaglik.core.losesInternet
 import kotlinx.coroutines.Dispatchers
@@ -12,7 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** İnternet kurallarını telefona uygular. */
-class WebGuard(private val app: App) {
+class WebGuard(private val app: App, private val owner: DeviceOwner) {
     private var rules: BrowserRules? = null
     private var vpnHeld: Boolean? = null
     private var cut: Boolean? = null
@@ -22,25 +21,25 @@ class WebGuard(private val app: App) {
     private var filterJob: Job? = null
     private var lastFilterTry = 0L
 
-    /** Yetişkin filtresi gerçekten uygulanıyor mu? `null`: istenmiyor. */
     @Volatile
     var filterWorks: Boolean? = null
         private set
 
     val internetCut: Boolean get() = InternetCutService.isCutting
 
-    fun update(web: WebPolicy, evaluation: Evaluation, entries: List<AppEntry>, appsChanged: Boolean, now: Long) {
+    fun update(evaluation: Evaluation, entries: List<AppEntry>, appsChanged: Boolean, now: Long) {
+        val web = evaluation.policy.web
         val newRules = web.browserRules(evaluation.sitesClosedFor)
-        if (newRules != rules || appsChanged) app.protection.setBrowserRules(newRules)
+        if (newRules != rules || appsChanged) owner.setBrowserRules(newRules)
         rules = newRules
 
         val offline = evaluation.internetCut?.let { entries.filter(web::losesInternet).mapTo(HashSet()) { it.packageName } }
         val cutting = offline != null
-        if (cutting != cut) app.protection.setOwnVpn(cutting)
+        if (cutting != cut) owner.setOwnVpn(cutting)
         cut = cutting
         // Kesinti sürerken kişi kendi VPN'ini açıp tünelimizi kapatamasın.
         val hold = web.vpnBlocked || cutting
-        if (hold != vpnHeld) app.protection.setVpnBlocked(hold)
+        if (hold != vpnHeld) owner.setVpnBlocked(hold)
         vpnHeld = hold
         InternetCutService.update(app, offline)
 
@@ -51,24 +50,24 @@ class WebGuard(private val app: App) {
         val changed = on != filterWanted
         filterWanted = on
         if (!on) {
-            if (changed) app.protection.clearFamilyDns()
+            if (changed) owner.clearFamilyDns()
             filterWorks = null
             return
         }
-        if (changed) app.protection.blockDnsSettings()
-        val works = app.protection.hasFamilyDns
+        if (changed) owner.blockDnsSettings()
+        val works = owner.hasFamilyDns
         filterWorks = works
         if (works || filterJob?.isActive == true || (!changed && now - lastFilterTry in 0 until RETRY_MILLIS)) return
         lastFilterTry = now
         // Android önce sunucuya bağlanmayı dener, bu birkaç saniye sürebilir.
         filterJob = app.scope.launch(Dispatchers.IO) {
-            app.protection.useFamilyDns()
-            if (filterWanted != true) app.protection.clearFamilyDns()
+            owner.useFamilyDns()
+            if (filterWanted != true) owner.clearFamilyDns()
             app.supervisor.wake()
         }
     }
 
-    /** Denetim bitti; telefondaki ayarları [Protection.release] kaldırır. */
+    /** Denetim bitti; telefondaki ayarları [DeviceOwner.release] kaldırır. */
     fun stop() {
         rules = null
         vpnHeld = null

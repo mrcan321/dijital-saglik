@@ -77,7 +77,7 @@ class GuardService : Service() {
             },
         )
         // Güncellemeyle gelen yeni kısıtlamalar da uygulansın.
-        if (app.store.value.isSupervised) app.protection.apply()
+        if (app.store.value.isSupervised) app.protection.start()
 
         scope.launch { supervisor.run() }
         keepTrying("telefon belgesi") { app.cloud.ownDevice(app.cloud.signIn()).collect(supervisor::onDeviceDoc) }
@@ -152,7 +152,7 @@ class GuardService : Service() {
         private fun isNeeded(app: App): Boolean {
             val state = app.store.value
             // Yetki kalkmış ama bu henüz işlenmemişse de servis gerekir: yöneticiye haber verecek olan odur.
-            val supervised = BuildConfig.CAN_BE_SUPERVISED && (app.protection.isDeviceOwner || state.isSupervised)
+            val supervised = BuildConfig.CAN_BE_SUPERVISED && (app.protection.isReady || state.isSupervised)
             val managing = state.isManager && state.instantNotifications
             return supervised || managing
         }

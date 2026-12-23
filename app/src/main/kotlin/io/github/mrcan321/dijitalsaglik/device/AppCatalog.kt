@@ -70,7 +70,7 @@ class AppCatalog(private val context: Context) {
                         else -> AppKind.NORMAL
                     },
                     preinstalled = info.isSystem || pkg in baseline || pkg == context.packageName,
-                    otherBrowser = pkg in browsers && pkg != Protection.CHROME,
+                    otherBrowser = pkg in browsers && pkg != KnownApps.CHROME,
                     category = categoryOf(info),
                 )
             }

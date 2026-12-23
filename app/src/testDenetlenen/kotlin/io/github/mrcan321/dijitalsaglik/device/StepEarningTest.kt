@@ -70,7 +70,7 @@ class StepEarningTest {
 
     @Test
     fun `yuruyen kisi telefonun acilmasini kazanir`() {
-        waitUntil("oyun kilitlenmeli") { app.protection.isSuspended(GAME) }
+        waitUntil("oyun kilitlenmeli") { DeviceOwner(app).isSuspended(GAME) }
         waitUntil("sayaç dinlenmeli") { shadowOf(sensors).hasListener(app.supervisor.pedometer, counter) }
 
         // Telefon açıldığından beri atılmış adımlar ödül getirmez.
@@ -81,11 +81,11 @@ class StepEarningTest {
         walkTo(51_999)
         waitUntil("adım sayılmalı") { app.store.value.steps.steps == 1_999 }
         assertEquals(emptyList(), app.store.value.earned)
-        assertTrue(app.protection.isSuspended(GAME))
+        assertTrue(DeviceOwner(app).isSuspended(GAME))
 
         walkTo(52_000)
         waitUntil("ödül yazılmalı") { app.store.value.earned.size == 1 }
-        waitUntil("oyun açılmalı") { !app.protection.isSuspended(GAME) }
+        waitUntil("oyun açılmalı") { !DeviceOwner(app).isSuspended(GAME) }
 
         // Tavan 25 dakika: üçüncü ödül kısalır, dördüncü yazılmaz.
         walkTo(70_000)

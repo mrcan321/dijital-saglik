@@ -70,11 +70,11 @@ fun MyTimeScreen(app: App, nav: Navigator) {
     val state by app.store.state.collectAsStateWithLifecycle()
     val evaluation by app.supervisor.evaluation.collectAsStateWithLifecycle()
     val apps by app.supervisor.apps.collectAsStateWithLifecycle()
-    var isOwner by remember { mutableStateOf(app.protection.isDeviceOwner) }
+    var ready by remember { mutableStateOf(app.protection.isReady) }
     var usageAccess by remember { mutableStateOf(app.usage.hasAccess) }
     var modesAccess by remember { mutableStateOf(app.protection.modes.hasAccess) }
     LifecycleResumeEffect(state.released) {
-        isOwner = app.protection.isDeviceOwner
+        ready = app.protection.isReady
         usageAccess = app.usage.hasAccess
         modesAccess = app.protection.modes.hasAccess
         onPauseOrDispose {}
@@ -82,7 +82,7 @@ fun MyTimeScreen(app: App, nav: Navigator) {
 
     Page("Benim sürelerim", bottomBar = { RoleBar(nav) }) {
         when {
-            !isOwner -> item { NotProtected(state) }
+            !ready -> item { SetupCard(state) }
             !state.isSupervised -> {
                 if (!usageAccess) item { UsageAccessCard() }
                 item { PairingCard(app, state, enabled = usageAccess) }
@@ -95,14 +95,6 @@ fun MyTimeScreen(app: App, nav: Navigator) {
             }
         }
     }
-}
-
-@Composable
-private fun NotProtected(state: LocalState) = Section(if (state.released) "Koruma kaldırıldı" else "Bu telefon korunmuyor") {
-    if (state.released) Text("Bu telefonda artık hiçbir kural uygulanmıyor.")
-    Text("Kuralların işlemesi için uygulamanın bilgisayardan, ADB ile yetkilendirilmesi gerekir. Proje klasöründe şunu çalıştır:")
-    SelectionContainer { Text("./araclar/telefon.sh kur", fontFamily = FontFamily.Monospace) }
-    Note("Yalnızca başkasını yöneteceksen buna gerek yok, Yönettiklerim bölümüne geç.")
 }
 
 @Composable

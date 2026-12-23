@@ -51,6 +51,9 @@ android {
         }
     }
 
+    // Device Owner ile çalışan kısım; aile sürümünün iki çeşidinde de aynıdır.
+    listOf("denetlenen", "yonetici").forEach { sourceSets.getByName(it).kotlin.srcDir("src/aile/kotlin") }
+
     if (keystoreProperties != null) {
         signingConfigs {
             create("aile") {

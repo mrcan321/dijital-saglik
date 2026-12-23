@@ -7,6 +7,9 @@ import io.github.mrcan321.dijitalsaglik.core.AppCategory
  * uygulamasını yönetici "her zaman açık" bölümünden ekleyebilir.
  */
 object KnownApps {
+    /** Site kurallarını uygulayan tek tarayıcı. */
+    const val CHROME = "com.android.chrome"
+
     /**
      * Türünü Android'e bildirmeyen yaygın uygulamalar. `null`: türü ne olursa olsun kendiliğinden bir gruba
      * girmez; aile yazışması sosyal medya süresini harcamasın diye mesajlaşma uygulamaları böyledir.

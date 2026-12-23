@@ -65,6 +65,7 @@ import io.github.mrcan321.dijitalsaglik.ui.dateTime
 import io.github.mrcan321.dijitalsaglik.ui.untilText
 import java.time.Instant
 import java.time.ZoneId
+import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,7 +84,6 @@ class Supervisor(private val app: App) {
     val ringer = Ringer(app)
     val whereabouts = Whereabouts(app)
     val safety = Safety(app)
-    private val web = WebGuard(app)
     val pedometer = Pedometer(app)
     private val wakeUp = Channel<Unit>(Channel.CONFLATED)
     private val _evaluation = MutableStateFlow<Evaluation?>(null)
@@ -95,10 +95,12 @@ class Supervisor(private val app: App) {
     @Volatile
     private var appsChanged = true
 
-    @Volatile
-    private var syncAllLocks = true
+    /**
+     * Kilit hesabı ile çıkış aynı anda çalışmasın diye. Yoksa çıkış uygulamaları açtıktan hemen sonra
+     * yarım kalmış bir hesap onları yeniden kilitleyebilir ve açacak yetki kalmazdı.
+     */
+    val rulesLock = ReentrantLock()
 
-    private val suspended = HashSet<String>()
     private var lastTick = 0L
 
     @Volatile
@@ -113,15 +115,6 @@ class Supervisor(private val app: App) {
     private var sentAck: Ack? = null
     private var shownWarnings: Map<String, Int> = emptyMap()
     private var shownLockId: String? = null
-    private val hidden = HashSet<String>()
-
-    /** Son uygulanan telefon ayarları; değişmedikçe sisteme yeniden yazılmaz. */
-    private var settings: PhoneSettings? = null
-
-    private var shownModes: Pair<Boolean, Boolean>? = null
-    private var modesCheckedAt = 0L
-
-    private data class PhoneSettings(val cameraOff: Boolean, val installsBlocked: Boolean, val uninstallsBlocked: Boolean)
 
     @Volatile
     private var userPresent = false
@@ -144,7 +137,7 @@ class Supervisor(private val app: App) {
     suspend fun run() {
         while (true) {
             val wait = try {
-                app.protection.lock.withLock { tick() }
+                rulesLock.withLock { tick() }
             } catch (e: Exception) {
                 Log.e(TAG, "Kurallar hesaplanamadı, yeniden denenecek", e)
                 TICK_SCREEN_ON_MILLIS
@@ -164,7 +157,7 @@ class Supervisor(private val app: App) {
         }
         val justPaired = doc.protection == "setup"
         val forgotten = local.managerUid == null && !local.released
-        if (doc.managerUid != null && app.protection.isDeviceOwner && (justPaired || forgotten)) {
+        if (doc.managerUid != null && app.protection.isReady && (justPaired || forgotten)) {
             startProtection(doc.managerUid, doc.managerName)
         }
         if (app.store.value.isSupervised) onFamily(doc)
@@ -210,7 +203,7 @@ class Supervisor(private val app: App) {
     }
 
     fun startProtection(managerUid: String, managerName: String?) {
-        app.protection.apply()
+        app.protection.start()
         val installed = app.catalog.load(emptySet()).mapTo(HashSet()) { it.packageName }
         app.store.update {
             it.copy(
@@ -238,7 +231,6 @@ class Supervisor(private val app: App) {
         app.store.writeRoute(null)
         app.scope.launch { runCatching { app.cloud.deletePrivateData() } }
         appsChanged = true
-        syncAllLocks = true
         lastUpload = 0
         app.cloud.reportStatus("active", app.usage.hasAccess)
         wake()
@@ -438,17 +430,13 @@ class Supervisor(private val app: App) {
         val state = app.store.value
         if (!state.isSupervised) {
             _evaluation.value = null
-            suspended.clear()
-            syncAllLocks = true
-            settings = null
-            shownModes = null
+            app.protection.forget()
             whereabouts.update(state)
             pedometer.update(state)
-            web.stop()
             app.notifier.updateStatus(if (state.released) "Koruma kaldırıldı" else "Eşleşme bekleniyor")
             return IDLE_MILLIS
         }
-        if (!app.protection.isDeviceOwner) {
+        if (app.protection.isLost) {
             onProtectionLost()
             return IDLE_MILLIS
         }
@@ -512,16 +500,14 @@ class Supervisor(private val app: App) {
             )
         }
 
-        val justClosed = applyLocks(evaluation)
-        applySettings(evaluation, nowMillis)
-        web.update(state.policy.web, evaluation, entries, appsJustChanged, nowMillis)
+        val toCover = app.protection.enforce(evaluation, entries, appsJustChanged, nowMillis)
         _evaluation.value = evaluation
         val screenOn = app.getSystemService(PowerManager::class.java).isInteractive
         if (evaluation.lockActive) {
             showPhoneLock(evaluation.lock!!, screenOn)
         } else {
             shownLockId = null
-            tracker.foreground.firstOrNull { it in justClosed }?.let(::showLockScreen)
+            tracker.foreground.firstOrNull { it in toCover }?.let(::showLockScreen)
             if (screenOn) warn(now, zone, evaluation, tracker.foreground, apps)
         }
         userPresent = false
@@ -555,7 +541,6 @@ class Supervisor(private val app: App) {
         appsJustChanged = appsChanged
         if (appsChanged) {
             appsChanged = false
-            syncAllLocks = true
             _apps.value = app.catalog.load(state.baseline, app.protection.hiddenPackages())
             val categories = _apps.value.mapNotNull { found -> found.category?.let { found.packageName to it } }
             app.store.update { it.copy(categories = it.categories + categories) }
@@ -574,48 +559,6 @@ class Supervisor(private val app: App) {
         val categories = app.store.value.categories
         return apps.map { it.toEntry() } + (usedPackages - known).filterNot(app.catalog::isInstalled)
             .map { AppEntry(it, AppKind.NORMAL, installed = false, category = categories[it]) }
-    }
-
-    /** @return bu adımda kilitlenen uygulamalar */
-    private fun applyLocks(evaluation: Evaluation): Set<String> {
-        if (syncAllLocks) {
-            syncAllLocks = false
-            suspended.clear()
-            suspended += evaluation.decisions.keys.filter(app.protection::isSuspended)
-            hidden.clear()
-            hidden += app.protection.hiddenPackages()
-        }
-        val wanted = evaluation.blockedPackages
-        // Android gizli uygulamanın kilidini değiştirmez: önce göster, sonra kilitle veya aç, en son gizle.
-        (hidden - evaluation.hiddenPackages).forEach { if (app.protection.setHidden(it, false)) hidden -= it }
-        val toOpen = suspended - wanted
-        val toClose = wanted - suspended - hidden
-        val stillClosed = app.protection.setSuspended(toOpen, false)
-        val refused = app.protection.setSuspended(toClose, true)
-        if (refused.isNotEmpty()) Log.w(TAG, "Sistem kilitlemeyi reddetti: $refused")
-        suspended.removeAll(toOpen - stillClosed)
-        suspended += toClose - refused
-        (evaluation.hiddenPackages - hidden).forEach { if (app.protection.setHidden(it, true)) hidden += it }
-        return toClose - refused
-    }
-
-    private fun applySettings(evaluation: Evaluation, nowMillis: Long) {
-        val policy = evaluation.policy
-        val wanted = PhoneSettings(evaluation.cameraOff, policy.installsBlocked, policy.uninstallsBlocked)
-        if (wanted != settings) {
-            settings = wanted
-            if (app.protection.cameraOff != wanted.cameraOff) app.protection.cameraOff = wanted.cameraOff
-            app.protection.setInstallsBlocked(wanted.installsBlocked)
-            app.protection.setUninstallsBlocked(wanted.uninstallsBlocked)
-        }
-        // Kişi bu modları hızlı ayarlardan kapatabilir; açık kalması gerekenler ara sıra yeniden açılır.
-        val modes = evaluation.quiet to evaluation.grayscale
-        val due = nowMillis - modesCheckedAt >= MODES_CHECK_MILLIS || nowMillis < modesCheckedAt
-        if (modes != shownModes || (due && (evaluation.quiet || evaluation.grayscale))) {
-            shownModes = modes
-            modesCheckedAt = nowMillis
-            app.protection.modes.update(evaluation.quiet, evaluation.grayscale)
-        }
     }
 
     /** Kilit başlayınca ve kilitliyken ekran her açıldığında gösterilir. Telefon görüşmesi bölünmez. */
@@ -685,7 +628,7 @@ class Supervisor(private val app: App) {
         val ack = Ack(
             state.control.lock?.id, state.lastRingId, ringer.stoppedId,
             state.openedIds.intersect(state.control.commandIds()), state.sos?.id, state.sos?.startedAtMillis,
-            internetCut = state.control.internetCut?.id?.takeIf { web.internetCut }, filterWorks = web.filterWorks,
+            internetCut = state.control.internetCut?.id?.takeIf { app.protection.internetCut }, filterWorks = app.protection.filterWorks,
             modesWork = if (state.policy.usesModes) app.protection.modes.hasAccess else null,
         )
         if (ack != sentAck) {
@@ -765,9 +708,9 @@ class Supervisor(private val app: App) {
 
     /** Acil çıkış komutu uygulamaya haber vermeden yetkiyi kaldırır; burada fark edilir. */
     private fun onProtectionLost() {
-        Log.w(TAG, "Device Owner yetkisi kalkmış")
+        Log.w(TAG, "Koruma yetkisi kalkmış")
         app.store.update { it.afterRelease() }
-        web.stop()
+        app.protection.forget()
         // Yetki, sessizlik henüz açılırken kalkmış olabilir. Bu kuralları silmek için yetki gerekmez.
         app.protection.modes.clear()
         _evaluation.value = null
@@ -825,7 +768,6 @@ class Supervisor(private val app: App) {
         const val UPLOAD_EVERY_MILLIS = 5 * 60_000L
         const val SHARED_UPLOAD_EVERY_MILLIS = 60_000L
         const val USAGE_WRITE_EVERY_MILLIS = 60_000L
-        const val MODES_CHECK_MILLIS = 30_000L
         const val LOCK_NOTICE = "anlik-kilit"
         const val CUT_NOTICE = "internet"
         const val BONUS_NEWS_MILLIS = 12 * 3_600_000L

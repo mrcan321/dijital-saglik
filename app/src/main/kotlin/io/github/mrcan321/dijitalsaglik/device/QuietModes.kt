@@ -22,7 +22,16 @@ class QuietModes(private val context: Context) {
 
     val hasAccess: Boolean get() = manager.isNotificationPolicyAccessGranted
 
-    fun update(quiet: Boolean, gray: Boolean) {
+    private var shown: Pair<Boolean, Boolean>? = null
+    private var checkedAt = 0L
+
+    /** Kişi bu modları hızlı ayarlardan kapatabilir; açık kalması gerekenler ara sıra yeniden açılır. */
+    fun keep(quiet: Boolean, gray: Boolean, nowMillis: Long) {
+        val wanted = quiet to gray
+        val due = nowMillis - checkedAt >= CHECK_MILLIS || nowMillis < checkedAt
+        if (wanted == shown && !(due && (quiet || gray))) return
+        shown = wanted
+        checkedAt = nowMillis
         if (!hasAccess) return
         apply(QUIET, quiet)
         apply(GRAY, gray)
@@ -30,6 +39,7 @@ class QuietModes(private val context: Context) {
 
     /** Uygulamanın eklediği bütün kuralları siler. */
     fun clear() = guarded("silme") {
+        shown = null
         if (hasAccess) manager.automaticZenRules.keys.forEach(manager::removeAutomaticZenRule)
     }
 
@@ -70,6 +80,7 @@ class QuietModes(private val context: Context) {
 
     private companion object {
         const val AUTHORITY = "io.github.mrcan321.dijitalsaglik"
+        const val CHECK_MILLIS = 30_000L
 
         /** Aramalar, alarmlar ve müzik duyulur; diğer bildirimler sessizce listeye düşer. */
         val QUIET = Mode(

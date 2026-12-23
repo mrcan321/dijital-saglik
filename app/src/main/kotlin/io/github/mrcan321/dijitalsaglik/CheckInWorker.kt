@@ -18,7 +18,7 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val app = applicationContext.app
         GuardService.startIfNeeded(app)
         try {
-            if (app.store.value.isSupervised && app.protection.isDeviceOwner) {
+            if (app.store.value.isSupervised && !app.protection.isLost) {
                 app.cloud.reportStatus("active", app.usage.hasAccess)
                 app.supervisor.wake()
             }
