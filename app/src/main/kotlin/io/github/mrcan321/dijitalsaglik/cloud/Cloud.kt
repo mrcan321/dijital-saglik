@@ -21,6 +21,7 @@ import io.github.mrcan321.dijitalsaglik.core.Bonus
 import io.github.mrcan321.dijitalsaglik.core.CoreJson
 import io.github.mrcan321.dijitalsaglik.core.InstantBlock
 import io.github.mrcan321.dijitalsaglik.core.InstantLock
+import io.github.mrcan321.dijitalsaglik.core.InternetCut
 import io.github.mrcan321.dijitalsaglik.core.LocationReport
 import io.github.mrcan321.dijitalsaglik.core.Policy
 import io.github.mrcan321.dijitalsaglik.core.RemoteControl
@@ -224,7 +225,7 @@ class Cloud(context: Context) {
         val policy = policyRef(deviceUid)
         if (!policy.get(Source.SERVER).await().exists()) savePolicy(deviceUid, Policy())
         // Önceki yönetici döneminden kalmış bir kilit yeni eşleşmede geri gelmesin.
-        controlRef(deviceUid).set(mapOf("lock" to null, "blocks" to "[]", "ring" to null, "locate" to null, "sosSeen" to null, "updatedAt" to now)).await()
+        controlRef(deviceUid).set(mapOf("lock" to null, "blocks" to "[]", "ring" to null, "locate" to null, "sosSeen" to null, "internetCut" to null, "updatedAt" to now)).await()
         return pairing.getString("deviceName") ?: "Telefon"
     }
 
@@ -325,6 +326,9 @@ class Cloud(context: Context) {
     suspend fun askLocation(deviceUid: String, command: RingCommand) = control(deviceUid) { mapOf("locate" to command.toMap()) }
 
     suspend fun markSosSeen(deviceUid: String, sosId: String) = control(deviceUid) { mapOf("sosSeen" to sosId) }
+
+    /** @param cut `null` ise interneti açar */
+    suspend fun setInternetCut(deviceUid: String, cut: InternetCut?) = control(deviceUid) { mapOf("internetCut" to cut?.toMap()) }
 
     fun location(deviceUid: String): Flow<LocationReport?> = locationRef(deviceUid).snapshots { doc ->
         doc.getString("json")?.let { runCatching { CoreJson.decodeFromString(LocationReport.serializer(), it) }.getOrNull() }

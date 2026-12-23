@@ -5,10 +5,13 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Bundle
 import android.os.UserManager
 import android.util.Log
 import io.github.mrcan321.dijitalsaglik.AdminReceiver
 import io.github.mrcan321.dijitalsaglik.TAG
+import io.github.mrcan321.dijitalsaglik.core.BrowserRules
+import org.json.JSONArray
 import java.util.concurrent.locks.ReentrantLock
 
 /** Device Owner yetkisiyle yapılan her şey. Bu yetki yoksa hiçbiri çalışmaz. */
@@ -98,6 +101,50 @@ class Protection(private val context: Context) {
         get() = runCatching { dpm.getCameraDisabled(admin) }.getOrDefault(false)
         set(off) = step("kamera") { dpm.setCameraDisabled(admin, off) }
 
+    // --- İnternet ---
+
+    /** [InternetCutService]'e kişinin onayını sormadan VPN kurma yetkisi verir. */
+    fun setOwnVpn(on: Boolean) = step("kendi VPN'i") {
+        val ours = dpm.getAlwaysOnVpnPackage(admin) == context.packageName
+        // Son değer false: uygulama bozulursa telefon internetsiz kalmaz.
+        if (on && !ours) dpm.setAlwaysOnVpnPackage(admin, context.packageName, false)
+        if (!on && ours) dpm.setAlwaysOnVpnPackage(admin, null, false)
+    }
+
+    fun setVpnBlocked(blocked: Boolean) = restrict(UserManager.DISALLOW_CONFIG_VPN, blocked)
+
+    /** Chrome bu kuralları açıkken de hemen uygular. */
+    fun setBrowserRules(rules: BrowserRules) = step("Chrome kuralları") {
+        val bundle = Bundle()
+        if (rules.blocked.isNotEmpty()) bundle.putString("URLBlocklist", JSONArray(rules.blocked).toString())
+        if (rules.allowed.isNotEmpty()) bundle.putString("URLAllowlist", JSONArray(rules.allowed).toString())
+        if (rules.safeSearch) {
+            bundle.putBoolean("ForceGoogleSafeSearch", true)
+            bundle.putInt("ForceYouTubeRestrict", YOUTUBE_STRICT)
+        }
+        if (rules.systemDnsOnly) bundle.putString("DnsOverHttpsMode", "off")
+        dpm.setApplicationRestrictions(admin, CHROME, bundle)
+    }
+
+    val hasFamilyDns: Boolean get() = runCatching { dpm.getGlobalPrivateDnsHost(admin) == FAMILY_DNS }.getOrDefault(false)
+
+    fun blockDnsSettings() = restrict(UserManager.DISALLOW_CONFIG_PRIVATE_DNS, true)
+
+    /** Sunucuya bağlanmayı dener, ana iş parçacığında çağrılmaz. Ulaşılamazsa hiçbir şey değişmez. */
+    fun useFamilyDns() = step("aile DNS'i") {
+        val result = dpm.setGlobalPrivateDnsModeSpecifiedHost(admin, FAMILY_DNS)
+        if (result != DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR) Log.w(TAG, "Aile DNS'i ayarlanamadı: $result")
+    }
+
+    fun clearFamilyDns() {
+        if (hasFamilyDns) step("aile DNS'i") { dpm.setGlobalPrivateDnsModeOpportunistic(admin) }
+        restrict(UserManager.DISALLOW_CONFIG_PRIVATE_DNS, false)
+    }
+
+    private fun restrict(name: String, on: Boolean) = step("kısıtlama $name") {
+        if (on) dpm.addUserRestriction(admin, name) else dpm.clearUserRestriction(admin, name)
+    }
+
     /** Uygulamaları kilitler veya açar. Sistemin kilitlemeyi reddettiği paketleri döner. */
     fun setSuspended(packages: Collection<String>, suspended: Boolean): Set<String> {
         if (packages.isEmpty()) return emptySet()
@@ -126,6 +173,10 @@ class Protection(private val context: Context) {
         cameraOff = false
         setLocationForced(false)
         setPhonePermissions(sms = false, sim = false)
+        setOwnVpn(false)
+        setVpnBlocked(false)
+        setBrowserRules(BrowserRules(emptyList(), emptyList(), safeSearch = false, systemDnsOnly = false))
+        clearFamilyDns()
         // Bu sırada başka bir hesap yeniden kilitlemiş olabilir. Yetki bırakıldıktan sonra kilitli kalan
         // uygulamayı ADB dahil hiçbir şey açamaz, o yüzden son anda bir kez daha bakılır.
         openAll()
@@ -149,6 +200,12 @@ class Protection(private val context: Context) {
     }
 
     companion object {
+        const val CHROME = "com.android.chrome"
+
+        /** Yetişkin ve zararlı siteleri açmayan ücretsiz DNS. */
+        private const val FAMILY_DNS = "family.cloudflare-dns.com"
+        private const val YOUTUBE_STRICT = 2
+
         /** Android bu adı genel API'ye koymamış; tanımayan sürüm yok sayar. */
         private const val DISALLOW_ADD_CLONE_PROFILE = "no_add_clone_profile"
 

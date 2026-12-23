@@ -60,22 +60,50 @@ import io.github.mrcan321.dijitalsaglik.device.InstalledApp
 import java.time.DayOfWeek
 import java.util.UUID
 
+enum class RuleTopic(val title: String) {
+    TIME("Süreler"),
+    HOURS("Saatler"),
+    APPS("Uygulamalar"),
+    WEB("İnternet"),
+    PHONE("Telefon"),
+}
+
 /** Kural düzenleyici. Yönetici kaydetmek, denetlenen kişi öneri hazırlamak için aynı ekranı kullanır. */
-fun LazyListScope.policyEditor(policy: Policy, apps: List<InstalledApp>, onChange: (Policy) -> Unit) {
+fun LazyListScope.policyEditor(
+    policy: Policy,
+    apps: List<InstalledApp>,
+    topic: RuleTopic,
+    onTopic: (RuleTopic) -> Unit,
+    onChange: (Policy) -> Unit,
+) {
     val labels = apps.associate { it.packageName to it.label }
     fun label(pkg: String) = labels[pkg] ?: pkg
     val limitable = apps.filter { it.kind != AppKind.CORE && it.kind != AppKind.PHONE }
 
-    item { TotalSection(policy, onChange) }
-    item { GroupsSection(policy, limitable, onChange) }
-    item { AppLimitsSection(policy, limitable, ::label, onChange) }
-    item { OpeningLimitsSection(policy, limitable, ::label, onChange) }
-    item { WindowsSection(policy, onChange) }
-    item { AlwaysOpenSection(policy, limitable, onChange) }
-    item { LockOpenSection(policy, apps.filter { it.kind != AppKind.CORE }, onChange) }
-    if (apps.any { !it.preinstalled }) item { NewAppsSection(policy, apps.filter { !it.preinstalled }, onChange) }
-    item { BlockedSection(policy, limitable, ::label, onChange) }
-    item { AlertsSection(policy, onChange) }
+    item { TopicChips(topic, onTopic) }
+    when (topic) {
+        RuleTopic.TIME -> {
+            item { TotalSection(policy, onChange) }
+            item { GroupsSection(policy, limitable, onChange) }
+            item { AppLimitsSection(policy, limitable, ::label, onChange) }
+            item { OpeningLimitsSection(policy, limitable, ::label, onChange) }
+        }
+        RuleTopic.HOURS -> item { WindowsSection(policy, onChange) }
+        RuleTopic.APPS -> {
+            if (apps.any { !it.preinstalled }) item { NewAppsSection(policy, apps.filter { !it.preinstalled }, onChange) }
+            item { BlockedSection(policy, limitable, ::label, onChange) }
+            item { AlwaysOpenSection(policy, limitable, onChange) }
+            item { LockOpenSection(policy, apps.filter { it.kind != AppKind.CORE }, onChange) }
+        }
+        RuleTopic.WEB -> item { WebSection(policy, apps, ::label, onChange) }
+        RuleTopic.PHONE -> item { AlertsSection(policy, onChange) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TopicChips(selected: RuleTopic, onSelect: (RuleTopic) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    RuleTopic.entries.forEach { FilterChip(it == selected, { onSelect(it) }, { Text(it.title) }) }
 }
 
 @Composable
@@ -487,10 +515,10 @@ fun SettingRow(title: String, value: String, detail: String? = null, onClick: ()
 }
 
 @Composable
-private fun RemovableRow(title: String, value: String, packageName: String, onClick: () -> Unit, onRemove: () -> Unit) {
+internal fun RemovableRow(title: String, value: String, packageName: String?, onClick: () -> Unit, onRemove: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { UsageRow(title, "", packageName, detail = value, onClick = onClick) }
-        IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, "$title sınırını kaldır") }
+        Column(Modifier.weight(1f)) { UsageRow(title, "", packageName, detail = value.ifEmpty { null }, onClick = onClick) }
+        IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, "$title satırını kaldır") }
     }
 }
 
@@ -519,7 +547,7 @@ private fun CheckRow(title: String, checked: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun AddButton(text: String, onClick: () -> Unit) {
+internal fun AddButton(text: String, onClick: () -> Unit) {
     TextButton(onClick = onClick) {
         Icon(Icons.Default.Add, null)
         Text(text, Modifier.padding(start = 8.dp))

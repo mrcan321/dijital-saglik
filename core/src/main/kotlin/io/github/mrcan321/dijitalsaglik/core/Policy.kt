@@ -92,6 +92,7 @@ data class Policy(
     val sosNumber: String = "",
     /** Pil bitmek üzereyken, SIM değişince ve telefon kapanınca yöneticiye haber verilir. */
     val phoneAlerts: Boolean = true,
+    val web: WebPolicy = WebPolicy(),
 ) {
     init {
         require(resetMinute in 0 until MINUTES_PER_DAY)

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.provider.Telephony
@@ -22,6 +23,8 @@ data class InstalledApp(
     val kind: AppKind,
     /** Koruma başladığında vardı veya sistemle geldi. */
     val preinstalled: Boolean,
+    /** Chrome dışında bir tarayıcı. */
+    val otherBrowser: Boolean = false,
 )
 
 class AppCatalog(private val context: Context) {
@@ -42,6 +45,7 @@ class AppCatalog(private val context: Context) {
         ).mapTo(HashSet()) { it.activityInfo.packageName }
         val core = corePackages()
         val phone = phonePackages()
+        val browsers = browserPackages()
         return pm.getInstalledApplications(0)
             .filter { it.packageName in launchable || !it.isSystem }
             .map { info ->
@@ -57,6 +61,7 @@ class AppCatalog(private val context: Context) {
                         else -> AppKind.NORMAL
                     },
                     preinstalled = info.isSystem || pkg in baseline || pkg == context.packageName,
+                    otherBrowser = pkg in browsers && pkg != Protection.CHROME,
                 )
             }
             .sortedBy { it.label.lowercase() }
@@ -87,6 +92,12 @@ class AppCatalog(private val context: Context) {
             telecom?.systemDialerPackage,
             Telephony.Sms.getDefaultSmsPackage(context),
         )
+    }
+
+    /** Belirli bir siteye değil, her adrese bakan uygulamalar. */
+    private fun browserPackages(): Set<String> {
+        val anySite = Intent(Intent.ACTION_VIEW, Uri.fromParts("http", "", null)).addCategory(Intent.CATEGORY_BROWSABLE)
+        return pm.queryIntentActivities(anySite, PackageManager.MATCH_ALL).mapTo(HashSet()) { it.activityInfo.packageName }
     }
 
     private fun systemHandlers(intent: Intent): Set<String> =

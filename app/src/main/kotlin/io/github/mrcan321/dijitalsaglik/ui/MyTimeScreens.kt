@@ -47,6 +47,7 @@ import io.github.mrcan321.dijitalsaglik.core.RequestStatus
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.TargetType
 import io.github.mrcan321.dijitalsaglik.core.TimeTarget
+import io.github.mrcan321.dijitalsaglik.core.describe
 import io.github.mrcan321.dijitalsaglik.core.describePlace
 import io.github.mrcan321.dijitalsaglik.core.describePolicyChanges
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
@@ -114,7 +115,7 @@ private fun PairingCard(app: App, state: LocalState, enabled: Boolean) {
 
     Section("Yöneticinle eşleş") {
         Text("Bu telefonun kurallarını başka biri kendi telefonundan belirleyecek. Eşleşince:")
-        Text("• Hangi uygulamayı ne kadar, kaç kez ve hangi saatlerde kullandığını, yüklü uygulamalarını görür.\n• İstediği an telefonunu kilitleyebilir, bir uygulamayı kapatabilir ve telefonunu çaldırabilir.\n• Konumu açarsa son yerini ve $ROUTE_DAYS günlük rotanı görür. O zaman konumunu kapatamazsın.\n• Başkalarıyla mesajlarını, ekranını veya girdiğin siteleri görmez.\n• Kuralları tek başına değiştiremezsin, ama değişiklik önerebilirsin.")
+        Text("• Hangi uygulamayı ne kadar, kaç kez ve hangi saatlerde kullandığını, yüklü uygulamalarını görür.\n• İstediği an telefonunu kilitleyebilir, bir uygulamayı veya interneti kapatabilir ve telefonunu çaldırabilir.\n• Konumu açarsa son yerini ve $ROUTE_DAYS günlük rotanı görür. O zaman konumunu kapatamazsın.\n• Başkalarıyla mesajlarını, ekranını veya girdiğin siteleri görmez.\n• Kuralları tek başına değiştiremezsin, ama değişiklik önerebilirsin.")
         if (!app.cloud.available) {
             ErrorText("Firebase ayarı yok. google-services.json eklenip uygulama yeniden derlenmeli.")
             return@Section
@@ -222,6 +223,7 @@ private fun LazyListScope.supervised(app: App, evaluation: Evaluation, state: Lo
             }
         }
     }
+    evaluation.internetCut?.let { cut -> item { InternetCutCard(cut, state, labels) } }
     item { TotalCard(evaluation) }
     evaluation.activeWindows.forEach { (window, until) ->
         item(key = "etkin-${window.id}") {
@@ -293,6 +295,7 @@ private fun LazyListScope.supervised(app: App, evaluation: Evaluation, state: Lo
             }
         }
     }
+    if (policy.web.describe { it }.isNotEmpty()) item { MyInternetSection(app, state, labels) }
     if (state.requests.isNotEmpty()) {
         item { Section("İsteklerim") { state.requests.take(8).forEach { RequestSummary(it) } } }
     }
@@ -304,7 +307,7 @@ private fun LazyListScope.supervised(app: App, evaluation: Evaluation, state: Lo
 
 /** Kullanılmamış olsa bile gösterilmesi gerekenler: onay bekleyen veya tümüyle kapatılmış uygulamalar. */
 private fun Evaluation.isNotable(pkg: String): Boolean =
-    decisions[pkg]?.reasons.orEmpty().any { it is BlockReason.NotApproved || it is BlockReason.BlockedByManager }
+    decisions[pkg]?.reasons.orEmpty().any { it is BlockReason.NotApproved || it is BlockReason.BlockedByManager || it is BlockReason.OtherBrowser }
 
 @Composable
 private fun TotalCard(evaluation: Evaluation) {
@@ -467,6 +470,7 @@ fun ProposeRulesScreen(app: App, nav: Navigator) {
     val apps by app.supervisor.apps.collectAsStateWithLifecycle()
     var draftJson by rememberSaveable { mutableStateOf(state.policy.toJson()) }
     var reason by rememberSaveable { mutableStateOf("") }
+    var topic by rememberSaveable { mutableStateOf(RuleTopic.TIME) }
     val draft = remember(draftJson) { Policy.fromJson(draftJson) }
     val labels = apps.associate { it.packageName to it.label }
     val changes = describePolicyChanges(state.policy, draft) { labels[it] ?: it }
@@ -501,13 +505,14 @@ fun ProposeRulesScreen(app: App, nav: Navigator) {
                 ) { Text("Yöneticime gönder") }
             }
         }
-        policyEditor(draft, apps) { draftJson = it.toJson() }
+        policyEditor(draft, apps, topic, { topic = it }) { draftJson = it.toJson() }
     }
 }
 
 fun reasonText(reason: BlockReason): String = when (reason) {
     BlockReason.NotApproved -> "Yeni yüklendi, yöneticin henüz onaylamadı."
     BlockReason.BlockedByManager -> "Yöneticin bu uygulamayı kapattı."
+    BlockReason.OtherBrowser -> "Site listesi bu tarayıcıda uygulanamadığı için kapalı. Chrome'u kullan."
     is BlockReason.Locked -> "Yöneticin telefonu kilitledi. ${untilText(reason.until?.toEpochMilli())}"
     is BlockReason.ClosedNow -> "Yöneticin şimdilik kapattı. ${untilText(reason.until?.toEpochMilli())}"
     BlockReason.UsageAccessLost -> "Kullanım erişimi kapalı. Erişim açılınca uygulamalar da açılır."

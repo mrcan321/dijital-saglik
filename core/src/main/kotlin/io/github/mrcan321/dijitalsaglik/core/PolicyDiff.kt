@@ -71,6 +71,16 @@ fun describePolicyChanges(old: Policy, new: Policy, appLabel: (String) -> String
     changed("Acil durum SMS numarası", old.sosNumber.ifEmpty { "yok" }, new.sosNumber.ifEmpty { "yok" })
     changed("Pil, SIM ve kapanma uyarısı", onOff(old.phoneAlerts), onOff(new.phoneAlerts))
 
+    changed("Yetişkin site filtresi", onOff(old.web.adultFilter), onOff(new.web.adultFilter))
+    changed("Güvenli arama", onOff(old.web.safeSearch), onOff(new.web.safeSearch))
+    changed("Site listesi", old.web.siteMode.title, new.web.siteMode.title)
+    addSetChanges("Engellenen siteler", old.web.blockedSites, new.web.blockedSites, "eklenir", "çıkar") { it }
+    addSetChanges("İzin verilen siteler", old.web.allowedSites, new.web.allowedSites, "eklenir", "çıkar") { it }
+    addSetChanges("Sitesi de kapanan", old.web.closeSiteOf, new.web.closeSiteOf, "eklenir", "çıkar", appLabel)
+    addSetChanges("Site listesi açıkken kullanılabilen tarayıcı", old.web.openBrowsers, new.web.openBrowsers, "eklenir", "çıkar", appLabel)
+    changed("VPN", if (old.web.vpnBlocked) "kapalı" else "serbest", if (new.web.vpnBlocked) "kapalı" else "serbest")
+    addSetChanges("İnternet durunca bağlı kalan", old.web.keepOnline, new.web.keepOnline, "eklenir", "çıkar", appLabel)
+
     addSetChanges("Her zaman açık", old.alwaysOpen, new.alwaysOpen, "eklenir", "çıkar", appLabel)
     addSetChanges("Her zaman açık", new.notAlwaysOpen, old.notAlwaysOpen, "eklenir", "çıkar", appLabel)
     addSetChanges("Anlık kilitte açık", old.lockOpen, new.lockOpen, "eklenir", "çıkar", appLabel)
@@ -78,6 +88,13 @@ fun describePolicyChanges(old: Policy, new: Policy, appLabel: (String) -> String
     addSetChanges("Yeni uygulama onayı", old.approvedApps, new.approvedApps, "onaylanır", "onayı kalkar", appLabel)
     addSetChanges("Tümüyle kapalı", old.blockedApps, new.blockedApps, "eklenir", "çıkar", appLabel)
 }
+
+val SiteMode.title: String
+    get() = when (this) {
+        SiteMode.OFF -> "yok"
+        SiteMode.BLOCK_LISTED -> "seçilen siteler kapalı"
+        SiteMode.ONLY_LISTED -> "yalnızca seçilen siteler açık"
+    }
 
 private fun onOff(on: Boolean) = if (on) "açık" else "kapalı"
 

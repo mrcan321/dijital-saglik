@@ -37,6 +37,7 @@ data class RemoteControl(
     val locate: RingCommand? = null,
     /** Yöneticinin gördüğünü söylediği acil durum çağrısı. */
     val sosSeen: String? = null,
+    val internetCut: InternetCut? = null,
 )
 
 /** Kişi istemeden verilen süre. İnternetsiz açma koduyla açılan süre de böyle kaydedilir. */

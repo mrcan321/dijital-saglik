@@ -117,7 +117,7 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time;
       }
 
-      // Anlık komutlar: kilit, uygulama kapatma, çaldırma, konum sorma, acil durumu gördüm.
+      // Anlık komutlar: kilit, uygulama kapatma, çaldırma, konum sorma, acil durumu gördüm, internet.
       match /state/control {
         function newLock() {
           return request.resource.data.get('lock', null);
@@ -129,7 +129,7 @@ service cloud.firestore {
 
         allow read: if isDevice() || managesThis();
         allow create, update: if managesThis()
-          && request.resource.data.keys().hasOnly(['lock', 'blocks', 'ring', 'locate', 'sosSeen', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['lock', 'blocks', 'ring', 'locate', 'sosSeen', 'internetCut', 'updatedAt'])
           && request.resource.data.updatedAt == request.time
           && (newLock() == null || (newLock().keys().hasOnly(['id', 'sentAtMillis', 'startsAtMillis', 'untilMillis', 'note'])
                 && newLock().id is string && newLock().note.size() <= 200))

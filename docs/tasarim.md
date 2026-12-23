@@ -50,6 +50,9 @@ Bunlar varsayımdır, değiştirilebilir.
 | 5 dakikanın saat ve yer kilidinde açılmaması | Evet | `AutoGrant.kt` |
 | Yerden ayrılmış sayılma | Alanın 60 metre dışı; Wi-Fi 6 dakika görülmezse | `Places.kt` |
 | Konumun yenilenmesi | 3 dakikada bir, acil durumda 10 saniyede bir | `Whereabouts.kt` |
+| Yetişkin filtresinin sunucusu | `family.cloudflare-dns.com` | `Protection.kt` |
+| YouTube sitesinde kısıtlı mod | En sıkı seviye | `Protection.kt` |
+| İnternet durunca bağlı kalanlar | Başlangıçta yok, yönetici ekler | Yönetici, kurallar ekranı |
 | Pil uyarısı | %10 | `core/Safety.kt` |
 | Acil durum SMS'i | Çağrı sunucuya 15 saniyede ulaşmazsa veya 2 dakikada görülmezse | `core/Safety.kt` |
 
@@ -66,6 +69,9 @@ Erişilebilirlik servisi, ekran üstü pencere veya sıradan cihaz yöneticisi k
 | Kaldırma, zorla durdurma, veri silme engeli | `setUninstallBlocked()`, `setUserControlDisabledPackages()` |
 | Güvenli mod, sıfırlama, saat değiştirme | `DISALLOW_SAFE_BOOT`, `DISALLOW_FACTORY_RESET`, `DISALLOW_CONFIG_DATE_TIME` |
 | Konumu açık tutma, kamerayı kapatma | `setLocationEnabled()`, `DISALLOW_CONFIG_LOCATION`, `setCameraDisabled()` |
+| İnterneti durdurma, VPN engeli | `setAlwaysOnVpnPackage()` ile boş bir `VpnService`, `DISALLOW_CONFIG_VPN` |
+| Yetişkin filtresi | `setGlobalPrivateDnsModeSpecifiedHost()`, `DISALLOW_CONFIG_PRIVATE_DNS` |
+| Chrome kuralları | `setApplicationRestrictions()` |
 | Kuralların geçmediği ikinci bir alan açma | `DISALLOW_ADD_USER`, `DISALLOW_ADD_PRIVATE_PROFILE`, `no_add_clone_profile` |
 
 **Toplam süre dolunca kiosk modu kullanılmaz.** İlk tasarımda Lock Task (kiosk) düşünülmüştü. Bunun yerine açık kalması gerekenler dışındaki her uygulama askıya alınır ve bir bilgi ekranı gösterilir. Sonuç aynıdır, ama kiosk modunda uygulama çökerse telefon tek ekranda takılır, gelen arama ve acil arama ekranlarının üreticiye göre değişen paketlerini tek tek izin listesine koymak gerekirdi.
@@ -106,6 +112,13 @@ Konumu Android'in kendi `LocationManager` hizmeti verir; Device Owner yetkisi iz
 - **Sahte konum** uygulamalarının verdiği konum yok sayılır. Konum alınamazsa son bilinen yer geçerli kalır.
 - **Harita.** Google Haritalar kart bağlı hesap istediği için OpenStreetMap kullanılır. Karolar OpenStreetMap sunucusundan gelir: bakılan bölge o sunucuya görünür, kişinin adı veya işaretlenen nokta gönderilmez. Sunucu `-PkaroAdresi=...` ile değiştirilebilir. Karolar en az 7 gün telefonda saklanır, toplu indirme yapılmaz ([kullanım koşulları](https://operations.osmfoundation.org/policies/tiles/)).
 
+### İnternet ve siteler
+
+- **İnterneti durdurma.** Uygulama, hiçbir yere bağlanmayan bir VPN tüneli kurar ve bağlantısı kesilecek uygulamaları içine alır; sistem, arama, SMS ve bu uygulama dışında kalır. Android bunu VPN olarak gösterir. Kilitleme (lockdown) seçeneği bilerek kapalıdır: uygulama bozulursa telefon internetsiz kalmaz. Android aynı anda tek VPN'e izin verdiği için kişinin kendi VPN'i o sırada kapanır.
+- **Yetişkin filtresi.** Android'in Özel DNS ayarı Cloudflare'ın aile DNS'ine çevrilir ve değiştirilmesi engellenir. Bütün uygulamalarda geçerlidir. Açılan sitelerin adları Cloudflare'a sorulur. Bu DNS'in kullandığı 853 numaralı bağlantı noktasını kapatan ağlarda internet açılmaz; yönetici filtreyi kapatana kadar o ağ kullanılamaz. Telefon sunucuya hiç ulaşamadıysa filtre açılmaz, yönetici "henüz çalışmıyor" notunu görür.
+- **Site listesi ve güvenli arama.** Chrome'un kurumsal kurallarıyla yapılır (`URLBlocklist`, `URLAllowlist`, `ForceGoogleSafeSearch`, `ForceYouTubeRestrict`). Bu yüzden liste açıkken diğer tarayıcılar kilitlenir. Uygulamaların kendi içinde açtığı sayfalar kapsam dışıdır.
+- **Uygulama ve sitesi.** "Sitesi de kapansın" seçilen uygulama kapanınca bilinen siteleri (`KnownSites`) Chrome'da kapanır. Süresi dolan uygulamayı kaldırmak siteyi açmaz.
+
 ### Acil durum
 
 Düğmeyi yönetici açar. Basan kişi yöneticinin haber alacağını ve 15 dakika izleneceğini o anda okur, bu yüzden konum kuralı kapalıyken de yalnızca o 15 dakika için konum alınır. Yöneticide sesli uyarı sessiz modda da çalar. Anlık kilidi açmaz: kilitli telefonda da acil arama ve arama uygulaması açıktır.
@@ -120,7 +133,7 @@ Düğme 112'nin yerine geçmez. Yöneticinin telefonu kapalı veya internetsiz o
 pairings/{kod}                eşleşme kodu, 10 dakika geçerli
 devices/{uid}                 ad, yönetici, koruma durumu, son görülme
 devices/{uid}/state/policy    kurallar. Yalnızca yönetici yazar.
-devices/{uid}/state/control   anlık kilit, uygulama kapatma, çaldırma. Yalnızca yönetici yazar.
+devices/{uid}/state/control   anlık kilit, uygulama kapatma, çaldırma, internet. Yalnızca yönetici yazar.
 devices/{uid}/state/secret    açma kodunun anahtarı
 devices/{uid}/state/apps      yüklü uygulamalar
 devices/{uid}/state/location  son konum, pil, görünen Wi-Fi ağları
@@ -172,9 +185,14 @@ Android 15 emülatöründe, yerel Firebase emülatörüyle:
 - Konum: onay verilmeden toplanmaması, "Şimdi sor", rota, haritada daire ve serbest şekil çizme
 - Yer kuralları: alana girince ve Wi-Fi görülünce grup, telefon ve kamera kilidi; giriş ve çıkış haberi
 - Acil durum: yöneticide alarm ve "Sustur", canlı konum, 2 dakika görülmeyince SMS, "Gördüm", anlık kilitteyken düğme
+- İnterneti durdurma: süreli ve süresiz, bağlı kalan uygulama, kesinti sırasında uygulamayı öldürme, başka bir VPN uygulamasıyla dolanma
+- Site kuralları: Chrome'a giden kurallar, diğer tarayıcının kilitlenmesi, kapanan uygulamanın sitesi, site isteme. Listelerin anlamı ayrıca gerçek Chromium ile sınandı
+- İnternet kesik ve bütün internet kuralları açıkken normal ve acil çıkış
 - Yöneticiye giden uyarılar: ADB çıkışı, kullanım erişimi kapatıldı, haber alınamıyor, pil azaldı
 
 Kullanılan emülatör imajında Ayarlar uygulaması ve telefon çevirici yoktu. Kilitli uygulamaya dokununca çıkan Android penceresi, arama ve SMS'in açık kalması ve kaldırma engeli gerçek telefonda ayrıca denenmelidir.
+
+Emülatörün dış ağı ve Chrome'u olmadığı için yetişkin filtresinin sunucuya bağlanması ve kuralların Android'deki Chrome'da uygulanması da gerçek telefonda denenmelidir.
 
 Gerçek bir telefonda ve gerçek Firebase projesinde henüz denenmedi.
 
@@ -183,4 +201,6 @@ Gerçek bir telefonda ve gerçek Firebase projesinde henüz denenmedi.
 - Recovery menüsünden fabrika ayarlarına sıfırlama çoğu cihazda engellenemez. Telefondaki her şeyi sildiği için fark edilir.
 - Bilgisayarı olup ADB bilen biri kısıtlamayı kaldırabilir. Yönetici bunu öğrenir.
 - Samsung (Dual Messenger, Güvenli Klasör) ve Xiaomi (İkinci Alan, pil yöneticisi) kendi ek özellikleriyle davranışı değiştirebilir. Hedef telefonda denenmelidir.
+- Güvenli arama ve site listesi yalnızca Chrome'da geçerlidir. YouTube uygulamasının kısıtlı modu dışarıdan açılamaz; gerekirse uygulama kapatılıp YouTube sitesi kullandırılır.
+- Yetişkin filtresi site adına bakar. Kendi şifreli DNS'ini kullanan bir tarayıcı onu atlayabilir; site listesini açmak diğer tarayıcıları kapatır.
 - Listede olmayan bir banka veya harita uygulaması kendiliğinden tanınmaz, yönetici elle ekler.

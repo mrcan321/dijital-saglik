@@ -7,6 +7,7 @@ import io.github.mrcan321.dijitalsaglik.core.Bonus
 import io.github.mrcan321.dijitalsaglik.core.CoreJson
 import io.github.mrcan321.dijitalsaglik.core.InstantBlock
 import io.github.mrcan321.dijitalsaglik.core.InstantLock
+import io.github.mrcan321.dijitalsaglik.core.InternetCut
 import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RequestKind
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
@@ -45,6 +46,10 @@ data class Ack(
     /** Süren acil durum çağrısı. */
     val sos: String? = null,
     val sosAtMillis: Long? = null,
+    /** Uygulanmakta olan internet kesintisi. */
+    val internetCut: String? = null,
+    /** Yetişkin filtresi çalışıyor mu? `null`: istenmiyor. */
+    val filterWorks: Boolean? = null,
 )
 
 data class Message(val id: String, val fromManager: Boolean, val text: String, val atMillis: Long)
@@ -96,6 +101,7 @@ internal fun DocumentSnapshot.toDevice() = DeviceDoc(
         Ack(
             it["lock"] as? String, it["ring"] as? String, it["ringStopped"] as? String, it["opened"] as? String,
             it["sos"] as? String, (it["sosAtMillis"] as? Number)?.toLong(),
+            it["internetCut"] as? String, it["filterWorks"] as? Boolean,
         )
     },
     consent = getLong("consent")?.toInt() ?: 0,
@@ -103,6 +109,7 @@ internal fun DocumentSnapshot.toDevice() = DeviceDoc(
 
 internal fun Ack.toMap() = mapOf(
     "lock" to lock, "ring" to ring, "ringStopped" to ringStopped, "opened" to opened, "sos" to sos, "sosAtMillis" to sosAtMillis,
+    "internetCut" to internetCut, "filterWorks" to filterWorks,
 )
 
 internal val BLOCKS = ListSerializer(InstantBlock.serializer())
@@ -124,6 +131,11 @@ internal fun DocumentSnapshot.toControl() = RemoteControl(
     ring = toCommand("ring"),
     locate = toCommand("locate"),
     sosSeen = getString("sosSeen"),
+    internetCut = runCatching {
+        (get("internetCut") as? Map<*, *>)?.let {
+            InternetCut(it["id"] as String, (it["sentAtMillis"] as Number).toLong(), (it["untilMillis"] as Number?)?.toLong())
+        }
+    }.getOrNull(),
 )
 
 private fun DocumentSnapshot.toCommand(field: String): RingCommand? = runCatching {
@@ -131,6 +143,8 @@ private fun DocumentSnapshot.toCommand(field: String): RingCommand? = runCatchin
 }.getOrNull()
 
 internal fun RingCommand.toMap() = mapOf("id" to id, "sentAtMillis" to sentAtMillis)
+
+internal fun InternetCut.toMap() = mapOf("id" to id, "sentAtMillis" to sentAtMillis, "untilMillis" to untilMillis)
 
 internal fun InstantLock.toMap() = mapOf(
     "id" to id,

@@ -348,8 +348,8 @@ describe('konum ve güvenlik', () => {
     await assertSucceeds(getDocs(collection(child, 'devices/child/routes')));
   });
 
-  test('konumu yönetici sorar, acil durumu gördüğünü yazar', async () => {
-    const control = { updatedAt: serverTimestamp(), locate: { id: 'k', sentAtMillis: 1 }, sosSeen: 's' };
+  test('konumu yönetici sorar, acil durumu gördüğünü yazar, interneti durdurur', async () => {
+    const control = { updatedAt: serverTimestamp(), locate: { id: 'k', sentAtMillis: 1 }, sosSeen: 's', internetCut: { id: 'i', sentAtMillis: 1, untilMillis: null } };
     await assertSucceeds(setDoc(doc(parent, 'devices/child/state/control'), control, { merge: true }));
     await assertFails(setDoc(doc(child, 'devices/child/state/control'), control, { merge: true }));
   });

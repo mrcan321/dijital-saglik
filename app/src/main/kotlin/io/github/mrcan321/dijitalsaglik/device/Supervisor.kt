@@ -70,6 +70,7 @@ class Supervisor(private val app: App) {
     val ringer = Ringer(app)
     val whereabouts = Whereabouts(app)
     val safety = Safety(app)
+    private val web = WebGuard(app)
     private val wakeUp = Channel<Unit>(Channel.CONFLATED)
     private val _evaluation = MutableStateFlow<Evaluation?>(null)
     val evaluation: StateFlow<Evaluation?> = _evaluation.asStateFlow()
@@ -207,6 +208,12 @@ class Supervisor(private val app: App) {
         if (lock == null && before.lock?.isActive(now) == true) {
             app.notifier.info(LOCK_NOTICE, "Kilit açıldı", "$manager telefonunu açtı.")
         }
+        val cut = after.internetCut?.takeIf { it.isActive(now) }
+        val cutBefore = before.internetCut?.takeIf { it.isActive(now) }
+        if (cut != null && cut.id != cutBefore?.id) {
+            app.notifier.info(CUT_NOTICE, "İnternet kapatıldı", "$manager interneti durdurdu. Arama ve SMS çalışır. ${untilText(cut.untilMillis)}")
+        }
+        if (cut == null && cutBefore != null) app.notifier.info(CUT_NOTICE, "İnternet açıldı", "$manager interneti yeniden açtı.")
         val known = before.blocks.mapTo(HashSet()) { it.id }
         after.blocks.filter { it.id !in known && it.isActive(now) }.forEach {
             app.notifier.info(it.id, "${it.label} kapatıldı", "$manager kapattı. ${untilText(it.untilMillis)}")
@@ -311,6 +318,7 @@ class Supervisor(private val app: App) {
             syncAllLocks = true
             cameraOff = null
             whereabouts.update(state)
+            web.stop()
             app.notifier.updateStatus(if (state.released) "Koruma kaldırıldı" else "Eşleşme bekleniyor")
             return IDLE_MILLIS
         }
@@ -377,6 +385,7 @@ class Supervisor(private val app: App) {
         val justClosed = applyLocks(evaluation)
         if (evaluation.cameraOff != (cameraOff ?: app.protection.cameraOff)) app.protection.cameraOff = evaluation.cameraOff
         cameraOff = evaluation.cameraOff
+        web.update(state.policy.web, evaluation, entries, appsJustChanged, nowMillis)
         _evaluation.value = evaluation
         val screenOn = app.getSystemService(PowerManager::class.java).isInteractive
         if (evaluation.lockActive) {
@@ -429,7 +438,7 @@ class Supervisor(private val app: App) {
     /** Gün içinde kaldırılan uygulamalar da listeye girer; silip yeniden yükleyerek toplam süre geri kazanılamaz. */
     private fun entriesFor(apps: List<InstalledApp>, usedPackages: Set<String>): List<AppEntry> {
         val known = apps.mapTo(HashSet()) { it.packageName }
-        return apps.map { AppEntry(it.packageName, it.kind, it.preinstalled) } +
+        return apps.map { AppEntry(it.packageName, it.kind, it.preinstalled, otherBrowser = it.otherBrowser) } +
             (usedPackages - known).filterNot(app.catalog::isInstalled).map { AppEntry(it, AppKind.NORMAL, installed = false) }
     }
 
@@ -504,7 +513,10 @@ class Supervisor(private val app: App) {
             publishedSecret = state.codeSecret
             app.cloud.publishSecret(state.codeSecret!!)
         }
-        val ack = Ack(state.control.lock?.id, state.lastRingId, ringer.stoppedId, state.openedLockId, state.sos?.id, state.sos?.startedAtMillis)
+        val ack = Ack(
+            state.control.lock?.id, state.lastRingId, ringer.stoppedId, state.openedLockId, state.sos?.id, state.sos?.startedAtMillis,
+            internetCut = state.control.internetCut?.id?.takeIf { web.internetCut }, filterWorks = web.filterWorks,
+        )
         if (ack != sentAck) {
             sentAck = ack
             app.cloud.reportAck(ack)
@@ -576,6 +588,7 @@ class Supervisor(private val app: App) {
     private fun onProtectionLost() {
         Log.w(TAG, "Device Owner yetkisi kalkmış")
         app.store.update { it.afterRelease() }
+        web.stop()
         _evaluation.value = null
         app.notifier.updateStatus("Koruma kaldırıldı")
         app.scope.launch {
@@ -627,6 +640,7 @@ class Supervisor(private val app: App) {
         const val UPLOAD_EVERY_MILLIS = 5 * 60_000L
         const val USAGE_WRITE_EVERY_MILLIS = 60_000L
         const val LOCK_NOTICE = "anlik-kilit"
+        const val CUT_NOTICE = "internet"
         const val BONUS_NEWS_MILLIS = 12 * 3_600_000L
         const val MAX_WRONG_CODES = 5
         const val CODE_PAUSE_MILLIS = 5 * 60_000L

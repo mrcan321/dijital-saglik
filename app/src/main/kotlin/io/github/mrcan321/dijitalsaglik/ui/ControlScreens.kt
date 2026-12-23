@@ -111,7 +111,7 @@ fun rememberAction(): Action {
 }
 
 @Composable
-private fun ActionResult(action: Action) {
+internal fun ActionResult(action: Action) {
     ErrorText(action.error)
     action.done?.let { Note(it) }
 }
@@ -128,7 +128,7 @@ fun rememberNow(): Long {
     return now
 }
 
-private fun clockOf(millis: Long): String {
+internal fun clockOf(millis: Long): String {
     val at = Instant.ofEpochMilli(millis)
     val day = at.atZone(ZoneId.systemDefault()).toLocalDate()
     return (if (day == LocalDate.now().plusDays(1)) "Yarın saat " else "Saat ") + clock(at)
@@ -152,7 +152,7 @@ fun lockStatus(device: DeviceDoc, lock: InstantLock, now: Long): String = when {
 }
 
 private const val COUNTDOWN_MINUTES = 2
-private const val MORNING_MINUTE = 7 * 60
+internal const val MORNING_MINUTE = 7 * 60
 
 fun newLock(delayed: Boolean = false, note: String = "", until: (startsAt: Long) -> Long? = { null }): InstantLock {
     val now = System.currentTimeMillis()
@@ -245,13 +245,13 @@ private fun LockDialog(initiallyDelayed: Boolean, onDismiss: () -> Unit, onLock:
     )
 }
 
-private const val UNTIL_MORNING = -1
+internal const val UNTIL_MORNING = -1
 private const val UNTIL_DAY_END = -2
 
 /** 0: yönetici açana kadar. [special]: "sabaha kadar" gibi saate bağlı seçenek. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun UntilChoice(selected: Int, special: Pair<Int, String>, onSelect: (Int) -> Unit) {
+internal fun UntilChoice(selected: Int, special: Pair<Int, String>, onSelect: (Int) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(selected == 0, { onSelect(0) }, { Text("Ben açana kadar") })
         listOf(15, 30, 60, 120).forEach { FilterChip(selected == it, { onSelect(it) }, { Text(formatMinutes(it)) }) }
@@ -274,6 +274,7 @@ fun LazyListScope.controlTab(
     if (device.ack.sos != null) item { SosSection(app, device, control) { nav.open(Screen.Map(device.id)) } }
     item { LockSection(app, device, control) }
     item { BlocksSection(app, device, control, policy, apps) }
+    item { InternetSection(app, device, control) }
     item { BonusSection(app, device, policy, apps) }
     item { MoreSection(app, nav, device, control, policy) }
 }

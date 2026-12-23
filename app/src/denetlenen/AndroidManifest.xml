@@ -52,6 +52,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- İnternet durdurulunca uygulamaları bağlantısız bırakan boş tünel. -->
+        <service
+            android:name=".device.InternetCutService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+
         <!-- Sistem, Device Owner'ın bu servisine sürekli bağlı kalır; süreç kapanırsa yeniden başlatır. -->
         <service
             android:name=".KeepAliveService"

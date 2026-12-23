@@ -20,6 +20,7 @@ Uygulama gizli çalışmaz. Denetlenen kişi uygulamayı, kurallarını ve kalan
 - Denetlenen kişi kural değişikliği önerebilir.
 - Konum: haritada son yer ve günlük rota, belirlenen yerlere giriş ve çıkış haberi.
 - Yere göre kural: haritada daire veya serbest şekil çizilir, istenirse okulun Wi-Fi'ı eklenir (görmek yeter, bağlanmak gerekmez). Oradayken uygulamalar kapanır, telefon veya kamera kilitlenir ya da süreler uzar.
+- İnternet: yönetici interneti tek dokunuşla durdurur (arama ve SMS çalışır), yetişkin sitelerini bütün uygulamalarda engeller, Chrome için güvenli arama ve site listesi koyar, isterse VPN'i kapatır. Kişi bir sitenin açılmasını isteyebilir.
 - Acil durum düğmesi: yöneticinin telefonu sessizdeyken de çalar, konum 15 dakika canlı izlenir, internet yoksa SMS gider.
 - Yöneticiye uyarı: ADB ile çıkış yapıldı, kullanım erişimi kapatıldı, telefondan haber alınamıyor, pil bitmek üzere, SIM değişti, telefon kapatıldı.
 

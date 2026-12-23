@@ -7,11 +7,9 @@
 | 1. Anlık kilit ve komutlar | Yapıldı |
 | Aktivite özeti ve açma sınırı (5. paketten öne alındı) | Yapıldı |
 | 2. Konum ve güvenlik | Yapıldı |
-| 3. İnternet ve içerik | Bekliyor |
+| 3. İnternet ve içerik | Yapıldı |
 | 4. Süre kazanma | Bekliyor |
 | 5. Kurallar, raporlar ve aile düzeni | Bekliyor |
-
-2-5 arasının sırası kesin değildir.
 
 ## 1. Anlık kilit ve komutlar
 
@@ -64,6 +62,8 @@ Google haritası kart bağlı bir hesap istediği için harita OpenStreetMap'tir
 | Uygulama ve sitesi | Süre sınırında uygulama başına "sitesi de kapansın" anahtarı, başlangıçta kapalı. |
 | Diğer tarayıcılar | Site listesi açıkken Chrome dışındakiler kilitlenir, yönetici açabilir. |
 | VPN | Kişiye göre açık veya kapalı. |
+
+Site kuralları ve güvenli arama yalnızca Chrome'da geçerlidir; YouTube **uygulamasının** kısıtlı modunu dışarıdan açmanın yolu yoktur. Ayrıntı: [tasarim.md](tasarim.md#i̇nternet-ve-siteler).
 
 ## 4. Süre kazanma
 

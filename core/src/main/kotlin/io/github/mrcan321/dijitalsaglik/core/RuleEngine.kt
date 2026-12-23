@@ -25,6 +25,8 @@ data class AppEntry(
     val preinstalled: Boolean = true,
     /** Gün içinde kaldırılmış uygulama. Kilitlenmez ama kullanılmış süresi toplamdan düşmez. */
     val installed: Boolean = true,
+    /** Chrome dışında bir tarayıcı. Site listesini uygulatamadığımız için liste açıkken kapanır. */
+    val otherBrowser: Boolean = false,
 )
 
 fun Policy.isAlwaysOpen(app: AppEntry): Boolean = when (app.kind) {
@@ -40,6 +42,9 @@ sealed interface BlockReason {
     data object NotApproved : BlockReason
 
     data object BlockedByManager : BlockReason
+
+    /** Site listesi açık ve bu tarayıcı listeyi uygulamıyor. */
+    data object OtherBrowser : BlockReason
 
     /** Kullanım erişimi kapatılmış: süre ölçülemediği için yalnızca açık kalması gerekenler çalışır. */
     data object UsageAccessLost : BlockReason
@@ -95,6 +100,9 @@ data class Evaluation(
     val lock: InstantLock?,
     val lockActive: Boolean,
     val activeBlocks: List<InstantBlock>,
+    val internetCut: InternetCut?,
+    /** Kendisi kapalı olduğu için sitesi de kapanan uygulamalar. Süresi dolunca kaldırılmış olanlar da sayılır. */
+    val sitesClosedFor: Set<String>,
     val alwaysOpenPackages: Set<String>,
     /** Kararların en geç bu kadar sonra yeniden hesaplanması gerekir. */
     val recheckInMillis: Long,
@@ -160,22 +168,28 @@ object RuleEngine {
         val lock = control.lock?.takeIf { it.isInForce(nowMillis) }
         val lockActive = lock?.isActive(nowMillis) == true
         val activeBlocks = control.blocks.filter { it.isActive(nowMillis) }
+        val internetCut = control.internetCut?.takeIf { it.isActive(nowMillis) }
 
         val openings = apps.filter { it.kind != AppKind.CORE && it.kind != AppKind.PHONE }.mapNotNull { app ->
             val limit = policy.openingLimits[app.packageName]?.takeUnless { limitsOff }?.forDay(day.dayOfWeek) ?: return@mapNotNull null
             app.packageName to countOpenings(app.packageName, limit, today, day.start.toEpochMilli(), nowMillis, extraOpenings)
         }.toMap()
 
-        val decisions = apps.filter { it.installed }.associate { app ->
+        fun decisionFor(app: AppEntry): Decision {
             val limits = limitsFor(app, policy, { it.today(day) }, usedByPackage, usedByGroup, totalUsed)
             val reasons = commandReasons(app, policy, lock?.takeIf { lockActive }, activeBlocks) +
                 placeReasons(app, policy, activePlaces) +
                 blockingReasons(app, policy, usageAccessOk, limits, activeWindows, openings[app.packageName])
-            app.packageName to decide(app, policy, now, limits, reasons, grants, consumedByGrant)
+            return decide(app, policy, now, limits, reasons, grants, consumedByGrant)
+        }
+        val decisions = apps.filter { it.installed }.associate { it.packageName to decisionFor(it) }
+        val entries = apps.associateBy { it.packageName }
+        val sitesClosed = policy.web.closeSiteOf.filterTo(HashSet()) { pkg ->
+            (decisions[pkg] ?: decisionFor(AppEntry(pkg, entries[pkg]?.kind ?: AppKind.NORMAL, preinstalled = true, installed = false))).blocked
         }
 
         val boundaries = policy.windows.flatMap { listOfNotNull(it.activeUntil(now, zone), it.nextStart(now, zone)) } + day.end +
-            (listOfNotNull(lock?.startsAtMillis, lock?.untilMillis) + activeBlocks.mapNotNull { it.untilMillis })
+            (listOfNotNull(lock?.startsAtMillis, lock?.untilMillis) + activeBlocks.mapNotNull { it.untilMillis } + listOfNotNull(internetCut?.untilMillis))
                 .filter { it > nowMillis }.map(Instant::ofEpochMilli)
         val untilBoundary = boundaries.minOf { it.toEpochMilli() - now.toEpochMilli() }
         val untilLimit = foreground.mapNotNull { decisions[it]?.takeIf { d -> !d.blocked }?.remainingMillis }.minOrNull()
@@ -200,6 +214,8 @@ object RuleEngine {
             lock = lock,
             lockActive = lockActive,
             activeBlocks = activeBlocks,
+            internetCut = internetCut,
+            sitesClosedFor = sitesClosed,
             alwaysOpenPackages = apps.filter(policy::isAlwaysOpen).mapTo(HashSet()) { it.packageName },
             recheckInMillis = minOf(untilBoundary, untilLimit ?: Long.MAX_VALUE, untilLastOpeningEnds).coerceAtLeast(0),
         )
@@ -297,6 +313,7 @@ object RuleEngine {
 
         val alwaysOpen = policy.isAlwaysOpen(app)
         if (app.packageName in policy.blockedApps) add(BlockReason.BlockedByManager)
+        if (app.otherBrowser && policy.web.siteMode != SiteMode.OFF && app.packageName !in policy.web.openBrowsers) add(BlockReason.OtherBrowser)
         if (!usageAccessOk && !alwaysOpen) add(BlockReason.UsageAccessLost)
         limits.filter { it.remainingMillis <= 0 }.forEach { add(it.reason) }
         if (openings?.exhausted == true) add(BlockReason.OpeningLimit(openings.allowed))
@@ -351,7 +368,7 @@ object RuleEngine {
     }
 
     private fun Grant.covers(reason: BlockReason, now: Instant): Boolean = when (reason) {
-        BlockReason.NotApproved, BlockReason.BlockedByManager, BlockReason.UsageAccessLost,
+        BlockReason.NotApproved, BlockReason.BlockedByManager, BlockReason.OtherBrowser, BlockReason.UsageAccessLost,
         is BlockReason.Locked, is BlockReason.ClosedNow,
         -> false
         is BlockReason.AppLimit, is BlockReason.OpeningLimit -> target.type == TargetType.APP

@@ -51,6 +51,7 @@ import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RequestKind
 import io.github.mrcan321.dijitalsaglik.core.RequestStatus
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
+import io.github.mrcan321.dijitalsaglik.core.describe
 import io.github.mrcan321.dijitalsaglik.core.describePlace
 import io.github.mrcan321.dijitalsaglik.core.describePolicyChanges
 import io.github.mrcan321.dijitalsaglik.core.formatLimit
@@ -422,6 +423,8 @@ private fun RulesSummary(policy: Policy?, labels: Map<String, String>, onEdit: (
     policy.places.filter { it.hasRules }.forEach { place ->
         UsageRow("${place.name} bölgesinde", "", detail = describePlace(place, policy) { labels[it] ?: it })
     }
+    val web = policy.web.describe { labels[it] ?: it }
+    if (web.isNotEmpty()) UsageRow("İnternet", "", detail = web.joinToString("\n"))
     Button(onClick = onEdit) { Text("Kuralları düzenle") }
 }
 
@@ -433,6 +436,7 @@ fun EditRulesScreen(app: App, nav: Navigator, deviceId: String) {
     var draftJson by rememberSaveable { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var topic by rememberSaveable { mutableStateOf(RuleTopic.TIME) }
     val draft = remember(draftJson, saved) { draftJson?.let(Policy::fromJson) ?: saved }
     val changed = draft != null && draft != saved
 
@@ -462,7 +466,7 @@ fun EditRulesScreen(app: App, nav: Navigator, deviceId: String) {
         },
     ) {
         if (error != null) item { ErrorText(error) }
-        if (draft == null) item { LoadingNote() } else policyEditor(draft, apps) { draftJson = it.toJson() }
+        if (draft == null) item { LoadingNote() } else policyEditor(draft, apps, topic, { topic = it }) { draftJson = it.toJson() }
     }
 }
 
