@@ -1,4 +1,5 @@
 // Karşı telefonun yerine geçer: aynı güvenlik kurallarıyla, istemci olarak bağlanır.
+import { createHmac } from 'node:crypto';
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth, signInAnonymously } from 'firebase/auth';
 import {
@@ -81,6 +82,13 @@ export class Manager extends Peer {
     const id = `kilit-${now}`;
     await this.command({ lock: { id, sentAtMillis: now, startsAtMillis: now, untilMillis: null, note } });
     return id;
+  }
+
+  /** Yöneticinin telefonda okuyacağı açma kodu. Hesabı uygulamadan ayrı yazıldı: core/OfflineCode.kt */
+  async unlockCode() {
+    const { secret } = (await getDoc(doc(this.db, `devices/${this.device}/state/secret`))).data();
+    const hash = createHmac('sha256', Buffer.from(secret, 'base64')).update(`${Math.floor(Date.now() / 300_000)}:0`).digest();
+    return `${(hash.readUInt32BE(hash.at(-1) & 0xf) & 0x7fffffff) % 1_000_000}`.padStart(6, '0');
   }
 
   release() {

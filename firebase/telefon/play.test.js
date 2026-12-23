@@ -153,6 +153,30 @@ test('ayar kilidi ayarlari ve uygulama silmeyi kapatir', async () => {
   await applied(SETTINGS, false);
 });
 
+test('internetsiz acma kodu anlik kilidi ve kilitli ayarlari acar', async () => {
+  await manager.policy({ settingsLocked: true });
+  await applied(SETTINGS, true);
+  const id = await manager.lock();
+  await until('kilit telefona ulaşmalı', async () => (await manager.status()).ack?.lock === id);
+  const code = await manager.unlockCode();
+  await shell('cmd connectivity airplane-mode enable');
+  try {
+    await isCovered(MAPS);
+    await until('kod ekranı açılabilmeli', () => tap('Açma kodu gir').then(() => true));
+    await sees('Telefon internetsizse yöneticini ara. Söylediği 6 rakamı buraya yaz.');
+    await tap('Kod');
+    await shell(`input text ${code}; input keyevent ESCAPE`);
+    await scrollAndTap('Aç');
+    await until('kod kabul edilmeli', async () => (await screen()).some((it) => /^Kilit açıldı\. Ayarlar \d+ dakika açık\.$/.test(it.label)));
+    for (const name of [MAPS, SETTINGS]) await opens(name);
+  } finally {
+    await shell('cmd connectivity airplane-mode disable');
+  }
+  await until('yönetici kodun kullanıldığını görmeli', async () => (await manager.events()).includes('CODE_USED'), 120);
+  await manager.command({ lock: null });
+  await manager.policy({});
+});
+
 test('kilit telefon yeniden baslayinca surer', async () => {
   const id = await manager.lock();
   await until('kilit telefona ulaşmalı', async () => (await manager.status()).ack?.lock === id);
