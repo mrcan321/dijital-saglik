@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
@@ -544,7 +545,7 @@ fun SettingRow(title: String, value: String, detail: String? = null, onClick: ()
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (detail != null) Note(detail)
         }
-        if (value.isNotEmpty()) Text(value, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.End)
+        if (value.isNotEmpty()) Text(value, Modifier.widthIn(max = 170.dp), color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.End)
     }
 }
 

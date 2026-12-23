@@ -79,10 +79,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-/** Firestore dinleyicisini ekran açıkken tutar. İlk cevap gelene kadar `null` döner. */
+/** Firestore dinleyicisini ekran açıkken tutar. İlk cevap gelene kadar `null` döner, [keys] değişince yeniden `null` olur. */
 @Composable
 internal fun <T> cloudState(app: App, vararg keys: Any, source: (uid: String) -> Flow<T>): T? {
     val value by produceState<T?>(null, *keys) {
+        // Önceki seçimin verisi yeni seçimin altında görünmesin.
+        value = null
         while (app.cloud.available) {
             try {
                 source(app.cloud.signIn()).collect { value = it }

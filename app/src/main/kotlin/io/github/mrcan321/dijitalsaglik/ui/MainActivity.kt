@@ -135,10 +135,10 @@ class Navigator(initial: List<Screen>) {
 private fun KeepingState(nav: Navigator, content: @Composable (Screen) -> Unit) {
     val holder = rememberSaveableStateHolder()
     val keys = nav.stack.mapIndexed { index, screen -> "$index-$screen" }
-    var known by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var known by rememberSaveable { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(keys) {
         (known - keys.toSet()).forEach(holder::removeState)
-        known = ArrayList(keys)
+        known = keys
     }
     val screen = nav.current
     holder.SaveableStateProvider(keys.last()) { content(screen) }

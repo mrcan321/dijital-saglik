@@ -10,7 +10,7 @@
 | 3. İnternet ve içerik | Yapıldı |
 | 4. Süre kazanma | Yapıldı |
 | 5a. Yeni kurallar ve telefon ayarları | Yapıldı |
-| 5b. Raporlar ve aile düzeni | Bekliyor |
+| 5b. Raporlar ve aile düzeni | Yapıldı |
 
 ## 1. Anlık kilit ve komutlar
 

@@ -26,6 +26,10 @@ Uygulama gizli çalışmaz. Denetlenen kişi uygulamayı, kurallarını ve kalan
 - Yere göre kural: haritada daire veya serbest şekil çizilir, istenirse okulun Wi-Fi'ı eklenir (görmek yeter, bağlanmak gerekmez). Oradayken uygulamalar kapanır, telefon veya kamera kilitlenir ya da süreler uzar.
 - İnternet: yönetici interneti tek dokunuşla durdurur (arama ve SMS çalışır), yetişkin sitelerini bütün uygulamalarda engeller, Chrome için güvenli arama ve site listesi koyar, isterse VPN'i kapatır. Kişi bir sitenin açılmasını isteyebilir.
 - Acil durum düğmesi: yöneticinin telefonu sessizdeyken de çalar, konum 15 dakika canlı izlenir, internet yoksa SMS gider.
+- Haftalık özet: pazar akşamı hem kişiye hem yöneticiye bildirim olarak gelir.
+- Değişiklik geçmişi: kim hangi kuralı ne zaman değiştirdi, ne zaman kilitledi. İki taraf da görür, yönetici eski kurallara tek dokunuşla döner.
+- Birden çok cihaz: telefon ve tablet aynı kişiye bağlanır, süreleri birlikte sayılır, kurallar ve kilit ikisine birden uygulanır.
+- Geçici vekil: yönetici, seçtiği yetkileri bir süreliğine başkasına verir. Süre bitince yetki kendiliğinden kalkar.
 - Yöneticiye uyarı: ADB ile çıkış yapıldı, kullanım erişimi kapatıldı, telefondan haber alınamıyor, pil bitmek üzere, SIM değişti, telefon kapatıldı.
 
 Kararların gerekçeleri ve bilinen sınırlar: [docs/tasarim.md](docs/tasarim.md). Sıradaki özellikler: [docs/yol-haritasi.md](docs/yol-haritasi.md)

@@ -326,6 +326,15 @@ class Cloud(context: Context) {
 
     /** Yönetici vekili kaldırır veya vekil kendisi ayrılır. */
     suspend fun endDeputy(device: DeviceDoc, deputy: Deputy) {
+        if (device.access.isOwner) {
+            // Kod 10 dakika geçerlidir; silinmezse çıkarılan kişi aynı kodla geri gelebilir.
+            try {
+                val code = device(device.id).get(Source.SERVER).await().getString("deputies.${deputy.uid}.code")
+                if (code != null) db.document("invites/$code").delete().await()
+            } catch (e: FirebaseFirestoreException) {
+                Log.w(TAG, "Vekil kodu silinemedi", e)
+            }
+        }
         val note = ChangeNote("${deputy.name} artık vekil değil")
         db.runBatch { batch ->
             device.rulesGroup.forEach { id ->
@@ -345,7 +354,9 @@ class Cloud(context: Context) {
             val policies = all.associate { it.id to tx.get(policyRef(it.id)).toPolicy() }
             val shared = policies.getValue(source.id)
             all.forEach { device ->
-                tx.update(device(device.id), "siblings", all.filter { it.id != device.id }.associate { it.id to it.name })
+                val siblings = all.filter { it.id != device.id }.associate { it.id to it.name }
+                tx.update(device(device.id), "siblings", siblings)
+                tx.set(newChange(device.id), changeMap(device, ChangeNote("Süreler ${siblings.values.joinToString(" ve ")} ile birlikte sayılıyor")))
                 if (device.id == source.id) return@forEach
                 tx.set(policyRef(device.id), policyMap(shared))
                 rulesNote(policies.getValue(device.id), shared, "${source.name} kuralları uygulandı", appLabel)
@@ -358,7 +369,11 @@ class Cloud(context: Context) {
     suspend fun unlinkDevice(device: DeviceDoc) {
         db.runBatch { batch ->
             batch.update(device(device.id), "siblings", emptyMap<String, String>())
-            (device.rulesGroup - device.id).forEach { batch.update(device(it), "siblings.${device.id}", FieldValue.delete()) }
+            batch.set(newChange(device.id), changeMap(device, ChangeNote("Süreler artık ayrı sayılıyor")))
+            device.siblings.keys.forEach {
+                batch.update(device(it), "siblings.${device.id}", FieldValue.delete())
+                batch.set(newChange(it), changeMap(device, ChangeNote("${device.name} artık ayrı sayılıyor")))
+            }
         }.await()
     }
 

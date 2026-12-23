@@ -90,7 +90,7 @@ service cloud.firestore {
           || (activeDeputy(parentDoc()) && parentDoc().deputies[request.auth.uid].can.hasAny(powers));
       }
 
-      // Aynı kişinin diğer cihazı: ortak süre için kullanımı okur.
+      // Aynı kişinin diğer cihazı: ortak süre için kullanımı ve uygulama adlarını okur.
       function isSibling() {
         return signedIn() && request.auth.uid in parentDoc().get('siblings', {});
       }
@@ -234,7 +234,8 @@ service cloud.firestore {
       }
 
       match /state/apps {
-        allow read: if isDevice() || managesThis() || activeDeputy(parentDoc());
+        // Kardeş cihaz, ortak özette uygulama adlarını gösterebilsin.
+        allow read: if isDevice() || managesThis() || activeDeputy(parentDoc()) || isSibling();
         allow create, update: if isDevice();
       }
 

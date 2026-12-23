@@ -31,6 +31,7 @@ import io.github.mrcan321.dijitalsaglik.core.InternetCut
 import io.github.mrcan321.dijitalsaglik.core.KnownSites
 import io.github.mrcan321.dijitalsaglik.core.MILLIS_PER_MINUTE
 import io.github.mrcan321.dijitalsaglik.core.Policy
+import io.github.mrcan321.dijitalsaglik.core.Power
 import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RequestKind
 import io.github.mrcan321.dijitalsaglik.core.SiteMode
@@ -57,7 +58,8 @@ fun InternetSection(app: App, device: DeviceDoc, control: RemoteControl?) {
     Section("İnternet", highlight = cut != null) {
         if (cut == null) {
             OutlinedButton(enabled = !action.busy, onClick = { choosing = true }) { Text("İnterneti durdur") }
-            Note("Telefon açık kalır, arama ve SMS çalışır. Bağlı kalacak uygulamaları Kurallar sekmesinden seçersin.")
+            val choose = if (device.can(Power.RULES)) " Bağlı kalacak uygulamaları Kurallar sekmesinden seçersin." else ""
+            Note("Telefon açık kalır, arama ve SMS çalışır.$choose")
         } else {
             Text(
                 when {

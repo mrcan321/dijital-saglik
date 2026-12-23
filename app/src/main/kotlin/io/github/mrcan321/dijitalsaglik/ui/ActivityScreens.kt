@@ -46,6 +46,7 @@ import io.github.mrcan321.dijitalsaglik.core.formatOpeningLimit
 import io.github.mrcan321.dijitalsaglik.core.formatUsed
 import io.github.mrcan321.dijitalsaglik.core.shortDayName
 import io.github.mrcan321.dijitalsaglik.core.summarizeActivity
+import io.github.mrcan321.dijitalsaglik.device.InstalledApp
 import kotlinx.serialization.Serializable
 import java.time.Instant
 import java.time.LocalDate
@@ -285,13 +286,16 @@ fun AppActivityScreen(app: App, nav: Navigator, deviceId: String?, packageName: 
     var view by remember { mutableStateOf(initial) }
     val own by app.store.state.collectAsStateWithLifecycle()
     val device = deviceId?.let { visibleDevice(app, it) }
-    val siblings = device?.rulesGroup.orEmpty() + own.siblings.keys.takeIf { deviceId == null }.orEmpty()
-    val reports = cloudState(app, siblings, view) { uid ->
+    val siblings = if (deviceId == null) own.siblings.keys.toList() else device?.rulesGroup.orEmpty()
+    val reports = cloudState(app, siblings, view.device.orEmpty(), view.daysNeeded) { uid ->
         app.cloud.usage(view.device?.let(::listOf) ?: (listOf(deviceId ?: uid) + siblings).distinct(), view.daysNeeded)
     }
-    val ownApps by app.supervisor.apps.collectAsStateWithLifecycle()
     val policy = if (deviceId == null) own.policy else cloudState(app, deviceId) { app.cloud.policy(deviceId) }
-    val apps = if (deviceId == null) ownApps else cloudState(app, siblings) { app.cloud.apps((listOf(deviceId) + siblings).distinct()) }.orEmpty()
+    val apps = if (deviceId == null) {
+        ownApps(app, siblings)
+    } else {
+        cloudState(app, siblings) { app.cloud.apps((listOf(deviceId) + siblings).distinct()) }.orEmpty()
+    }
     val summary = rememberSummary(reports, policy, view)
     val usage = summary?.apps?.firstOrNull { it.packageName == packageName }
     val label = apps.firstOrNull { it.packageName == packageName }?.label ?: packageName
@@ -394,13 +398,20 @@ fun Policy.withOpeningLimit(packageName: String, limit: WeekLimit): Policy =
     copy(openingLimits = if (limit.isUnlimited) openingLimits - packageName else openingLimits + (packageName to limit))
 
 /** Denetlenen kişinin kendi özeti: yöneticisinin gördüğünün aynısı. */
+/** Bu telefonun ve aynı kişinin diğer cihazlarının uygulamaları. */
+@Composable
+private fun ownApps(app: App, siblings: List<String>): List<InstalledApp> {
+    val here by app.supervisor.apps.collectAsStateWithLifecycle()
+    return here + cloudState(app, siblings) { app.cloud.apps(siblings) }.orEmpty()
+}
+
 @Composable
 fun MyActivityScreen(app: App, nav: Navigator) {
     val state by app.store.state.collectAsStateWithLifecycle()
-    val apps by app.supervisor.apps.collectAsStateWithLifecycle()
     var view by remember { mutableStateOf(ActivityView()) }
     val siblings = state.siblings.keys.toList()
-    val reports = cloudState(app, siblings, view) { uid ->
+    val apps = ownApps(app, siblings)
+    val reports = cloudState(app, siblings, view.device.orEmpty(), view.daysNeeded) { uid ->
         app.cloud.usage(view.device?.let(::listOf) ?: (listOf(uid) + siblings), view.daysNeeded)
     }
     Page("Kullanım özetim", onBack = nav::back) {

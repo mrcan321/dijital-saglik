@@ -547,13 +547,16 @@ describe('aynı kişinin cihazları', () => {
     await seed('devices/tablet', device({ managerUid: 'parent', protection: 'active', siblings: { child: 'Telefon' } }));
   });
 
-  test('kardeş cihaz yalnızca kullanımı okur', async () => {
+  test('kardeş cihaz yalnızca kullanımı ve uygulama adlarını okur', async () => {
     await assertSucceeds(getDoc(doc(tablet, 'devices/child/usage/2027-01-04')));
+    await assertSucceeds(getDoc(doc(tablet, 'devices/child/state/apps')));
     await assertFails(setDoc(doc(tablet, 'devices/child/usage/2027-01-04'), { json: '{}' }));
+    await assertFails(setDoc(doc(tablet, 'devices/child/state/apps'), { json: '{}' }));
     for (const path of ['devices/child', 'devices/child/state/policy', 'devices/child/requests/r', 'devices/child/state/location']) {
       await assertFails(getDoc(doc(tablet, path)));
     }
     await assertFails(getDoc(doc(stranger, 'devices/child/usage/2027-01-04')));
+    await assertFails(getDoc(doc(stranger, 'devices/child/state/apps')));
   });
 
   test('cihazları yalnızca yönetici bağlar ve ayırır', async () => {

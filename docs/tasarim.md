@@ -111,6 +111,30 @@ Telefon her gün için bir rapor gönderir: uygulama başına süre, açma sayı
 - Karşılaştırma ancak önceki dönemin en az yarısında veri varsa gösterilir.
 - Eşleşmeden önceki günler gönderilmez. Android o kayıtları birkaç gün tutar, ama kişi henüz kabul etmemişken toplanmış veridir.
 
+Haftalık özet bildirimi pazar 19.00'dan sonraki ilk denetimde gider (telefonlar yaklaşık 15 dakikada bir denetler). Telefon o akşam kapalıysa çarşambaya kadar gönderilir, sonra atlanır. Metni her telefon kendisi hesaplar; sunucuda çalışan bir şey yoktur.
+
+### Birden çok cihaz
+
+Yönetici, aynı kişinin cihazlarını birbirine bağlar (en çok altı cihaz). Her cihaz kendi kullanımını yazar, diğerlerininkini okur ve sınırları toplam üzerinden uygular.
+
+- Bağlı ve ekranı açık cihaz kullanımını dakikada bir gönderir. İnternet yoksa diğer cihazın son bilinen süresi sayılır.
+- Kurallar, kilit, uygulama kapatma ve interneti durdurma bütün cihazlara tek işlemde yazılır; biri yazılamazsa hiçbiri yazılmaz.
+- Açma sayısı, mola, ek süre ve cevapsız istekte açılan 5 dakika her cihazda ayrı sayılır. Kazanılan sürenin günlük tavanı ortaktır.
+- Bağlanan cihaz ilk cihazın kurallarını alır. Eski kuralları değişiklik geçmişinde kalır.
+
+### Geçici vekil
+
+Yönetici yetkileri ve bitişi seçip bir kod üretir; vekil kodu kendi telefonunda girer. Yetkiler: isteklere cevap, anlık komutlar, kurallar, özetler, konum.
+
+- Yetkiyi ve süreyi Firestore kuralları denetler. Süre bitince sunucu isteği reddeder, vekilin telefonunun buna uyması beklenmez.
+- Vekil mesajları, uyarıları ve açma kodunu görmez, denetimi bitiremez, başkasını vekil yapamaz.
+- Kuralları her vekil okuyabilir, çünkü istekler ve komutlar onlara göre gösterilir. Yönetici haritada yer tanımladıysa kuralların içinde o yerlerin koordinatları da vardır; kişinin konumu ve rotası ayrıca yetki ister.
+- Denetlenen kişi vekilin adını, yetkilerini ve bitişini ana ekranında görür.
+
+### Değişiklik geçmişi
+
+Kural değişikliği, kilit, uygulama kapatma, internet, ek süre, istek kararı, vekillik ve cihaz bağlama kaydedilir. Kayıt, değişikliğin kendisiyle aynı işlemde yazılır; yalnızca vekilin katılması ayrı yazılır. Kimse düzenleyemez, 30 gün sonra silinir. Kural kayıtları eski kuralları da tutar; geri dönerken sonradan verilmiş uygulama onayları korunur.
+
 ### Anlık komutlar
 
 Kilit, uygulama kapatma ve çaldırma kurallardan ayrı bir belgededir (`state/control`). Telefon aldığı komutu geri bildirir; yönetici "gönderildi" ile "kilitlendi"yi ayırt eder. Komutlar kuyruğa girmez: yöneticinin interneti yoksa hata görür, saatler sonra kendiliğinden kilitleme olmaz.
@@ -161,9 +185,10 @@ Düğme 112'nin yerine geçmez. Yöneticinin telefonu kapalı veya internetsiz o
 
 ```
 pairings/{kod}                eşleşme kodu, 10 dakika geçerli
-devices/{uid}                 ad, yönetici, koruma durumu, son görülme
-devices/{uid}/state/policy    kurallar. Yalnızca yönetici yazar.
-devices/{uid}/state/control   anlık kilit, uygulama kapatma, çaldırma, internet. Yalnızca yönetici yazar.
+invites/{kod}                 geçici vekil kodu, 10 dakika geçerli
+devices/{uid}                 ad, yönetici, vekiller, bağlı cihazlar, koruma durumu, son görülme
+devices/{uid}/state/policy    kurallar. Yönetici ve kural yetkisi olan vekil yazar.
+devices/{uid}/state/control   anlık kilit, uygulama kapatma, çaldırma, internet. Yönetici ve komut yetkisi olan vekil yazar.
 devices/{uid}/state/secret    açma kodunun anahtarı
 devices/{uid}/state/apps      yüklü uygulamalar
 devices/{uid}/state/location  son konum, pil, görünen Wi-Fi ağları
@@ -173,6 +198,7 @@ devices/{uid}/requests/{id}   ek süre ve ek açma isteği, kural önerisi, yeni
 devices/{uid}/photos/{istek}   görev fotoğrafı, karar verilince silinir
 devices/{uid}/bonuses/{id}    istenmeden verilen süre
 devices/{uid}/messages/{id}   kısa mesajlar, 7 gün sonra silinir
+devices/{uid}/changes/{id}    değişiklik geçmişi, 30 gün sonra silinir
 devices/{uid}/events/{id}     ADB çıkışı gibi olaylar. Değiştirilemez, silinemez.
 ```
 

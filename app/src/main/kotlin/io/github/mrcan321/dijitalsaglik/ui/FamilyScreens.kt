@@ -185,12 +185,15 @@ fun LinkedDevicesScreen(app: App, nav: Navigator, deviceId: String) {
     if (other != null && device != null) {
         ConfirmDialog(
             "${other.name} bağlansın mı?",
-            "${device.name} kuralları ${other.name} cihazına da uygulanır. ${other.name} için bugünkü kurallar geçmişte kalır, istersen oradan geri dönersin. İki cihaz da aynı kişinin olmalı.",
+            "İkisinde de “${device.name}” için yazdığın kurallar geçerli olur. “${other.name}” için şimdiki kurallar geçmişte kalır, istersen oradan geri dönersin. İki cihazı da aynı kişi kullanıyor olmalı.",
             "Bağla",
             { linking = null },
         ) {
             val family = devices.filter { it.id != device.id && (it.id in device.rulesGroup || it.id in other.rulesGroup) }
-            action.run("Cihazlar bağlandı.") { app.cloud.linkDevices(device, family) { it } }
+            action.run("Cihazlar bağlandı.") {
+                val labels = app.cloud.fetchApps((family + device).map { it.id }).associate { it.packageName to it.label }
+                app.cloud.linkDevices(device, family) { labels[it] ?: it }
+            }
         }
     }
 }

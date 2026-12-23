@@ -22,7 +22,7 @@ class Digests(private val app: App) {
         val id = "ozet-$personId-$sunday"
         if (id in app.store.value.notified) return
         val reports = app.cloud.fetchUsage(deviceIds, DAYS)
-        val labels = app.cloud.fetchApps(deviceIds.take(1)).associate { it.packageName to it.label }
+        val labels = app.cloud.fetchApps(deviceIds).associate { it.packageName to it.label }
         val text = digestText(reports, sunday) { labels[it] ?: it }
         app.store.once(id) { if (text != null) notify(text) }
     }
