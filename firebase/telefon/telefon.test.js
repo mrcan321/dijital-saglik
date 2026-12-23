@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
 import {
-  adb, APP, Chrome, front, home, isEnabled, isSuspended, launch, record, screen, script, scrollAndTap, setting, shell, sleep,
+  adb, APP, Chrome, front, home, isEnabled, isSuspended, launch, record, save, screen, script, scrollAndTap, setting, shell, sleep,
   suspendedApps, tap, until, userRestrictions,
 } from './telefon.js';
 import { Manager } from './yonetici.js';
@@ -65,10 +65,8 @@ async function phoneAndSmsWork() {
 
   await adb('emu', 'gsm', 'call', NUMBER);
   await until('telefon çalmalı', async () => (await callState()) === RINGING);
-  await until('cevapla düğmesi görünmeli', async () => {
-    await tap(/^answer$/i, await screen(true));
-    return true;
-  });
+  // Kulaklık düğmesi çalan telefonu açar; üstten inen bildirimdeki "Cevapla" ekran dökümünde görünmüyor.
+  await shell('input keyevent HEADSETHOOK');
   await until('arama açılmalı', async () => (await callState()) === IN_CALL);
   await hangUp();
 
@@ -204,27 +202,14 @@ test('yetiskin filtresi sunucuya baglanir ve siteleri acmaz', async () => {
   await until('adres yeniden bulunmalı', async () => /^PING/.test(seen = await find(ADULT)) && !CLOSED.test(seen));
 });
 
-test('renksiz ekran saatinde Android ekrani grilestirir, saat bitince renkleri geri getirir', async () => {
-  // Emülatörün ekranı renk ayarlarını göstermez, o yüzden piksellere değil Android'in renk servisine bakılır.
-  // Servis bu ayarı yalnızca destekleyen telefonlarda yazar; emülatör destekliyormuş gibi gösterilir.
-  await adb('root');
-  await adb('wait-for-device');
-  await shell('cmd overlay fabricate --target android --name renk android:bool/config_setColorTransformAccelerated 0x12 0xffffffff; cmd overlay enable --user 0 com.android.shell:renk');
-  const gray = async () => /Global saturation:\s+Is activated: (true|false)/.exec(await shell('dumpsys color_display'))?.[1];
-  await until('renk servisi okunmalı', async () => (await gray()) === 'false');
-
-  const [hour, minute] = (await shell('date +%H:%M')).trim().split(':').map(Number);
-  const now = hour * 60 + minute;
-  await manager.policy({ grayHours: { startMinute: (now + 1380) % 1440, endMinute: (now + 60) % 1440 } });
-  await until('ekran grileşmeli', async () => (await gray()) === 'true');
-  await manager.policy({});
-  await until('renkler dönmeli', async () => (await gray()) === 'false');
-});
-
 test('anlik kilit telefon yeniden baslayinca surer', async () => {
   const id = await manager.lock();
   await until('kilit telefona ulaşmalı', async () => (await manager.status()).ack?.lock === id);
   await until('Chrome kilitlenmeli', () => isSuspended(CHROME));
+  await adb('root');
+  await adb('wait-for-device');
+  await shell('cmd overlay fabricate --target android --name renk android:bool/config_setColorTransformAccelerated 0x12 0xffffffff; cmd overlay enable --user 0 com.android.shell:renk');
+  await sleep(5);
   await adb('reboot');
   await sleep(15);
   await adb('wait-for-device');
@@ -235,6 +220,24 @@ test('anlik kilit telefon yeniden baslayinca surer', async () => {
     return (await front()).includes('LockActivity');
   }, 90);
   await doesNotOpen(MAPS);
+});
+
+test('renksiz ekran saatinde Android ekrani grilestirir, saat bitince renkleri geri getirir', async (context) => {
+  // Emülatörün ekranı renk ayarlarını göstermez, o yüzden piksellere değil Android'in renk servisine bakılır.
+  // Servis bu ayarı yalnızca destekleyen telefonlarda yazar; emülatör destekliyormuş gibi gösterilir.
+  const gray = async () => /Global saturation:\s+Is activated: (true|false)/.exec(await shell('dumpsys color_display'))?.[1];
+  context.diagnostic(await shell('cmd overlay lookup android android:bool/config_setColorTransformAccelerated; cmd overlay list | grep renk; dumpsys color_display | head -8'));
+  await save('sf-renkli', 'dumpsys SurfaceFlinger');
+  const [hour, minute] = (await shell('date +%H:%M')).trim().split(':').map(Number);
+  const now = hour * 60 + minute;
+  await manager.policy({ grayHours: { startMinute: (now + 1380) % 1440, endMinute: (now + 60) % 1440 } });
+  await sleep(8);
+  await save('sf-gri', 'dumpsys SurfaceFlinger');
+  await save('zen', 'dumpsys notification');
+  context.diagnostic(await shell('dumpsys color_display | head -8'));
+  await until('ekran grileşmeli', async () => (await gray()) === 'true');
+  await manager.policy({});
+  await until('renkler dönmeli', async () => (await gray()) === 'false');
 });
 
 test('normal ADB cikisi kilitliyken her seyi acar ve yoneticiye haber verir', async () => {

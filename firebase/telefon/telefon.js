@@ -124,6 +124,11 @@ export async function scrollAndTap(match) {
   assert.fail(`ekranda bulunamadı: ${match}. Görünenler: ${(await screen()).map((it) => it.label).filter(Boolean).join(' | ')}`);
 }
 
+export async function save(name, command) {
+  mkdirSync(OUTPUT, { recursive: true });
+  writeFileSync(`${OUTPUT}${name}.txt`, await shell(command));
+}
+
 /** Bir test düştüğünde ne olduğunu anlamak için. */
 export async function record(name) {
   mkdirSync(OUTPUT, { recursive: true });

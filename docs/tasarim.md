@@ -225,9 +225,19 @@ Kimin neyi yazabildiği `firebase/firestore.rules` içindedir ve testlidir. Uygu
 
 ## Ne denendi
 
-Her gönderimde GitHub Actions'da çalışan birim testleri: kural motoru (`core`), telefonda saklanan durum, yetkiler ve komutların okunması (`app`), Firestore güvenlik kuralları (`firebase`). Kurallara eklenen her alanın değişiklik geçmişinde anlatıldığı da sınanır.
+Her gönderimde GitHub Actions'da çalışan birim testleri: kural motoru (`core`), telefonda saklanan durum, yetkiler ve komutların okunması (`app`), adımla süre kazanma (`app`, taklit sayaçla), Firestore güvenlik kuralları (`firebase`). Kurallara eklenen her alanın değişiklik geçmişinde anlatıldığı da sınanır.
 
-Android 15 emülatöründe, yerel Firebase emülatörüyle:
+**Her gönderimde, kendiliğinden** (`firebase/telefon/`): GitHub Actions içinde Telefon, Mesajlar, Haritalar, Ayarlar ve Chrome bulunan bir Android 15 emülatörü açar, uygulamayı `telefon.sh` ile kurar, yönetici telefonunun yerine geçer ve şunları sınar:
+
+- Eşleşme; anlık kilidin Android yeniden başlayınca sürmesi
+- Toplam süre dolunca ve anlık kilitte: arama yapma, gelen aramayı açma, SMS alma ve gönderme. Kapalı uygulamanın açılmaması
+- Uygulamanın kaldırılamaması: kaldırma isteği reddedilir, Ayarlar'daki "Kaldır" ve "Durmaya zorla" düğmeleri kapalıdır
+- Gerçek Chrome'da engellenen site, izin listesi ve Google güvenli arama
+- Yetişkin filtresinin Cloudflare'e bağlanması, deneme sitesinin açılmaması, kişinin DNS ayarını değiştirememesi
+- Renksiz ekran saatinde Android'in renk servisinin griye geçmesi ve saat bitince dönmesi
+- Kilitliyken normal ve acil ADB çıkışı, yöneticiye giden haber, sonrasında uygulamanın kaldırılabilmesi
+
+**Elle**, Android 15 emülatöründe, yerel Firebase emülatörüyle:
 
 - Eşleşme, kuralların iletilmesi, karşılıklı kullanım (aynı telefon hem denetlenen hem yönetici)
 - Uygulama, grup ve toplam süre sınırı, tüm telefona saat kilidi, süre dolunca kilit ekranı
@@ -262,15 +272,12 @@ Android 15 emülatöründe, yerel Firebase emülatörüyle:
 - Veritabanında okunamayan bir kilit kaydı: telefon kilitli kalmıyor, yanındaki diğer komutlar işliyor
 - Yöneticiye giden uyarılar: ADB çıkışı, kullanım erişimi kapatıldı, haber alınamıyor, pil azaldı, SIM değişti, telefon kapandı
 
-Kullanılan emülatör imajında Ayarlar uygulaması ve telefon çevirici yoktu. Kilitli uygulamaya dokununca çıkan Android penceresi, arama ve SMS'in açık kalması ve kaldırma engeli gerçek telefonda ayrıca denenmelidir.
+Emülatörde olmayan parçalar:
 
-Renksiz ekranın kuralı emülatörde etkinleşiyor, ama emülatör ekranı renksiz gösteremiyor; görüntüsü gerçek telefonda denenmelidir.
+- **Adım sayacı** taklit edilir (`StepEarningTest`): adım gelince sürenin açılması ve günlük tavan, uygulamanın kendi döngüsüyle sınanır. Telefonun adımı ne kadar doğru saydığı gerçek telefonda görülür.
+- **Gri görüntü:** emülatörün ekranı renk ayarlarını göstermez, Android'e doğrudan verilen gri ayarını bile. Rengin gerçekten gittiği gerçek telefonda görülür.
 
-Emülatörde adım sayacı yoktur; adımla süre kazanma yalnızca birim testleriyle sınandı, gerçek telefonda denenmelidir.
-
-Emülatörün dış ağı ve Chrome'u olmadığı için yetişkin filtresinin sunucuya bağlanması ve kuralların Android'deki Chrome'da uygulanması da gerçek telefonda denenmelidir.
-
-Gerçek bir telefonda ve gerçek Firebase projesinde henüz denenmedi.
+Gerçek bir telefonda ve gerçek Firebase projesinde henüz denenmedi. Üreticilerin (Samsung, Xiaomi) eklediği farklar ancak orada ortaya çıkar.
 
 ## Bilinen sınırlar
 
