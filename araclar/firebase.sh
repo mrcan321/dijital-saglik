@@ -51,7 +51,7 @@ else
         firebase projects:addfirebase "$proje" --non-interactive || {
         echo "Proje açılamadı. Bu hesapla ilk projense iki sayfada da şartları kabul et, sonra komutu yeniden çalıştır:" >&2
         echo "  https://console.cloud.google.com" >&2
-        echo "  https://console.firebase.google.com" >&2
+        echo "  https://console.firebase.google.com/?forceCheckTos=true" >&2
         exit 1
     }
 fi
