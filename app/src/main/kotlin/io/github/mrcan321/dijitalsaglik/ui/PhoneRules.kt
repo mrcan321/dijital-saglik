@@ -39,6 +39,7 @@ import io.github.mrcan321.dijitalsaglik.core.formatHours
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
 import io.github.mrcan321.dijitalsaglik.core.shortDayName
 import io.github.mrcan321.dijitalsaglik.core.with
+import io.github.mrcan321.dijitalsaglik.core.withoutOwnerRules
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
 import java.time.Instant
 import java.time.LocalDate
@@ -63,7 +64,7 @@ internal fun TemplateSection(policy: Policy, label: (String) -> String, onChange
         }
     }
     chosen?.let { template ->
-        val result = policy.with(template)
+        val result = policy.with(template).let { if (BuildConfig.PLAY) it.withoutOwnerRules() else it }
         val changes = describePolicyChanges(policy, result, label)
         AlertDialog(
             onDismissRequest = { chosen = null },

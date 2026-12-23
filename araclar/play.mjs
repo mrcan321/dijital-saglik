@@ -3,10 +3,13 @@
 //
 //   PLAY_TOKEN=... node araclar/play.mjs durum                bağlantıyı dener, kanallardaki sürümleri yazar
 //   PLAY_TOKEN=... node araclar/play.mjs yukle PAKET KANAL    imzalı .aab dosyasını kanala koyar (iç test: internal)
+//   PLAY_TOKEN=... node araclar/play.mjs magaza [KLASÖR]      mağaza sayfasını magaza/ klasöründeki metin ve görsellerle değiştirir
 //
 // Kayıtlar herkese açık olduğu için iletişim bilgisi veya test kullanıcısı yazılmaz.
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 
+const LANGUAGE = 'tr-TR';
 const PACKAGE = 'io.github.mrcan321.dijitalsaglik.ebeveyn';
 const HOST = process.env.PLAY_API ?? 'https://androidpublisher.googleapis.com';
 const APP = `androidpublisher/v3/applications/${PACKAGE}`;
@@ -43,26 +46,29 @@ async function lookAround(work) {
   }
 }
 
-/** Paketi [track] kanalına koyar ve yayınlar. Yarıda kalırsa taslak silinir, Play'deki sürüm değişmez. */
-async function publish(bundle, track, status) {
+/** [work] bitince değişiklikler Play'e işlenir. Yarıda kalırsa taslak silinir, Play'de hiçbir şey değişmez. */
+async function change(work) {
   const { id } = await call('POST', `${APP}/edits`);
   const edit = `${APP}/edits/${id}`;
   try {
-    const { versionCode } = await call('POST', `upload/${edit}/bundles?uploadType=media`, {
-      body: bundle,
-      headers: { 'content-type': 'application/octet-stream' },
-    });
-    await call('PUT', `${edit}/tracks/${track}`, {
-      body: JSON.stringify({ track, releases: [{ versionCodes: [`${versionCode}`], status }] }),
-      headers: { 'content-type': 'application/json' },
-    });
+    const result = await work(edit);
     await call('POST', `${edit}:commit`);
-    return versionCode;
+    return result;
   } catch (e) {
     await call('DELETE', edit).catch(() => {});
     throw e;
   }
 }
+
+const put = (path, body) => call('PUT', path, { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+const upload = (path, body, type) => call('POST', `upload/${path}?uploadType=media`, { body, headers: { 'content-type': type } });
+
+/** Paketi [track] kanalına koyar ve yayınlar. */
+const publish = (bundle, track, status) => change(async (edit) => {
+  const { versionCode } = await upload(`${edit}/bundles`, bundle, 'application/octet-stream');
+  await put(`${edit}/tracks/${track}`, { track, releases: [{ versionCodes: [`${versionCode}`], status }] });
+  return versionCode;
+});
 
 const HELP = {
   401: 'Kimlik kabul edilmedi. Google Cloud tarafı eksik olabilir: araclar/play-erisim.sh yeniden çalıştırılabilir.',
@@ -92,10 +98,30 @@ const commands = {
       console.log('Uygulamanın ilk kurulumu bitmediği için Google yayını Play Console\'da elle başlatmanı istiyor.');
     }
   },
+
+  async magaza(folder = fileURLToPath(new URL('../magaza', import.meta.url))) {
+    const text = async (name) => (await readFile(`${folder}/${name}.txt`, 'utf8')).trim();
+    const listing = { language: LANGUAGE, title: await text('baslik'), shortDescription: await text('kisa'), fullDescription: await text('uzun') };
+    const files = (await readdir(`${folder}/gorseller`)).sort();
+    const images = {
+      icon: ['simge.png'],
+      featureGraphic: ['kapak.png'],
+      phoneScreenshots: files.filter((it) => /^ekran-\d+\.png$/.test(it)),
+    };
+    await change(async (edit) => {
+      const page = `${edit}/listings/${LANGUAGE}`;
+      await put(page, listing);
+      for (const [type, names] of Object.entries(images)) {
+        await call('DELETE', `${page}/${type}`);
+        for (const name of names) await upload(`${page}/${type}`, await readFile(`${folder}/gorseller/${name}`), 'image/png');
+      }
+    });
+    console.log(`Mağaza sayfası güncellendi: ${listing.title}, ${images.phoneScreenshots.length} ekran görüntüsü`);
+  },
 };
 
 function usage() {
-  console.error('Kullanım: PLAY_TOKEN=... node araclar/play.mjs durum | yukle PAKET KANAL');
+  console.error('Kullanım: PLAY_TOKEN=... node araclar/play.mjs durum | yukle PAKET KANAL | magaza [KLASÖR]');
   process.exit(2);
 }
 

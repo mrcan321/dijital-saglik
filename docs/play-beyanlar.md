@@ -1,0 +1,111 @@
+# Play Console beyanları: hazır cevaplar
+
+Play Console'da **Uygulama içeriği** (App content) sayfasındaki formlara yazılacak cevaplar. Uygulamanın bugünkü davranışına göre yazıldı; yeni bir veri veya izin eklenirse burası ve [gizlilik politikası](gizlilik.md) birlikte değişir. Formları ve yasal beyanları yalnızca hesap sahibi gönderebilir. Menü adları konsolun diline göre değişebilir.
+
+## Mağaza ayarları
+
+| Alan | Cevap |
+|---|---|
+| Uygulama türü | Uygulama |
+| Kategori | Ebeveynlik (Parenting) |
+| İletişim e-postası | Kendi yazacağın adres. Mağazada herkese görünür, silme istekleri de buraya gelir. |
+| Gizlilik politikası | `https://github.com/mrcan321/dijital-saglik/blob/main/docs/gizlilik.md` |
+
+## Reklamlar
+
+Hayır, uygulamada reklam yok.
+
+## Uygulamaya erişim (App access)
+
+"Bütün işlevler özel erişim olmadan kullanılabilir" seçeneğini **seçme**: ekranların çoğu iki telefon eşleşince açılır. Kısıtlı erişimi seç, kullanıcı adı ve şifreyi boş bırak (alan zorunluysa `yok` yaz) ve şunu yapıştır:
+
+> No account or password is needed. The app needs two Android phones (Android 12+), or two emulators.
+> 1. Phone A (child): open the app, tap "Çocuk" (Child). Tap "İzni aç", read the disclosure, tap "Kabul ediyorum" and turn on "Dijital Sağlık" in Accessibility settings. Then allow usage access. Tap "Kabul ediyorum, kod oluştur". An 8-character code appears.
+> 2. Phone B (parent): open the app, tap "Ebeveyn" (Parent), confirm you are the parent or guardian. Tap "Telefon ekle", type the code and any name, tap "Eşleş".
+> 3. On phone B open the child's phone in the list. You can lock the phone, set limits and see usage. Example: "Kurallar" > "Kuralları düzenle", set a 0 minute daily limit for an app, save, then open that app on phone A: the lock screen appears instead.
+
+## İçerik derecelendirmesi
+
+| Soru | Cevap |
+|---|---|
+| Kategori | Diğer uygulama türleri (yardımcı uygulama) |
+| Şiddet, cinsellik, küfür, uyuşturucu, kumar | Hayır |
+| Kullanıcılar birbiriyle iletişim kurabiliyor mu? | **Evet.** Yalnızca eşleşmiş ebeveyn ve çocuk mesajlaşır. Yabancılarla iletişim yoktur. |
+| Kullanıcının konumu başka kullanıcılarla paylaşılıyor mu? | **Evet.** Yalnızca ebeveyn açarsa, yalnızca eşleşmiş ebeveynle. |
+| Dijital ürün satışı | Hayır |
+
+## Hedef kitle
+
+**Bu cevap uygulamanın gerçeğiyle aynı olmalı ve henüz karar verilmedi.** Google yalnızca [gerçekten kendisi için tasarlanan](https://support.google.com/googleplay/android-developer/answer/9867159) grupların seçilmesini istiyor. Uygulamada şu an "12 yaş altı" şablonu var; bu haliyle "13 ve üstü" demek doğru olmaz.
+
+| | 13 yaş ve üstü | 13 yaş altı da |
+|---|---|---|
+| Formda | 13-15, 16-17, 18 ve üstü | Küçük yaş grupları da |
+| Uygulamada değişecek | "12 yaş altı" şablonu çıkar; mağaza metni ve ilk ekran "13-17 yaş" der | Çocuğun telefonundan Wi-Fi adı gönderilmez, yani Wi-Fi'ya bağlı yer kuralı çıkar; mesajlaşmadan önce çocuğa güvenlik hatırlatması gösterilir |
+| İnceleme | Genel kurallar | Ayrıca [Aile politikası](https://support.google.com/googleplay/android-developer/answer/9893335): bütün SDK'lar çocuklara uygun olmalı, veri formları ona göre incelenir |
+
+- "Yetişkin olmayanların erişimini kısıtla" (Restrict Minor Access) seçeneğini **açma**. Açılırsa 18 yaşından küçüklerin hesabı uygulamayı indiremez, yani çocuğun telefonuna kurulamaz.
+- Google'ın bu sayfalarında ebeveyn denetimi uygulamaları için ayrı bir kural yok.
+
+"Mağaza sayfası istemeden çocukların ilgisini çekebilir mi?" sorusuna **Hayır**.
+
+## Veri güvenliği
+
+- Uygulama kullanıcı verisi topluyor mu? **Evet.**
+- Aktarımda şifreleniyor mu? **Evet.**
+- Hesap oluşturma: uygulamada **hesap yok**.
+- Kullanıcı silme isteyebiliyor mu? **Evet**, uygulamadan ve e-postayla. Bağlantı olarak gizlilik politikasını ver.
+- Hiçbir tür "paylaşılıyor" değildir: Google Firebase veriyi bizim adımıza işler, Google bunu paylaşım saymıyor ([tanım](https://support.google.com/googleplay/android-developer/answer/10787469)). Ebeveyne aktarım, uygulamanın kullanıcı isteğiyle yaptığı işin kendisidir.
+
+| Veri türü | Toplanıyor | Zorunlu mu | Amaç |
+|---|---|---|---|
+| Konum: yaklaşık ve kesin | Evet | İsteğe bağlı | Uygulama işlevi |
+| Kişisel bilgiler: ad (yazılan takma ad) | Evet | Zorunlu | Uygulama işlevi |
+| Mesajlar: diğer uygulama içi mesajlar | Evet | İsteğe bağlı | Uygulama işlevi |
+| Fotoğraflar (görev fotoğrafı) | Evet | İsteğe bağlı | Uygulama işlevi |
+| Uygulama etkinliği: yüklü uygulamalar | Evet | Zorunlu | Uygulama işlevi |
+| Uygulama etkinliği: diğer işlemler (uygulama süreleri, açma sayıları) | Evet | Zorunlu | Uygulama işlevi |
+| Uygulama etkinliği: kullanıcının oluşturduğu diğer içerik (istek sebepleri, kural adları) | Evet | İsteğe bağlı | Uygulama işlevi |
+| Cihaz veya diğer kimlikler (Firebase kurulum kimliği, rastgele kullanıcı kimliği) | Evet | Zorunlu | Uygulama işlevi |
+
+Hiçbirinde "geçici olarak işleniyor" seçilmez. Sağlık ve form bilgisi seçilmez: Play sürümü adım saymaz.
+
+## Diğer beyanlar
+
+| Form | Cevap |
+|---|---|
+| Reklam kimliği | Kullanılmıyor |
+| Devlet uygulaması | Hayır |
+| Finansal özellikler | Hiçbiri |
+| Sağlık uygulamaları | Hiçbir sağlık özelliği yok. Adındaki "sağlık", ekran süresi alışkanlığını anlatır. |
+| Haber uygulaması | Hayır |
+
+## Erişilebilirlik hizmeti beyanı
+
+- Erişilebilirlik aracı mı (`isAccessibilityTool`)? **Hayır.**
+- Kullanım amacı: ebeveyn denetimi.
+
+> The app is a parental control tool. On the child's phone it uses the AccessibilityService API only to detect that an app which the parent has blocked, or whose time limit is used up, has come to the foreground, and to show the app's own lock screen in its place. It listens only to TYPE_WINDOW_STATE_CHANGED and reads the package and activity name. canRetrieveWindowContent is false, so it cannot read screen content, typed text or passwords. It performs no actions in other apps. No data obtained through this API leaves the device. Before the permission is requested, a separate dialog explains this use and requires an affirmative tap ("Kabul ediyorum"). The permission can be turned off at any time; the parent is then notified.
+
+**Video (yaklaşık 40 saniye):**
+1. Çocuğun telefonunda uygulamayı aç, **İzni aç**'a dokun. Açıklama penceresi okunacak kadar ekranda kalsın.
+2. **Kabul ediyorum**'a dokun, ayarlardan izni aç. Uygulama kendiliğinden geri gelir.
+3. Ebeveyn telefonunda bir uygulamaya 0 dakika sınır koy ve kaydet.
+4. Çocuğun telefonunda o uygulamayı aç: yerine kilit ekranı gelir. Sınırı olmayan başka bir uygulamanın açıldığını da göster.
+
+## Arka planda konum beyanı
+
+> Core feature: family safety. When the parent turns on location for the child's phone and it is accepted on that phone, the parent can see the child's last location and the last 7 days of routes, get arrival and departure alerts for places such as school, apply rules by place, and receive an SOS with live location. These must work while the app is closed, because the child is not using the app when arriving at school or going home. Location is off by default. A prominent disclosure is shown before the permission request, and data is visible only to the paired parent.
+
+**Video (en çok 30 saniye):**
+1. Ebeveyn telefonunda konumu aç.
+2. Çocuğun telefonunda çıkan açıklamayı ve ardından **Her zaman izin ver** adımını göster.
+3. Uygulamayı kapat, ebeveyn telefonunda haritadaki son konumu göster.
+
+## Ön plan hizmeti beyanı (special use)
+
+> While supervision is active on the child's phone, a foreground service keeps the time counters running, applies limits and schedules at the exact minute, and receives lock, unlock and extra-time commands from the parent. If it were deferred or stopped, limits would not be enforced on time and the parent's lock command would arrive late. The user always sees an ongoing notification. On the parent's phone the same service, if the parent keeps it on, delivers the child's requests and SOS immediately.
+
+**Video:** kilit komutunu gösteren kısa bir çekim. Ebeveyn telefonunda **Hemen kilitle**'ye dokun, çocuğun telefonunda kilit ekranını ve sürekli duran bildirimi göster.
+
+Üç videoyu YouTube'a "liste dışı" yükleyip bağlantılarını formlara yapıştır. Videolarda gerçek bir çocuğun adı, konumu veya mesajları görünmesin.

@@ -1,0 +1,42 @@
+Dijital Sağlık: Ebeveyn, 18 yaşından küçük çocuğunun telefon kullanımını kendi telefonundan sınırlaman için bir ebeveyn denetimi uygulamasıdır. Uygulamayı iki telefona da kurar, çocuğun telefonunda çıkan kodla eşleştirirsin.
+
+ÇOCUĞUN BİLİR
+Uygulama gizli çalışmaz. Çocuğun telefonunda sürekli bir bildirim durur; çocuk kalan sürelerini, kurallarını ve senin neleri gördüğünü her zaman görür. Bir yetişkini takip etmek için kullanılamaz.
+
+SÜRE KURALLARI
+• Uygulama başına günlük süre veya günde kaç kez açılabileceği
+• Sosyal medya, oyun gibi gruplara ortak süre
+• Günlük toplam ekran süresi
+• Gece ve ders saatlerinde kilit
+• Her gün için ayrı ayar, süreleri sıfırlama saatini sen seçersin
+• Aralıksız kullanımda zorunlu mola
+
+Süre dolunca uygulamanın yerine kilit ekranı gelir. Arama ve SMS açık kalır.
+
+UZAKTAN YÖNETİM
+• Telefonu hemen veya 2 dakika sonra kilitle, istersen not ekle
+• Tek bir uygulamayı kapat
+• Kendiliğinden ek süre ver
+• Sessizdeki telefonu çaldır
+• İnternet yoksa kodla aç
+• Kısa mesajlaş
+
+ÇOCUĞUN SÖZÜ VAR
+Çocuk sebebini yazarak ek süre isteyebilir, kural değişikliği önerebilir, yeni yüklediği uygulama için onay ister. Görev yaparak veya soru çözerek süre kazanabilir; hangisinin açık olacağına sen karar verirsin.
+
+ÖZETLER
+Günlük, haftalık ve aylık kullanım: hangi uygulama ne kadar, kaç kez ve hangi saatlerde açıldı. Özetten doğrudan sınır koyabilirsin.
+
+KONUM (İSTEĞE BAĞLI)
+Sen açarsan ve telefonda kabul edilirse son konum, 7 günlük rota, okula vardı veya evden çıktı bildirimi, yere göre kural ve acil durum düğmesi.
+
+İZİNLER HAKKINDA
+• Erişilebilirlik izni: Çocuğun telefonunda, süresi dolan veya kapattığın uygulama açılınca yerine kilit ekranını göstermek için kullanılır. Yalnızca hangi uygulamanın öne geldiğine bakar; ekrandaki yazıları, yazılanları ve şifreleri okuyamaz.
+• Kullanım erişimi: Süreleri saymak ve özet göstermek için kullanılır.
+• Arka planda konum: Yalnızca konumu açarsan, uygulama kapalıyken de son konumu, rotayı ve yer kurallarını sağlamak için kullanılır.
+• Ayar kilidi: Açarsan çocuğun telefonunda ayarlar ve uygulama kaldırma ekranı kapanır, böylece bu uygulama senin iznin olmadan kaldırılamaz. Başta kapalıdır. Denetimi bitirdiğinde bütün kısıtlamalar kalkar.
+
+BİLMEN GEREKENLER
+• İki telefonda da Android 12 veya üstü gerekir.
+• İzinleri kapatan veya telefonu güvenli modda açan biri kilidi aşabilir. Uygulama sana haber verir ama bunu engelleyemez.
+• Reklam ve uygulama içi satın alma yoktur. Veriler satılmaz. Denetim bitince bütün kayıtları uygulamadan silebilirsin.

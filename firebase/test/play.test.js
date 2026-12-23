@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import http from 'node:http';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -105,4 +105,54 @@ test('yukle: kanal yazılmazsa hiçbir şey göndermez', async () => {
   const { code, calls } = await play(uploading, 'yukle', BUNDLE);
   assert.equal(code, 2);
   assert.deepEqual(calls, []);
+});
+
+test('magaza: metinleri ve görselleri sırayla değiştirir', async () => {
+  const store = join(folder, 'magaza');
+  mkdirSync(join(store, 'gorseller'), { recursive: true });
+  for (const [name, text] of Object.entries({ baslik: 'Ad\n', kisa: 'Kısa\n', uzun: 'Uzun\nmetin\n' })) writeFileSync(join(store, `${name}.txt`), text);
+  for (const name of ['simge', 'kapak', 'ekran-2', 'ekran-1']) writeFileSync(join(store, 'gorseller', `${name}.png`), name);
+  const page = `${EDIT}/listings/tr-TR`;
+  const seen = [];
+  const answers = { ...uploading, [`PUT ${page}`]: [200, {}] };
+  for (const type of ['icon', 'featureGraphic', 'phoneScreenshots']) {
+    const name = `POST /upload${page}/${type}?uploadType=media`;
+    answers[`DELETE ${page}/${type}`] = () => [200, seen.push(`${type} silindi`) && {}];
+    answers[name] = (bodies) => [200, seen.push(`${type} ${bodies[name]}`) && {}];
+  }
+  const { code, bodies, calls } = await play(answers, 'magaza', store);
+  assert.equal(code, 0);
+  assert.deepEqual(JSON.parse(bodies[`PUT ${page}`]), { language: 'tr-TR', title: 'Ad', shortDescription: 'Kısa', fullDescription: 'Uzun\nmetin' });
+  assert.deepEqual(seen, [
+    'icon silindi', 'icon simge', 'featureGraphic silindi', 'featureGraphic kapak',
+    'phoneScreenshots silindi', 'phoneScreenshots ekran-1', 'phoneScreenshots ekran-2',
+  ]);
+  assert.equal(calls.at(-1), `POST ${EDIT}:commit`);
+});
+
+test("magaza/ klasörü Google'ın sınırlarına uyar", () => {
+  const store = fileURLToPath(new URL('../../magaza', import.meta.url));
+  for (const [name, limit] of [['baslik', 30], ['kisa', 80], ['uzun', 4000]]) {
+    const { length } = readFileSync(join(store, `${name}.txt`), 'utf8').trim();
+    assert.ok(length > 0 && length <= limit, `${name}: ${length} harf, en çok ${limit}`);
+  }
+  // Yalnızca aile sürümünde olan özellikler mağazada anlatılmamalı.
+  assert.doesNotMatch(readFileSync(join(store, 'uzun.txt'), 'utf8'), /adım|kamera|site|VPN|interneti (kes|durdur)|ana ekrandan gizle/i);
+  // PNG başlığı: genişlik, yükseklik ve renk türü (2: saydamlıksız, 6: saydamlıklı).
+  const look = (name) => {
+    const png = readFileSync(join(store, 'gorseller', name));
+    return { width: png.readUInt32BE(16), height: png.readUInt32BE(20), color: png[25], size: png.length };
+  };
+  const icon = look('simge.png');
+  assert.deepEqual([icon.width, icon.height, icon.color], [512, 512, 6]);
+  assert.ok(icon.size <= 1 << 20);
+  const cover = look('kapak.png');
+  assert.deepEqual([cover.width, cover.height, cover.color], [1024, 500, 2]);
+  const shots = readdirSync(join(store, 'gorseller')).filter((it) => it.startsWith('ekran-'));
+  assert.ok(shots.length >= 4 && shots.length <= 8, `${shots.length} ekran görüntüsü`);
+  for (const name of shots) {
+    const { width, height, color, size } = look(name);
+    assert.deepEqual([width, height, color], [1080, 1920, 2], name);
+    assert.ok(size <= 8 << 20, name);
+  }
 });

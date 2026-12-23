@@ -27,8 +27,6 @@ Hiçbiri, telefonda eşleşme metni kabul edilmeden ve ilgili izin açılmadan t
 | Olaylar: iznin kapatılması, pilin bitmesi, telefonun kapanması, bir yere varma veya ayrılma, acil durum çağrısı | Ebeveyne haber vermek | 90 gün |
 | Telefona verilen ad, uygulama sürümü, son bağlantı zamanı | Telefonu tanımak, haber alınamadığını göstermek | Denetim sürdükçe |
 
-Adım sayısı yalnızca ebeveyn "adım atarak süre kazan" kuralını açarsa okunur ve telefonda kalır; sunucuya yalnızca kazanılan süre gider.
-
 **Toplanmayanlar:** başkalarıyla mesajlar, aramalar, rehber, ekran görüntüsü, girilen siteler, yazılanlar ve şifreler.
 
 ### Erişilebilirlik izni

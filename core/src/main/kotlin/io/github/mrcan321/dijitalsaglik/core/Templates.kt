@@ -5,7 +5,7 @@ package io.github.mrcan321.dijitalsaglik.core
  * kilitleri, yerler ve uygulama seçimleri kalır. Başka şablona geçince öncekinin saat kilitleri silinir.
  */
 enum class Template(val title: String, val hint: String) {
-    CHILD("12 yaş altı", "Kısa süreler, erken gece kilidi, sosyal medya kapalı, site filtresi açık."),
+    CHILD("12 yaş altı", "Kısa süreler, erken gece kilidi, sosyal medya kapalı."),
     TEEN("Ergen", "Orta süreler, 23.00'te gece kilidi, sosyal medya ve oyun sınırlı."),
     EXAM("Sınav haftası", "Oyun kapalı, sosyal medya 20 dakika, akşam ders saati."),
 }

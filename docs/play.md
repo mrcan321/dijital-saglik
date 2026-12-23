@@ -27,7 +27,14 @@ Aynı projeden çıkan ayrı bir uygulama. Aile sürümü ([README](../README.md
 
 **Bu sürümde olmayanlar:** interneti durdurma, site listesi ve filtreler, VPN engeli, kamerayı ve yüklemeyi kapatma, simge gizleme, SIM uyarısı, SMS ve ADB komutları. Yeni yüklenen uygulama yine onaya kadar kilitlidir.
 
-**Bilinen zayıflık:** izinleri kapatan, güvenli modla açan veya telefonu sıfırlayan biri kilidi aşar. Uygulama bunu engelleyemez, ebeveyne haber verir.
+**Bilinen zayıflıklar.** Uygulama bunları engelleyemez:
+
+| Yol | Ne olur |
+|---|---|
+| Erişilebilirlik veya kullanım iznini kapatmak | Kurallar uygulanamaz, ebeveyne haber gider. "Ayar kilidi" açıksa ayarlar da kapalıdır. |
+| Uygulamayı kaldırmak, zorla durdurmak veya verisini silmek | Koruma biter, telefondan haber kesilir ve ebeveyn seçtiği süre sonunda uyarılır. "Ayar kilidi" açıkken ayarlardan ve ana ekrandan kaldırma kapalıdır; Play Store'un kendi kaldırma düğmesi açık kalır. |
+| Güvenli modda açmak, telefonu sıfırlamak | Uygulama çalışmaz, telefondan haber kesilir. |
+| Küçük pencere (resim içinde resim) ve arka planda ses | Video uygulaması zaten küçük penceredeyse kilit onu kapatamaz. |
 
 ## Play Console'a erişim
 
@@ -51,9 +58,9 @@ Aynı projeden çıkan ayrı bir uygulama. Aile sürümü ([README](../README.md
    Herkese açık yayın izni (Release to production) test dönemi bitince eklenir.
 5. Betiğin sonunda yazan iki satır `.github/workflows/play.yml` içindedir. Gizli değiller. Bağlantıyı aynı dosyadaki iş dener.
 
-**Yükleme:** GitHub'daki [Play](https://github.com/mrcan321/dijital-saglik/actions/workflows/play.yml) işi, **Run workflow** ile ve "iç teste yükle" işaretliyken `main`'i derler, imzalar ve iç test kanalına koyar. İşaretsizken yalnızca kanallardaki sürümleri yazar. Google paketi reddederse sebebi işin kaydında yazar, paket de aynı sayfadan indirilebilir.
+**Yükleme:** GitHub'daki [Play](https://github.com/mrcan321/dijital-saglik/actions/workflows/play.yml) işi, **Run workflow** ile başlar. "iç teste yükle" `main`'i derler, imzalar ve iç test kanalına koyar. "mağaza sayfasını güncelle" [`magaza/`](../magaza) klasöründeki metin ve görselleri yükler. "durum" yalnızca kanallardaki sürümleri yazar. Google paketi reddederse sebebi işin kaydında yazar, paket de aynı sayfadan indirilebilir.
 
-Hesap doğrulama, yasal beyanlar, içerik derecelendirme anketi ve üretim başvurusu Play Console'da elle yapılır; cevapları bu belgeye yazılacak.
+Hesap doğrulama, yasal beyanlar, içerik derecelendirme anketi ve üretim başvurusu Play Console'da elle yapılır. Hazır cevaplar: [play-beyanlar.md](play-beyanlar.md).
 
 ## Firebase ve imza
 

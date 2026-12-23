@@ -151,7 +151,9 @@ export async function record(name) {
   mkdirSync(OUTPUT, { recursive: true });
   const { stdout } = await run(ADB, ['exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20, encoding: 'buffer' });
   writeFileSync(`${OUTPUT}${name}.png`, stdout);
-  writeFileSync(`${OUTPUT}${name}.txt`, await shell('dumpsys activity activities | grep -E "Resumed|Hist"; dumpsys notification --noredact | grep -A2 "NotificationRecord("; logcat -d -s DijitalSaglik ActivityTaskManager AndroidRuntime:E | tail -200; logcat -d -t 1500'));
+  const labels = await screen().then((items) => items.map((it) => it.label).join(' | '), (e) => `ekran okunamadı: ${e.message}`);
+  const app = await shell(`P=$(pidof ${APP}); echo "süreç: $P"; [ -n "$P" ] && logcat -d --pid=$(echo $P | cut -d' ' -f1) | tail -80; dumpsys gfxinfo ${APP} | grep -E "Total frames|Pipeline|Janky frames:"`);
+  writeFileSync(`${OUTPUT}${name}.txt`, `ekran: ${labels}\n${app}\n` + await shell('dumpsys activity activities | grep -E "Resumed|Hist"; dumpsys notification --noredact | grep -A2 "NotificationRecord("; logcat -d -s DijitalSaglik ActivityTaskManager AndroidRuntime:E | tail -200; logcat -d -t 1500'));
 }
 
 // --- Chrome ---
