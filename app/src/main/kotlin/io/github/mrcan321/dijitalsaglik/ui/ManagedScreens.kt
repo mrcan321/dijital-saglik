@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -79,15 +80,29 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-/** Firestore dinleyicisini ekran açıkken tutar. İlk cevap gelene kadar `null` döner, [keys] değişince yeniden `null` olur. */
+/** Geri yığınındaki ekranların son verileri; ekran kapanınca silinir. */
+internal val LocalScreenMemory = staticCompositionLocalOf<MutableMap<Any, Any?>> { error("KeepingState dışında") }
+
+/**
+ * Firestore dinleyicisini ekran açıkken tutar. İlk cevap gelene kadar `null` döner, [keys] değişince yeniden `null` olur.
+ * Ekrana geri dönülünce son veriyle başlar; yoksa liste kısa bir an boş kalır ve kaydırma başa dönerdi.
+ * @param name verinin adı; aynı ekranda iki farklı veri aynı adı kullanmamalı
+ */
 @Composable
-internal fun <T> cloudState(app: App, vararg keys: Any, source: (uid: String) -> Flow<T>): T? {
-    val value by produceState<T?>(null, *keys) {
+internal fun <T> cloudState(app: App, name: String, vararg keys: Any, source: (uid: String) -> Flow<T>): T? {
+    val memory = LocalScreenMemory.current
+    val slot = listOf(name, *keys)
+    @Suppress("UNCHECKED_CAST")
+    val known = memory[slot] as T?
+    val value by produceState(known, *keys) {
         // Önceki seçimin verisi yeni seçimin altında görünmesin.
-        value = null
+        value = known
         while (app.cloud.available) {
             try {
-                source(app.cloud.signIn()).collect { value = it }
+                source(app.cloud.signIn()).collect {
+                    memory[slot] = it
+                    value = it
+                }
                 // Dinleyiciler kendiliğinden bitmez. Boş bir akış bitince yeniden başlatmak ana iş parçacığını kilitlerdi.
                 return@produceState
             } catch (e: CancellationException) {
@@ -103,7 +118,7 @@ internal fun <T> cloudState(app: App, vararg keys: Any, source: (uid: String) ->
 /** Kişinin yönettiği ve geçici vekili olduğu telefonlar. Süresi dolan vekillik sunucudan haber beklemeden düşer. */
 @Composable
 internal fun visibleDevices(app: App): List<DeviceDoc>? {
-    val devices = cloudState(app) { app.managerWatcher.devices(it) }
+    val devices = cloudState(app, "telefonlar") { app.managerWatcher.devices(it) }
     val now by produceState(System.currentTimeMillis(), devices) {
         while (true) {
             value = System.currentTimeMillis()
@@ -122,7 +137,7 @@ fun ManagedScreen(app: App, nav: Navigator) {
     val state by app.store.state.collectAsStateWithLifecycle()
     val devices = if (state.isManager) visibleDevices(app) else emptyList()
     val ids = devices.orEmpty().map { it.id }
-    val controls = cloudState(app, ids) {
+    val controls = cloudState(app, "komutlar", ids) {
         combine(ids.map { id -> app.cloud.control(id) }) { all -> ids.zip(all).toMap() }
     }.orEmpty()
 
@@ -325,20 +340,20 @@ fun DeviceScreen(app: App, nav: Navigator, deviceId: String, initialTab: DeviceT
     }
     val group = device?.rulesGroup ?: listOf(deviceId)
     val tabs = DeviceTab.entries.filter { device == null || device.shows(it) }
-    val apps = cloudState(app, group) { app.cloud.apps(group) }.orEmpty()
-    val requests = if (device?.shows(DeviceTab.REQUESTS) == true) cloudState(app, deviceId) { app.cloud.requests(deviceId) }.orEmpty() else emptyList()
-    val policy = cloudState(app, deviceId) { app.cloud.policy(deviceId) }
-    val control = cloudState(app, deviceId) { app.cloud.control(deviceId) }
+    val apps = cloudState(app, "uygulamalar", group) { app.cloud.apps(group) }.orEmpty()
+    val requests = if (device?.shows(DeviceTab.REQUESTS) == true) cloudState(app, "istekler", deviceId) { app.cloud.requests(deviceId) }.orEmpty() else emptyList()
+    val policy = cloudState(app, "kurallar", deviceId) { app.cloud.policy(deviceId) }
+    val control = cloudState(app, "komutlar", deviceId) { app.cloud.control(deviceId) }
     val labels = apps.associate { it.packageName to it.label }
     val pending = requests.filter { it.status == RequestStatus.PENDING && device?.can(it.kind.power) == true }
     var chosenTab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
     val tab = chosenTab.takeIf { it in tabs } ?: DeviceTab.CONTROL
     var confirmRelease by remember { mutableStateOf(false) }
-    var view by remember { mutableStateOf(ActivityView()) }
+    var view by rememberSaveable(stateSaver = ActivityView.Saver) { mutableStateOf(ActivityView()) }
     // Yalnızca sekme açılınca okunur; iki aylık rapor her girişte indirilmesin.
     val measured = view.device?.let(::listOf) ?: group
     val usage = if (tab == DeviceTab.USAGE && device != null) {
-        cloudState(app, measured, view.daysNeeded) { app.cloud.usage(measured, view.daysNeeded) }
+        cloudState(app, "kullanım", measured, view.daysNeeded) { app.cloud.usage(measured, view.daysNeeded) }
     } else {
         null
     }
@@ -540,8 +555,8 @@ fun EditRulesScreen(app: App, nav: Navigator, deviceId: String) {
     val scope = rememberCoroutineScope()
     val device = visibleDevice(app, deviceId)
     val group = device?.rulesGroup ?: listOf(deviceId)
-    val saved = cloudState(app, deviceId) { app.cloud.policy(deviceId) }
-    val apps: List<InstalledApp> = cloudState(app, group) { app.cloud.apps(group) }.orEmpty()
+    val saved = cloudState(app, "kurallar", deviceId) { app.cloud.policy(deviceId) }
+    val apps: List<InstalledApp> = cloudState(app, "uygulamalar", group) { app.cloud.apps(group) }.orEmpty()
     var draftJson by rememberSaveable { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }

@@ -22,6 +22,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +35,7 @@ import io.github.mrcan321.dijitalsaglik.cloud.DeviceDoc
 import io.github.mrcan321.dijitalsaglik.core.ActivityPeriod
 import io.github.mrcan321.dijitalsaglik.core.ActivitySummary
 import io.github.mrcan321.dijitalsaglik.core.AppActivity
+import io.github.mrcan321.dijitalsaglik.core.CoreJson
 import io.github.mrcan321.dijitalsaglik.core.Highlight
 import io.github.mrcan321.dijitalsaglik.core.MILLIS_PER_MINUTE
 import io.github.mrcan321.dijitalsaglik.core.Policy
@@ -66,6 +69,13 @@ data class ActivityView(
 
     /** Karşılaştırma için önceki dönem de gerekir; gün ve hafta arasında geçerken yeniden yüklenmesin diye en az iki ay. */
     val daysNeeded: Long get() = maxOf(62L, (back + 2L) * period.days + 2)
+
+    companion object {
+        val Saver = Saver<ActivityView, String>(
+            save = { CoreJson.encodeToString(serializer(), it) },
+            restore = { CoreJson.decodeFromString(serializer(), it) },
+        )
+    }
 }
 
 /** Raporlar ve bugünün tarihi. Sıfırlama saatinden önce gün hâlâ dündür. */
@@ -283,18 +293,18 @@ private fun DayColumns(
 /** Tek uygulamanın ayrıntısı. Yönetici buradan doğrudan sınır koyar. */
 @Composable
 fun AppActivityScreen(app: App, nav: Navigator, deviceId: String?, packageName: String, initial: ActivityView) {
-    var view by remember { mutableStateOf(initial) }
+    var view by rememberSaveable(stateSaver = ActivityView.Saver) { mutableStateOf(initial) }
     val own by app.store.state.collectAsStateWithLifecycle()
     val device = deviceId?.let { visibleDevice(app, it) }
     val siblings = if (deviceId == null) own.siblings.keys.toList() else device?.rulesGroup.orEmpty()
-    val reports = cloudState(app, siblings, view.device.orEmpty(), view.daysNeeded) { uid ->
+    val reports = cloudState(app, "kullanım", siblings, view.device.orEmpty(), view.daysNeeded) { uid ->
         app.cloud.usage(view.device?.let(::listOf) ?: (listOf(deviceId ?: uid) + siblings).distinct(), view.daysNeeded)
     }
-    val policy = if (deviceId == null) own.policy else cloudState(app, deviceId) { app.cloud.policy(deviceId) }
+    val policy = if (deviceId == null) own.policy else cloudState(app, "kurallar", deviceId) { app.cloud.policy(deviceId) }
     val apps = if (deviceId == null) {
         ownApps(app, siblings)
     } else {
-        cloudState(app, siblings) { app.cloud.apps((listOf(deviceId) + siblings).distinct()) }.orEmpty()
+        cloudState(app, "uygulamalar", siblings) { app.cloud.apps((listOf(deviceId) + siblings).distinct()) }.orEmpty()
     }
     val summary = rememberSummary(reports, policy, view)
     val usage = summary?.apps?.firstOrNull { it.packageName == packageName }
@@ -402,16 +412,16 @@ fun Policy.withOpeningLimit(packageName: String, limit: WeekLimit): Policy =
 @Composable
 private fun ownApps(app: App, siblings: List<String>): List<InstalledApp> {
     val here by app.supervisor.apps.collectAsStateWithLifecycle()
-    return here + cloudState(app, siblings) { app.cloud.apps(siblings) }.orEmpty()
+    return here + cloudState(app, "uygulamalar", siblings) { app.cloud.apps(siblings) }.orEmpty()
 }
 
 @Composable
 fun MyActivityScreen(app: App, nav: Navigator) {
     val state by app.store.state.collectAsStateWithLifecycle()
-    var view by remember { mutableStateOf(ActivityView()) }
+    var view by rememberSaveable(stateSaver = ActivityView.Saver) { mutableStateOf(ActivityView()) }
     val siblings = state.siblings.keys.toList()
     val apps = ownApps(app, siblings)
-    val reports = cloudState(app, siblings, view.device.orEmpty(), view.daysNeeded) { uid ->
+    val reports = cloudState(app, "kullanım", siblings, view.device.orEmpty(), view.daysNeeded) { uid ->
         app.cloud.usage(view.device?.let(::listOf) ?: (listOf(uid) + siblings), view.daysNeeded)
     }
     Page("Kullanım özetim", onBack = nav::back) {

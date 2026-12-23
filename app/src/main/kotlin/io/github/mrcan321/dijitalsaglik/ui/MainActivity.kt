@@ -16,9 +16,11 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -134,14 +136,20 @@ class Navigator(initial: List<Screen>) {
 @Composable
 private fun KeepingState(nav: Navigator, content: @Composable (Screen) -> Unit) {
     val holder = rememberSaveableStateHolder()
+    val memories = remember { HashMap<String, MutableMap<Any, Any?>>() }
     val keys = nav.stack.mapIndexed { index, screen -> "$index-$screen" }
     var known by rememberSaveable { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(keys) {
-        (known - keys.toSet()).forEach(holder::removeState)
+        (known - keys.toSet()).forEach {
+            holder.removeState(it)
+            memories.remove(it)
+        }
         known = keys
     }
     val screen = nav.current
-    holder.SaveableStateProvider(keys.last()) { content(screen) }
+    CompositionLocalProvider(LocalScreenMemory provides memories.getOrPut(keys.last()) { HashMap() }) {
+        holder.SaveableStateProvider(keys.last()) { content(screen) }
+    }
 }
 
 class MainActivity : ComponentActivity() {

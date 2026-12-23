@@ -186,6 +186,13 @@ class EarnTest {
     }
 
     @Test
+    fun `dogru sik hep ayni sirada degil`() {
+        val rule = EarnRule("w", EarnKind.WORDS, "Kelime", 10)
+        val places = (1..100).flatMap { seed -> Quiz.questions(rule, Random(seed)).map { it.choices.indexOf(it.answer) } }
+        (0 until 4).forEach { place -> assertTrue(places.count { it == place } in 200..300, "$place. sıra") }
+    }
+
+    @Test
     fun `hazir kelime listelerinde tekrar yok`() {
         (1..3).forEach { level ->
             val words = EnglishWords.level(level)

@@ -97,14 +97,14 @@ fun SosSection(app: App, device: DeviceDoc, control: RemoteControl?, onMap: (() 
 fun MapScreen(app: App, nav: Navigator, deviceId: String, ownPhoneLocked: Boolean) {
     val device = visibleDevice(app, deviceId)
     val readOnly = ownPhoneLocked || device?.can(Power.RULES) != true
-    val policy = cloudState(app, deviceId) { app.cloud.policy(deviceId) }
-    val control = cloudState(app, deviceId) { app.cloud.control(deviceId) }
-    val report = cloudState(app, deviceId) { app.cloud.location(deviceId) }
+    val policy = cloudState(app, "kurallar", deviceId) { app.cloud.policy(deviceId) }
+    val control = cloudState(app, "komutlar", deviceId) { app.cloud.control(deviceId) }
+    val report = cloudState(app, "konum", deviceId) { app.cloud.location(deviceId) }
     val group = device?.rulesGroup ?: listOf(deviceId)
-    val apps = cloudState(app, group) { app.cloud.apps(group) }.orEmpty()
+    val apps = cloudState(app, "uygulamalar", group) { app.cloud.apps(group) }.orEmpty()
     val appLabel = { pkg: String -> apps.firstOrNull { it.packageName == pkg }?.label ?: pkg }
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
-    val route = cloudState(app, deviceId, day) { app.cloud.route(deviceId, day) }.orEmpty()
+    val route = cloudState(app, "rota", deviceId, day) { app.cloud.route(deviceId, day) }.orEmpty()
     var confirmOff by remember { mutableStateOf(false) }
     val action = rememberAction()
     val camera = rememberMapCamera()
@@ -295,15 +295,15 @@ private enum class AreaMode(val title: String) { CIRCLE("Daire"), POLYGON("Serbe
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditPlaceScreen(app: App, nav: Navigator, deviceId: String, placeId: String?) {
-    val policy = cloudState(app, deviceId) { app.cloud.policy(deviceId) }
+    val policy = cloudState(app, "kurallar", deviceId) { app.cloud.policy(deviceId) }
     if (policy == null) {
         Page("Yer", onBack = nav::back) { item { LoadingNote() } }
         return
     }
     val device = visibleDevice(app, deviceId)
     val group = device?.rulesGroup ?: listOf(deviceId)
-    val report = cloudState(app, deviceId) { app.cloud.location(deviceId) }
-    val apps = cloudState(app, group) { app.cloud.apps(group) }.orEmpty()
+    val report = cloudState(app, "konum", deviceId) { app.cloud.location(deviceId) }
+    val apps = cloudState(app, "uygulamalar", group) { app.cloud.apps(group) }.orEmpty()
     val appLabel = { pkg: String -> apps.firstOrNull { it.packageName == pkg }?.label ?: pkg }
     val saved = policy.places.firstOrNull { it.id == placeId }
     val id = rememberSaveable { placeId ?: UUID.randomUUID().toString() }

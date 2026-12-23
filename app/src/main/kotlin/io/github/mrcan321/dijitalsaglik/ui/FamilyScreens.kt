@@ -35,10 +35,10 @@ fun HistoryScreen(app: App, nav: Navigator, deviceId: String?) {
     val own by app.store.state.collectAsStateWithLifecycle()
     val device = deviceId?.let { visibleDevice(app, it) }
     val managerUid = if (deviceId == null) own.managerUid else device?.managerUid
-    val changes = managerUid?.let { manager -> cloudState(app, deviceId.orEmpty(), manager) { app.cloud.changes(deviceId ?: it, manager) } }
+    val changes = managerUid?.let { manager -> cloudState(app, "geçmiş", deviceId.orEmpty(), manager) { app.cloud.changes(deviceId ?: it, manager) } }
     val canRestore = device?.can(Power.RULES) == true
-    val policy = if (deviceId != null && canRestore) cloudState(app, deviceId) { app.cloud.policy(deviceId) } else null
-    val apps = device?.let { cloudState(app, it.rulesGroup) { _ -> app.cloud.apps(it.rulesGroup) } }.orEmpty()
+    val policy = if (deviceId != null && canRestore) cloudState(app, "kurallar", deviceId) { app.cloud.policy(deviceId) } else null
+    val apps = device?.let { cloudState(app, "uygulamalar", it.rulesGroup) { _ -> app.cloud.apps(it.rulesGroup) } }.orEmpty()
     val label = { pkg: String -> apps.firstOrNull { it.packageName == pkg }?.label ?: pkg }
     val action = rememberAction()
     var restoring by remember { mutableStateOf<Change?>(null) }

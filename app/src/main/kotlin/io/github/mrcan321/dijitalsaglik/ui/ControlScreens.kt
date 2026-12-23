@@ -493,7 +493,7 @@ private fun MoreSection(app: App, nav: Navigator, device: DeviceDoc, control: Re
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OfflineCodeDialog(app: App, device: DeviceDoc, onDismiss: () -> Unit) {
-    val secret = cloudState(app, device.id) { app.cloud.secret(device.id) }
+    val secret = cloudState(app, "anahtar", device.id) { app.cloud.secret(device.id) }
     var action by remember { mutableIntStateOf(0) }
     val now = rememberNow()
     AlertDialog(
@@ -568,7 +568,7 @@ private val DEVICE_PRESETS = listOf("Tamam", "Geliyorum", "Yoldayım, arıyorum"
 @Composable
 fun MessagesScreen(app: App, nav: Navigator, deviceId: String?) {
     val state by app.store.state.collectAsStateWithLifecycle()
-    val messages: List<Message>? = cloudState(app, deviceId.orEmpty(), state.managerUid.orEmpty()) { uid ->
+    val messages: List<Message>? = cloudState(app, "mesajlar", deviceId.orEmpty(), state.managerUid.orEmpty()) { uid ->
         app.cloud.messages(deviceId ?: uid, if (deviceId == null) state.managerUid.orEmpty() else uid)
     }
     var text by rememberSaveable { mutableStateOf("") }

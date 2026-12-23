@@ -306,7 +306,7 @@ private const val MAX_ITEMS = 200
 
 @Composable
 internal fun TaskPhoto(app: App, deviceId: String, requestId: String) {
-    val doc = cloudState(app, deviceId + requestId) { app.cloud.photo(deviceId, requestId) }
+    val doc = cloudState(app, "fotoğraf", deviceId + requestId) { app.cloud.photo(deviceId, requestId) }
     var enlarged by remember { mutableStateOf(false) }
     if (doc == null) {
         LoadingNote()
