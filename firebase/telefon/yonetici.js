@@ -50,6 +50,10 @@ export class Manager {
     return id;
   }
 
+  release() {
+    return updateDoc(doc(this.db, 'devices', this.device), { releaseRequestedAt: serverTimestamp() });
+  }
+
   async events() {
     return (await getDocs(collection(this.db, `devices/${this.device}/events`))).docs.map((it) => it.data().type);
   }

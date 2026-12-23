@@ -61,7 +61,7 @@ Play sürümünün Firebase projesi ve Google Play'e yükleme anahtarı bir kez 
 cd ~ && { [ -d dijital-saglik ] || git clone https://github.com/mrcan321/dijital-saglik; } && cd dijital-saglik && git pull && ./araclar/play-kurulum.sh
 ```
 
-Betik Google girişi için bir bağlantı verir, çıkan kodu ister. Bitince `PLAY_AYARLARI.txt` iner. İçindeki tek satır GitHub'a [`PLAY_AYARLARI`](https://github.com/mrcan321/dijital-saglik/settings/secrets/actions/new) adıyla eklenir; Firebase ayarı, yükleme anahtarı ve şifresi bu satırdadır.
+Betik Google girişi için bir bağlantı verir, çıkan kodu ister. Orada Firebase projesinin duracağı hesabı seç; Play Console veya Cloud Shell hesabıyla aynı olması gerekmez. Bitince `PLAY_AYARLARI.txt` iner. İçindeki tek satır GitHub'a [`PLAY_AYARLARI`](https://github.com/mrcan321/dijital-saglik/settings/secrets/actions/new) adıyla eklenir; Firebase ayarı, yükleme anahtarı ve şifresi bu satırdadır.
 
 - Dosyayı sakla, kimseyle paylaşma. Kaybolursa Cloud Shell'de betiği yeniden çalıştırmak aynı dosyayı üretir.
 - Cloud Shell'deki kopya da silinmişse Google [yeni yükleme anahtarı](https://support.google.com/googleplay/android-developer/answer/9842756) tanımlatır; uygulama kaybolmaz.

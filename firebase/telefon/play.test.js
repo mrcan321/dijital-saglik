@@ -1,0 +1,169 @@
+// Play sürümünü baştan sona sınar: rol seçimi, izinler, eşleşme ve erişilebilirlikle kilit. Yönetim yetkisi (Device Owner) yoktur.
+// Nasıl çalıştırılacağı README.md > Geliştirme bölümünde. Testler sırayla çalışır, her biri öncekinin bıraktığı telefonu kullanır.
+//
+// Ekran dökümü alınırken Android erişilebilirlik hizmetlerini kısa süre durdurur; o yüzden kilit, öndeki etkinliğe bakılarak sınanır.
+import assert from 'node:assert/strict';
+import { after, afterEach, before, test } from 'node:test';
+import { adb, front, home, launch, record, screen, scrollAndTap, setting, shell, sleep, suspendedApps, tap, until } from './telefon.js';
+import { Manager } from './yonetici.js';
+
+const APP = 'io.github.mrcan321.dijitalsaglik.ebeveyn';
+const SERVICE = `${APP}/io.github.mrcan321.dijitalsaglik.device.LockService`;
+const APK = process.env.PLAY_APK ?? new URL('../../app/build/outputs/apk/play/debug/app-play-debug.apk', import.meta.url).pathname;
+const DIALER = 'com.google.android.dialer';
+const MESSAGES = 'com.google.android.apps.messaging';
+const MAPS = 'com.google.android.apps.maps';
+const CHROME = 'com.android.chrome';
+const SETTINGS = 'com.android.settings';
+let manager;
+
+before(async () => {
+  assert.equal((await shell('getprop ro.boot.qemu')).trim(), '1', 'bağlı cihaz emülatör değil');
+  manager = await Manager.signIn();
+  await shell('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; svc power stayon true; locksettings set-disabled true');
+  await shell(`pm uninstall ${APP}`);
+});
+after(() => manager.close());
+afterEach(async (context) => {
+  if (context.passed) return;
+  await record(`play-${context.name.replace(/\W+/g, '-')}`).catch(() => {});
+  if (manager.device) await Promise.allSettled([manager.command({ lock: null }), manager.policy({})]);
+});
+
+const lockShown = async () => (await front()).includes('.ui.LockActivity');
+const allowLock = (on) => shell(on
+  ? `settings put secure enabled_accessibility_services ${SERVICE}; settings put secure accessibility_enabled 1`
+  : 'settings delete secure enabled_accessibility_services');
+const lockAllowed = async () => (await shell('dumpsys accessibility')).includes(`Bound services:{Service[label=Dijital`);
+
+async function opens(name) {
+  await home();
+  await launch(name);
+  await until(`${name} açılmalı`, async () => (await front()).startsWith(`${name}/`));
+  await sleep(2);
+  assert.ok((await front()).startsWith(`${name}/`), `${name} açık kalmalı`);
+}
+
+async function isCovered(name) {
+  await home();
+  await launch(name);
+  await until(`${name} yerine kilit ekranı gelmeli`, lockShown);
+}
+
+/** Kural telefona ulaşıp uygulanana kadar bekler. */
+const applied = (name, covered) => until(`${name} ${covered ? 'kapanmalı' : 'açılmalı'}`, async () => {
+  await home();
+  await launch(name);
+  await sleep(2);
+  return (await lockShown()) === covered;
+}, 45);
+
+test('rol secilir, izinler acilir ve telefon eslesir', async () => {
+  await adb('install', '-r', APK);
+  await launch(APP);
+  await until('rol sorulmalı', async () => (await screen()).some((it) => it.label === 'Bu telefonu kim kullanıyor?'));
+  await tap('Çocuk');
+  // İzin istenmeden önce ne için kullanılacağı yazar ve onay alınır.
+  await until('kilitleme izni istenmeli', () => tap('İzni aç').then(() => true));
+  await until('açıklama çıkmalı', async () => (await screen()).some((it) => it.label === 'Bu izin ne işe yarar?'));
+  await tap('Kabul ediyorum');
+  await until('erişilebilirlik ayarları açılmalı', async () => (await front()).startsWith(SETTINGS));
+  await until('uygulama listede olmalı', async () => (await screen()).some((it) => it.label.startsWith('Dijital Sağlık')));
+
+  await allowLock(true);
+  await until('hizmet bağlanmalı', lockAllowed);
+  await launch(APP);
+  await until('kullanım erişimi istenmeli', async () => (await screen()).some((it) => it.label === 'Kullanım erişimi gerekli'));
+  await shell(`appops set ${APP} GET_USAGE_STATS allow; pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
+  await home();
+  await launch(APP);
+  await scrollAndTap('Kabul ediyorum, kod oluştur');
+  const code = await until('eşleşme kodu görünmeli', async () =>
+    (await screen()).map((it) => /^([A-HJ-NP-Z2-9]{4}) ([A-HJ-NP-Z2-9]{4})$/.exec(it.label)).find(Boolean));
+  await manager.pair(code[1] + code[2]);
+  await until('koruma başlamalı', async () => (await manager.status()).protection === 'active', 60);
+  await until('kilitleme izni açık görünmeli', async () => (await manager.status()).ack?.lockWorks !== false);
+});
+
+test('suresi dolan uygulamanin yerine kilit ekrani gelir, arama ve SMS acik kalir', async () => {
+  await opens(CHROME);
+  // Kural, uygulama ekrandayken gelirse de kapanmalı.
+  await manager.policy({ totalLimit: { minutes: Array(7).fill(0) } });
+  await until('açık olan Chrome örtülmeli', lockShown);
+  await isCovered(CHROME);
+  for (const name of [DIALER, MESSAGES, MAPS]) await opens(name);
+  assert.deepEqual(await suspendedApps(), [], 'bu sürüm uygulamaları askıya alamaz');
+});
+
+test('geri tusu ve son uygulamalar kapali uygulamaya dondurmez', async () => {
+  await isCovered(CHROME);
+  await shell('input keyevent BACK');
+  await sleep(3);
+  assert.doesNotMatch(await front(), /^com\.android\.chrome\//);
+  await shell('input keyevent APP_SWITCH');
+  await sleep(2);
+  await shell('input keyevent APP_SWITCH');
+  await sleep(4);
+  assert.doesNotMatch(await front(), /^com\.android\.chrome\//);
+});
+
+test('anlik kilitte harita da kapanir, kilit acilinca ekran kendiliginden kalkar', async () => {
+  await manager.policy({});
+  await applied(CHROME, false);
+  const id = await manager.lock('Yemek hazır');
+  await until('kilit telefona ulaşmalı', async () => (await manager.status()).ack?.lock === id);
+  await until('kilit ekranı gelmeli', lockShown);
+  await isCovered(MAPS);
+  await opens(DIALER);
+  await isCovered(MAPS);
+  await manager.command({ lock: null });
+  await until('kilit ekranı kalkmalı', async () => !await lockShown());
+  await applied(MAPS, false);
+});
+
+test('ayar kilidi ayarlari ve uygulama silmeyi kapatir', async () => {
+  await opens(SETTINGS);
+  await manager.policy({ settingsLocked: true });
+  await applied(SETTINGS, true);
+  for (const intent of ['android.settings.ACCESSIBILITY_SETTINGS', `android.settings.APPLICATION_DETAILS_SETTINGS -d package:${APP}`, `android.intent.action.DELETE -d package:${APP}`]) {
+    await home();
+    await shell(`am start -a ${intent}`);
+    await until(`${intent} açılmamalı`, lockShown);
+  }
+  await opens(CHROME);
+  await manager.policy({});
+  await applied(SETTINGS, false);
+});
+
+test('kilit telefon yeniden baslayinca surer', async () => {
+  const id = await manager.lock();
+  await until('kilit telefona ulaşmalı', async () => (await manager.status()).ack?.lock === id);
+  await adb('reboot');
+  await sleep(15);
+  await adb('wait-for-device');
+  await until('telefon açılmalı', async () => (await shell('getprop sys.boot_completed')).trim() === '1', 180);
+  await until('hizmet bağlanmalı', lockAllowed, 90);
+  await applied(MAPS, true);
+  await manager.command({ lock: null });
+  await until('telefon sunucuya yeniden bağlanmalı', async () => (await manager.status()).ack?.lock !== id, 120);
+  await applied(MAPS, false);
+});
+
+test('izin kapatilirsa yonetici haberdar olur, acilinca kilit geri gelir', async () => {
+  await manager.policy({ totalLimit: { minutes: Array(7).fill(0) } });
+  await applied(CHROME, true);
+  await allowLock(false);
+  await until('yönetici görmeli', async () => (await manager.status()).ack?.lockWorks === false, 60);
+  await until('yöneticiye haber gitmeli', async () => (await manager.events()).includes('LOCK_ACCESS_OFF'), 60);
+  await allowLock(true);
+  await until('hizmet bağlanmalı', lockAllowed);
+  await until('yönetici düzeldiğini görmeli', async () => (await manager.status()).ack?.lockWorks === true, 60);
+  await isCovered(CHROME);
+});
+
+test('denetim bitince her sey acilir ve izin birakilir', async () => {
+  await manager.release();
+  await until('denetim bitmeli', async () => (await manager.status()).protection === 'released', 60);
+  await until('erişilebilirlik izni bırakılmalı', async () => !(await setting('secure', 'enabled_accessibility_services')).includes(APP));
+  await opens(CHROME);
+});

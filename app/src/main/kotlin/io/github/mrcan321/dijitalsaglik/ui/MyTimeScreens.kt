@@ -137,7 +137,7 @@ private fun PairingCard(app: App, state: LocalState, enabled: Boolean) {
 
     Section("Yöneticinle eşleş") {
         Text("Bu telefonun kurallarını başka biri kendi telefonundan belirleyecek. Eşleşince:")
-        Text("• Hangi uygulamayı ne kadar, kaç kez ve hangi saatlerde kullandığını, yüklü uygulamalarını görür.\n• İstediği an telefonunu kilitleyebilir, ${if (BuildConfig.PLAY) "bir uygulamayı" else "bir uygulamayı veya interneti"} kapatabilir ve telefonunu çaldırabilir.\n• Konumu açarsa son yerini ve $ROUTE_DAYS günlük rotanı görür. O zaman konumunu kapatamazsın.\n• Birden çok cihazın varsa sürelerini birlikte sayabilir.\n• Yetkisini bir süreliğine başka birine verebilir. Kim olduğunu ve ne zaman biteceğini burada görürsün.\n• Yaptığı her değişikliği geçmişte görürsün.\n• Başkalarıyla mesajlarını, ekranını veya girdiğin siteleri görmez.\n• Kuralları tek başına değiştiremezsin, ama değişiklik önerebilirsin.")
+        Text("• Hangi uygulamayı ne kadar, kaç kez ve hangi saatlerde kullandığını, yüklü uygulamalarını görür.\n• İstediği an telefonunu kilitleyebilir, ${if (BuildConfig.PLAY) "bir uygulamayı" else "bir uygulamayı veya interneti"} kapatabilir ve telefonunu çaldırabilir.\n• Konumu açarsa son yerini ve $ROUTE_DAYS günlük rotanı görür. ${if (BuildConfig.PLAY) "Konumunu kapatırsan bunu da görür" else "O zaman konumunu kapatamazsın"}.\n• Birden çok cihazın varsa sürelerini birlikte sayabilir.\n• Yetkisini bir süreliğine başka birine verebilir. Kim olduğunu ve ne zaman biteceğini burada görürsün.\n• Yaptığı her değişikliği geçmişte görürsün.\n• Başkalarıyla mesajlarını, ekranını veya girdiğin siteleri görmez.\n• Kuralları tek başına değiştiremezsin, ama değişiklik önerebilirsin.")
         if (!app.cloud.available) {
             ErrorText("Firebase ayarı yok. google-services.json eklenip uygulama yeniden derlenmeli.")
             return@Section
@@ -186,7 +186,7 @@ private fun PairingCard(app: App, state: LocalState, enabled: Boolean) {
 
 @Composable
 private fun LocationConsentCard(app: App, state: LocalState) = Section("Konum için onayın gerekiyor", highlight = true) {
-    Text("${state.managerName ?: "Yöneticin"} konumu açtı. Kabul edersen son yerini ve $ROUTE_DAYS günlük rotanı görür, konumunu kapatamazsın. Kabul edene kadar konumun alınmaz.")
+    Text("${state.managerName ?: "Yöneticin"} konumu açtı. Kabul edersen son yerini ve $ROUTE_DAYS günlük rotanı görür${if (BuildConfig.PLAY) "" else ", konumunu kapatamazsın"}. Kabul edene kadar konumun alınmaz.")
     Button(onClick = { app.supervisor.acceptLocation() }) { Text("Kabul ediyorum") }
 }
 
