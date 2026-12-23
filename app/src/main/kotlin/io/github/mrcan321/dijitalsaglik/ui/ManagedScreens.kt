@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.Intent
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -48,6 +49,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mrcan321.dijitalsaglik.App
+import io.github.mrcan321.dijitalsaglik.BuildConfig
 import io.github.mrcan321.dijitalsaglik.GuardService
 import io.github.mrcan321.dijitalsaglik.cloud.CodeUse
 import io.github.mrcan321.dijitalsaglik.cloud.DeviceDoc
@@ -148,13 +150,14 @@ fun ManagedScreen(app: App, nav: Navigator) {
         bottomBar = { RoleBar(nav) },
     ) {
         if (!app.cloud.available) item { ErrorText("Firebase ayarı yok. google-services.json eklenip uygulama yeniden derlenmeli.") }
-        if (state.isManager) item { DeliveryCard() }
+        if (state.isManager) item { DeliveryCard("İstekleri göremezsin.") }
         when {
             devices == null -> item { LoadingNote() }
             devices.isEmpty() -> item {
                 Section("Henüz telefon yok") {
                     Text("Kurallarını belirleyeceğin telefonda Dijital Sağlık'ı aç, orada çıkan kodu buraya ekle.")
                     Button(onClick = { nav.open(Screen.AddDevice) }) { Text("Telefon ekle") }
+                    if (!state.isManager) ChangeRoleLink("Bu, denetlenecek telefon", app)
                 }
             }
             else -> {
@@ -170,6 +173,7 @@ fun ManagedScreen(app: App, nav: Navigator) {
                 }
             }
         }
+        if (BuildConfig.PLAY) item { PrivacyLink() }
         if (state.isManager) {
             item {
                 Section("Bildirimler") {
@@ -228,10 +232,13 @@ private fun PersonCard(app: App, nav: Navigator, devices: List<DeviceDoc>, contr
     }
 }
 
-/** Bildirimlerin gelmesini engelleyen telefon ayarları. */
+/**
+ * Bildirimlerin gelmesini engelleyen telefon ayarları.
+ * @param withoutNotifications bildirim izni kapalıyken ne olacağı
+ */
 @SuppressLint("BatteryLife")
 @Composable
-private fun DeliveryCard() {
+internal fun DeliveryCard(withoutNotifications: String) {
     val context = LocalContext.current
     var notifications by remember { mutableStateOf(true) }
     var battery by remember { mutableStateOf(true) }
@@ -247,14 +254,25 @@ private fun DeliveryCard() {
     if (notifications && battery) return
     Section("Bildirimler gecikebilir", highlight = true) {
         if (!notifications) {
-            Text("Bildirim izni kapalı, istekleri göremezsin.")
-            Button(onClick = { askPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Bildirimlere izin ver") }
+            Text("Bildirim izni kapalı. $withoutNotifications")
+            Button(onClick = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                }
+            }) { Text("Bildirimlere izin ver") }
         }
         if (!battery) {
             Text("Android pil tasarrufu için uygulamayı durdurabilir.")
+            if (BuildConfig.PLAY) Text("Açılan listede “Tüm uygulamalar”ı seç, Dijital Sağlık'ı bul ve pil optimizasyonunu kapat.")
             Button(onClick = {
                 context.startActivity(
-                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri()),
+                    if (BuildConfig.PLAY) {
+                        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                    } else {
+                        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri())
+                    },
                 )
             }) { Text("Arka planda çalışmasına izin ver") }
         }
@@ -265,6 +283,7 @@ private fun statusOf(device: DeviceDoc, silentAfterHours: Int): String = when {
     device.protection == "released" -> "Koruma kaldırıldı, kurallar uygulanmıyor"
     device.protection == "setup" -> "Eşleşti, telefonun kuralları alması bekleniyor"
     ManagerWatcher.isSilent(device, silentAfterHours) -> "Haber alınamıyor. Son görülme ${device.lastSeenMillis?.let(::dateTime)}"
+    device.ack.lockWorks == false -> "Erişilebilirlik izni kapatılmış, kurallar uygulanamıyor"
     !device.usageAccess -> "Kullanım erişimi kapatılmış, uygulamalar kilitli"
     else -> "Koruma açık. Son görülme ${device.lastSeenMillis?.let(::dateTime) ?: "bilinmiyor"}"
 }
@@ -400,7 +419,8 @@ fun DeviceScreen(app: App, nav: Navigator, deviceId: String, initialTab: DeviceT
     if (confirmRelease) {
         ConfirmDialog(
             "Denetim bitsin mi?",
-            "Bu telefondaki bütün kurallar ve kısıtlamalar kalkar. Yeniden başlatmak için telefonun bilgisayara bağlanması gerekir.",
+            "Bu telefondaki bütün kurallar ve kısıtlamalar kalkar. Yeniden başlatmak için " +
+                (if (BuildConfig.PLAY) "telefonda iznin yeniden açılıp eşleşilmesi gerekir." else "telefonun bilgisayara bağlanması gerekir."),
             "Denetimi bitir",
             { confirmRelease = false },
         ) { app.launchQuietly { requestRelease(deviceId) } }

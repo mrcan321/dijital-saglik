@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.mrcan321.dijitalsaglik.BuildConfig
 import io.github.mrcan321.dijitalsaglik.core.BreakRule
 import io.github.mrcan321.dijitalsaglik.core.EVERY_DAY
 import io.github.mrcan321.dijitalsaglik.core.Holiday
@@ -238,6 +239,15 @@ private fun Long.toDateText(): String = Instant.ofEpochMilli(this).atZone(ZoneOf
 
 @Composable
 internal fun PhoneSettingsSection(policy: Policy, onChange: (Policy) -> Unit) = Section("Telefon ayarları") {
+    if (BuildConfig.PLAY) {
+        SwitchRow(
+            "Ayarları ve uygulama silmeyi kilitle",
+            policy.settingsLocked,
+            detail = "Kişi izinleri kapatamaz, uygulama kaldıramaz. Wi-Fi gibi ayarlara da giremez; gerekince açma koduyla 10 dakika açılır.",
+        ) { onChange(policy.copy(settingsLocked = it)) }
+        Note("Play Store'dan uygulama kaldırmayı ve telefonu güvenli modda açmayı engellemez. Koruma kapanırsa haber alırsın.")
+        return@Section
+    }
     SwitchRow("Kamerayı kapat", policy.cameraOff, detail = "Hiçbir uygulama kamerayı kullanamaz. Yalnızca belirli saatler için saat kilidine ekle.") {
         onChange(policy.copy(cameraOff = it))
     }

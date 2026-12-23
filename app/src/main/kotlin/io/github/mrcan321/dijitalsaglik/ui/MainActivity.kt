@@ -161,8 +161,14 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) pendingTarget = targetOf(intent)
         setContent {
             AppTheme {
-                val home = if (BuildConfig.CAN_BE_SUPERVISED) Screen.MyTime else Screen.Managed
-                val nav = rememberSaveable(saver = Navigator.Saver) { Navigator(listOf(home)) }
+                val state by app.store.state.collectAsStateWithLifecycle()
+                val role = state.role
+                if (BuildConfig.PLAY && role == null) {
+                    RoleScreen(app)
+                    return@AppTheme
+                }
+                val home = if (state.canBeSupervised) Screen.MyTime else Screen.Managed
+                val nav = rememberSaveable(role, saver = Navigator.Saver) { Navigator(listOf(home)) }
                 val target = pendingTarget
                 LaunchedEffect(target) {
                     if (target != null) {
@@ -290,10 +296,10 @@ private fun Content(app: App, nav: Navigator) {
 
 }
 
-/** İki rol arasındaki geçiş. Yalnızca yönetici derlemesinde tek rol olduğu için görünmez. */
+/** İki rol arasındaki geçiş. Yönetici derlemesinde ve Play sürümünde telefonun tek rolü olduğu için görünmez. */
 @Composable
 fun RoleBar(nav: Navigator) {
-    if (!BuildConfig.CAN_BE_SUPERVISED) return
+    if (!BuildConfig.CAN_BE_SUPERVISED || BuildConfig.PLAY) return
     NavigationBar {
         NavigationBarItem(
             selected = nav.current == Screen.MyTime,

@@ -9,8 +9,10 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.location.LocationRequest
+import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
+import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
@@ -153,7 +155,7 @@ class Whereabouts(private val app: App) {
         val fix = LocationFix(
             GeoPoint(location.latitude, location.longitude),
             if (location.hasAccuracy()) ceil(location.accuracy).toInt() else UNKNOWN_ACCURACY_METERS,
-            now - (SystemClock.elapsedRealtime() - location.elapsedRealtimeMillis),
+            now - (SystemClock.elapsedRealtime() - location.elapsedRealtimeNanos / 1_000_000),
         )
         if (fix.atMillis <= (app.store.value.lastFix?.atMillis ?: 0)) return@attempt
         app.store.update { it.copy(lastFix = fix) }
@@ -170,10 +172,14 @@ class Whereabouts(private val app: App) {
         wifi.startScan()
     }
 
+    @Suppress("DEPRECATION")
+    private fun nameOf(network: ScanResult): String? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) network.wifiSsid?.toString()?.removeSurrounding("\"") else network.SSID
+
     private fun onScan() = attempt("Wi-Fi sonuçları") {
         val oldest = SystemClock.elapsedRealtime() - SCAN_FRESH_MILLIS
         visibleWifi = wifi.scanResults.filter { it.timestamp / 1000 >= oldest }.sortedByDescending { it.level }
-            .mapNotNull { it.wifiSsid?.toString()?.removeSurrounding("\"")?.takeIf(String::isNotBlank) }
+            .mapNotNull { nameOf(it)?.takeIf(String::isNotBlank) }
             .distinct().take(MAX_WIFI_NAMES)
         val visible = visibleWifi.toSet()
         if (changePresence { places -> withScan(places, visible, System.currentTimeMillis()) }) publish(force = true)

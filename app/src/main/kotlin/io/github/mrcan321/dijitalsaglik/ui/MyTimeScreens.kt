@@ -35,6 +35,7 @@ import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.firestore.FirebaseFirestoreException
 import io.github.mrcan321.dijitalsaglik.App
+import io.github.mrcan321.dijitalsaglik.BuildConfig
 import io.github.mrcan321.dijitalsaglik.LocalState
 import io.github.mrcan321.dijitalsaglik.cloud.Cloud
 import io.github.mrcan321.dijitalsaglik.cloud.CloudException
@@ -82,18 +83,24 @@ fun MyTimeScreen(app: App, nav: Navigator) {
 
     Page("Benim sürelerim", bottomBar = { RoleBar(nav) }) {
         when {
-            !ready -> item { SetupCard(state) }
+            !ready && !(BuildConfig.PLAY && state.isSupervised) -> {
+                item { SetupCard(state) }
+                if (BuildConfig.PLAY) item { ChangeRoleLink("Bu, yöneten kişinin telefonu", app) }
+            }
             !state.isSupervised -> {
                 if (!usageAccess) item { UsageAccessCard() }
                 item { PairingCard(app, state, enabled = usageAccess) }
             }
             else -> {
+                if (!ready) item { SetupCard(state) }
                 if (!usageAccess) item { UsageAccessCard() }
-                if (state.policy.usesModes && !modesAccess) item { ModesAccessCard() }
+                item { MissingPermissions(state) }
+                if (state.policy.usesModes && app.protection.modes.isSupported && !modesAccess) item { ModesAccessCard() }
                 if (state.policy.locationOn && state.consent < LocalState.CONSENT_LOCATION) item { LocationConsentCard(app, state) }
                 evaluation?.let { supervised(app, it, state, apps, nav) } ?: item { LoadingNote(fromServer = false) }
             }
         }
+        if (BuildConfig.PLAY) item { PrivacyLink() }
     }
 }
 
@@ -101,8 +108,13 @@ fun MyTimeScreen(app: App, nav: Navigator) {
 private fun UsageAccessCard() {
     val context = LocalContext.current
     Section("Kullanım erişimi gerekli", highlight = true) {
-        Text("Süreler bu izinle ölçülür. Kapalıyken, koruma açıksa yalnızca açık kalması gereken uygulamalar çalışır.")
-        Button(onClick = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text("Erişimi aç") }
+        if (BuildConfig.PLAY) {
+            Text("Dijital Sağlık, uygulama kapalıyken de hangi uygulamayı ne zaman ve ne kadar kullandığını, yüklü uygulamalarını toplar. Bunlar süreleri saymak için kullanılır ve yöneticinin telefonuna gönderilir.")
+            Text("Kapalıyken yalnızca açık kalması gereken uygulamalar çalışır.")
+        } else {
+            Text("Süreler bu izinle ölçülür. Kapalıyken, koruma açıksa yalnızca açık kalması gereken uygulamalar çalışır.")
+        }
+        Button(onClick = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text(if (BuildConfig.PLAY) "Kabul ediyorum, erişimi aç" else "Erişimi aç") }
     }
 }
 
@@ -125,7 +137,7 @@ private fun PairingCard(app: App, state: LocalState, enabled: Boolean) {
 
     Section("Yöneticinle eşleş") {
         Text("Bu telefonun kurallarını başka biri kendi telefonundan belirleyecek. Eşleşince:")
-        Text("• Hangi uygulamayı ne kadar, kaç kez ve hangi saatlerde kullandığını, yüklü uygulamalarını görür.\n• İstediği an telefonunu kilitleyebilir, bir uygulamayı veya interneti kapatabilir ve telefonunu çaldırabilir.\n• Konumu açarsa son yerini ve $ROUTE_DAYS günlük rotanı görür. O zaman konumunu kapatamazsın.\n• Birden çok cihazın varsa sürelerini birlikte sayabilir.\n• Yetkisini bir süreliğine başka birine verebilir. Kim olduğunu ve ne zaman biteceğini burada görürsün.\n• Yaptığı her değişikliği geçmişte görürsün.\n• Başkalarıyla mesajlarını, ekranını veya girdiğin siteleri görmez.\n• Kuralları tek başına değiştiremezsin, ama değişiklik önerebilirsin.")
+        Text("• Hangi uygulamayı ne kadar, kaç kez ve hangi saatlerde kullandığını, yüklü uygulamalarını görür.\n• İstediği an telefonunu kilitleyebilir, ${if (BuildConfig.PLAY) "bir uygulamayı" else "bir uygulamayı veya interneti"} kapatabilir ve telefonunu çaldırabilir.\n• Konumu açarsa son yerini ve $ROUTE_DAYS günlük rotanı görür. O zaman konumunu kapatamazsın.\n• Birden çok cihazın varsa sürelerini birlikte sayabilir.\n• Yetkisini bir süreliğine başka birine verebilir. Kim olduğunu ve ne zaman biteceğini burada görürsün.\n• Yaptığı her değişikliği geçmişte görürsün.\n• Başkalarıyla mesajlarını, ekranını veya girdiğin siteleri görmez.\n• Kuralları tek başına değiştiremezsin, ama değişiklik önerebilirsin.")
         if (!app.cloud.available) {
             ErrorText("Firebase ayarı yok. google-services.json eklenip uygulama yeniden derlenmeli.")
             return@Section
@@ -197,6 +209,7 @@ fun SosCard(app: App, state: LocalState) {
                     state.control.sosSeen == sos.id -> "$manager çağrını gördü."
                     state.sosSmsSent == sos.id -> "$manager için SMS gönderildi, henüz görmedi."
                     state.sosReached == sos.id -> "Çağrı gitti, $manager henüz görmedi."
+                    BuildConfig.PLAY -> "Çağrı gönderiliyor. İnternet yoksa bağlantı gelince gider."
                     else -> "Çağrı gönderiliyor. İnternet yoksa SMS denenecek."
                 },
             )

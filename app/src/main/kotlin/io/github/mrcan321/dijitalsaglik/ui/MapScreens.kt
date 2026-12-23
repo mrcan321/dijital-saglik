@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mrcan321.dijitalsaglik.App
+import io.github.mrcan321.dijitalsaglik.BuildConfig
 import io.github.mrcan321.dijitalsaglik.LocalState
 import io.github.mrcan321.dijitalsaglik.cloud.DeviceDoc
 import io.github.mrcan321.dijitalsaglik.core.AppKind
@@ -430,7 +431,7 @@ fun EditPlaceScreen(app: App, nav: Navigator, deviceId: String, placeId: String?
             Section("Oradayken") {
                 SwitchRow("Gelince ve ayrılınca haber ver", draft.notify) { change(draft.copy(notify = it)) }
                 SwitchRow("Telefon kilitlensin", draft.lockPhone, detail = "Yalnızca anlık kilitte açık kalanlar çalışır.") { change(draft.copy(lockPhone = it)) }
-                SwitchRow("Kamera kapansın", draft.cameraOff) { change(draft.copy(cameraOff = it)) }
+                if (!BuildConfig.PLAY) SwitchRow("Kamera kapansın", draft.cameraOff) { change(draft.copy(cameraOff = it)) }
             }
         }
         if (!draft.lockPhone) {

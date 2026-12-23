@@ -72,6 +72,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mrcan321.dijitalsaglik.App
+import io.github.mrcan321.dijitalsaglik.BuildConfig
 import io.github.mrcan321.dijitalsaglik.TAG
 import io.github.mrcan321.dijitalsaglik.core.EarnBlock
 import io.github.mrcan321.dijitalsaglik.core.EarnKind
@@ -145,7 +146,7 @@ internal fun EarnSection(policy: Policy, apps: List<InstalledApp>, label: (Strin
             title = { Text("Nasıl kazansın?") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    EarnKind.entries.forEach { kind ->
+                    EarnKind.entries.filter { it != EarnKind.STEPS || !BuildConfig.PLAY }.forEach { kind ->
                         SettingRow(kind.title, "", detail = kind.hint) {
                             adding = false
                             editing = EarnRule(UUID.randomUUID().toString(), kind, if (kind == EarnKind.TASK || kind == EarnKind.OWN_QUESTIONS) "" else kind.title, 10)

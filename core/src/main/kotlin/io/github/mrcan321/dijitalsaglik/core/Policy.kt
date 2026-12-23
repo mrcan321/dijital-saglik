@@ -144,3 +144,11 @@ val CoreJson = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
 }
+
+/** Yalnızca Device Owner'ın uygulayabildiği kurallar olmadan. Play sürümünde bunlar koyulamaz. */
+fun Policy.withoutOwnerRules(): Policy = copy(
+    cameraOff = false, installsBlocked = false, uninstallsBlocked = false, hideBlocked = false, sosNumber = "", web = WebPolicy(),
+    windows = windows.map { it.copy(cameraOff = false) },
+    places = places.map { it.copy(cameraOff = false) },
+    earn = earn.copy(rules = earn.rules.filter { it.kind != EarnKind.STEPS }),
+)

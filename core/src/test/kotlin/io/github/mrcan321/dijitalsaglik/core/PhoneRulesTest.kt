@@ -355,4 +355,15 @@ class PhoneRulesTest {
         assertFalse("com.android.settings" in lost.blockedPackages)
         assertTrue(INSTA in lost.blockedPackages)
     }
+
+    @Test
+    fun `Play surumunde yalnizca uygulanabilen kurallar kalir`() {
+        val shared = Policy(settingsLocked = true, blockedApps = setOf(INSTA), windows = listOf(NIGHT), sosButton = true)
+        val full = shared.copy(
+            cameraOff = true, installsBlocked = true, uninstallsBlocked = true, hideBlocked = true, sosNumber = "+905550000000",
+            web = WebPolicy(adultFilter = true), windows = listOf(NIGHT.copy(cameraOff = true)),
+            earn = EarnPolicy(rules = listOf(EarnRule("a", EarnKind.STEPS, "Yürüyüş", 10))),
+        )
+        assertEquals(shared, full.withoutOwnerRules())
+    }
 }

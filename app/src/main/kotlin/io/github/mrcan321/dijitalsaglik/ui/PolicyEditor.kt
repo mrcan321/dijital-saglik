@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.mrcan321.dijitalsaglik.BuildConfig
 import io.github.mrcan321.dijitalsaglik.core.AppCategory
 import io.github.mrcan321.dijitalsaglik.core.AppEntry
 import io.github.mrcan321.dijitalsaglik.core.AppGroup
@@ -65,6 +66,7 @@ import io.github.mrcan321.dijitalsaglik.core.isApproved
 import io.github.mrcan321.dijitalsaglik.core.isOpenInLock
 import io.github.mrcan321.dijitalsaglik.core.shortDayName
 import io.github.mrcan321.dijitalsaglik.core.withAutoGroups
+import io.github.mrcan321.dijitalsaglik.core.withoutOwnerRules
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
 import java.time.DayOfWeek
 import java.util.UUID
@@ -84,8 +86,10 @@ fun LazyListScope.policyEditor(
     apps: List<InstalledApp>,
     topic: RuleTopic,
     onTopic: (RuleTopic) -> Unit,
-    onChange: (Policy) -> Unit,
+    onResult: (Policy) -> Unit,
 ) {
+    // Şablonlar ve önceki kurallar bu sürümde uygulanamayan ayarlar getirebilir.
+    val onChange: (Policy) -> Unit = { onResult(if (BuildConfig.PLAY) it.withoutOwnerRules() else it) }
     val labels = apps.associate { it.packageName to it.label }
     fun label(pkg: String) = labels[pkg] ?: pkg
     val limitable = apps.filter { it.kind != AppKind.CORE && it.kind != AppKind.PHONE }
@@ -125,7 +129,7 @@ fun LazyListScope.policyEditor(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TopicChips(selected: RuleTopic, onSelect: (RuleTopic) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    RuleTopic.entries.forEach { FilterChip(it == selected, { onSelect(it) }, { Text(it.title) }) }
+    RuleTopic.entries.filter { it != RuleTopic.WEB || !BuildConfig.PLAY }.forEach { FilterChip(it == selected, { onSelect(it) }, { Text(it.title) }) }
 }
 
 @Composable
@@ -135,7 +139,7 @@ private fun AlertsSection(policy: Policy, onChange: (Policy) -> Unit) = Section(
         policy.sosButton,
         detail = "Denetlenen kişide görünür. Basınca yöneticiye haber gider ve konumu 15 dakika izlenir. Anlık kilidi açmaz.",
     ) { onChange(policy.copy(sosButton = it)) }
-    if (policy.sosButton) {
+    if (policy.sosButton && !BuildConfig.PLAY) {
         OutlinedTextField(
             policy.sosNumber,
             { text -> onChange(policy.copy(sosNumber = text.filter { it.isDigit() || it == '+' }.take(16))) },
@@ -147,9 +151,9 @@ private fun AlertsSection(policy: Policy, onChange: (Policy) -> Unit) = Section(
         Note("İnternet yoksa veya çağrı 2 dakika içinde görülmezse konumlu SMS gider. Ücreti denetlenen telefonun tarifesinden işler. Boşsa SMS gitmez.")
     }
     SwitchRow(
-        "Pil, SIM ve kapanma uyarısı",
+        if (BuildConfig.PLAY) "Pil ve kapanma uyarısı" else "Pil, SIM ve kapanma uyarısı",
         policy.phoneAlerts,
-        detail = "Pil %10'a inince, SIM değişince ve telefon kapanınca yöneticiye haber verilir.",
+        detail = "Pil %10'a inince${if (BuildConfig.PLAY) "" else ", SIM değişince"} ve telefon kapanınca yöneticiye haber verilir.",
     ) { onChange(policy.copy(phoneAlerts = it)) }
 }
 
@@ -448,7 +452,7 @@ private fun WindowDialog(
                     }
                 }
                 CheckRow("Bildirimler sussun, aramalar çalsın", draft.quiet) { draft = draft.copy(quiet = !draft.quiet) }
-                CheckRow("Kamera kapansın", draft.cameraOff) { draft = draft.copy(cameraOff = !draft.cameraOff) }
+                if (!BuildConfig.PLAY) CheckRow("Kamera kapansın", draft.cameraOff) { draft = draft.copy(cameraOff = !draft.cameraOff) }
             }
         },
         confirmButton = {
@@ -520,7 +524,7 @@ private fun BlockedSection(policy: Policy, apps: List<InstalledApp>, label: (Str
         if (policy.blockedApps.isEmpty()) Note("Buraya eklenen uygulama hiçbir gün açılmaz.")
         policy.blockedApps.sortedBy(label).forEach { UsageRow(label(it), "", it) }
         AddButton("Listeyi değiştir") { picking = true }
-        SwitchRow("Simgeleri de gizle", policy.hideBlocked, detail = "Kapalı uygulama ana ekrandan kaybolur. Listeden çıkarınca geri gelir.") {
+        if (!BuildConfig.PLAY) SwitchRow("Simgeleri de gizle", policy.hideBlocked, detail = "Kapalı uygulama ana ekrandan kaybolur. Listeden çıkarınca geri gelir.") {
             onChange(policy.copy(hideBlocked = it))
         }
     }

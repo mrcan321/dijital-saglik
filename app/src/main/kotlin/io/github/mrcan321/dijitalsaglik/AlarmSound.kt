@@ -36,7 +36,7 @@ class AlarmSound(private val context: Context, private val scope: CoroutineScope
         attempt("titreşim") {
             vibrator.vibrate(
                 CombinedVibration.createParallel(VibrationEffect.createWaveform(longArrayOf(0, 600, 400), 0)),
-                VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM),
+                VibrationAttributes.Builder().setUsage(VibrationAttributes.USAGE_ALARM).build(),
             )
         }
         stopSound = {

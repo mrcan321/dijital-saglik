@@ -14,3 +14,7 @@ internal fun SetupCard(state: LocalState) = Section(if (state.released) "Koruma 
     SelectionContainer { Text("./araclar/telefon.sh kur", fontFamily = FontFamily.Monospace) }
     Note("Yalnızca başkasını yöneteceksen buna gerek yok, Yönettiklerim bölümüne geç.")
 }
+
+/** Aile sürümünde bütün izinleri Device Owner verir. */
+@Composable
+internal fun MissingPermissions(state: LocalState) = Unit

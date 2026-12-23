@@ -56,6 +56,15 @@ android {
             dimension = "rol"
             buildConfigField("boolean", "CAN_BE_SUPERVISED", "false")
         }
+        // Google Play'de yayınlanan, yalnızca ebeveyn ve çocuk arasında çalışan sürüm: docs/play.md
+        create("play") {
+            dimension = "rol"
+            applicationId = "io.github.mrcan321.dijitalsaglik.ebeveyn"
+            minSdk = 31
+            targetSdk = 36
+            buildConfigField("boolean", "CAN_BE_SUPERVISED", "true")
+            buildConfigField("boolean", "PLAY", "true")
+        }
     }
 
     // Device Owner ile çalışan kısım; aile sürümünün iki çeşidinde de aynıdır.
@@ -87,7 +96,7 @@ android {
     testOptions { unitTests.isIncludeAndroidResources = true }
 
     lint {
-        // Yalnızca aile içinde, ADB ile kurulan bir uygulama; Play Store kuralları geçerli değil.
+        // Aile sürümü ADB ile kurulur, Play Store kuralları onu bağlamaz. Play sürümü bu izinleri istemez.
         disable += setOf("QueryAllPackagesPermission", "BatteryLife", "OldTargetApi")
     }
 }

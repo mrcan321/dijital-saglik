@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mrcan321.dijitalsaglik.App
+import io.github.mrcan321.dijitalsaglik.BuildConfig
 import io.github.mrcan321.dijitalsaglik.cloud.Cloud
 import io.github.mrcan321.dijitalsaglik.cloud.DeviceDoc
 import io.github.mrcan321.dijitalsaglik.cloud.Message
@@ -277,13 +278,20 @@ fun LazyListScope.controlTab(
     if (device.ack.sos != null) {
         item { SosSection(app, device, control, onMap = { nav.open(Screen.Map(device.id)) }.takeIf { device.can(Power.LOCATION) }) }
     }
+    if (device.ack.lockWorks == false) {
+        item { ErrorText("Kurallar uygulanamıyor: telefonda erişilebilirlik izni kapatılmış. Dijital Sağlık açılıp izin yeniden verilmeli.") }
+    }
+    if (device.ack.locationWorks == false) {
+        item { Note("Konum alınamıyor: telefonda konum izni verilmemiş veya konum kapatılmış.") }
+    }
     if (device.ack.modesWork == false) {
-        item { Note("Bildirim sessizliği ve renksiz ekran çalışmıyor: telefonda Rahatsız Etme erişimi kapatılmış.") }
+        val old = if (BuildConfig.PLAY) " veya telefonun Android sürümü 15'ten eski" else ""
+        item { Note("Bildirim sessizliği ve renksiz ekran çalışmıyor: telefonda Rahatsız Etme erişimi kapatılmış$old.") }
     }
     if (device.can(Power.LOCK)) {
         item { LockSection(app, device, control) }
         item { BlocksSection(app, device, control, policy, apps) }
-        item { InternetSection(app, device, control) }
+        if (!BuildConfig.PLAY) item { InternetSection(app, device, control) }
     }
     if (device.can(Power.REQUESTS)) item { BonusSection(app, device, policy, apps) }
     item { MoreSection(app, nav, device, control, policy, hasOthers) }
@@ -516,7 +524,7 @@ private fun OfflineCodeDialog(app: App, device: DeviceDoc, onDismiss: () -> Unit
                     )
                 }
                 Note(
-                    (if (action == 0) "Anlık kilidi açar." else "Telefonun tamamına ${formatMinutes(action)} verir, anlık kilidi açmaz.") +
+                    (if (action == 0) "Anlık kilidi${if (BuildConfig.PLAY) " ve ${Supervisor.SETTINGS_OPEN_MINUTES} dakikalığına kilitli ayarları" else ""} açar." else "Telefonun tamamına ${formatMinutes(action)} verir, anlık kilidi açmaz.") +
                         " Kişi bunu Dijital Sağlık > Açma kodu gir ekranına yazar. En az ${OfflineCode.VALID_MINUTES} dakika geçerli, bir kez kullanılır.",
                 )
             }
