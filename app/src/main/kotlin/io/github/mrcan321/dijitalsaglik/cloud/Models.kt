@@ -168,36 +168,35 @@ class PhotoDoc(val jpeg: ByteArray?)
 
 internal val BLOCKS = ListSerializer(InstantBlock.serializer())
 
-/** Okunamayan komut yok sayılır; bozuk bir kayıt yüzünden telefon kilitli kalmaz. */
-internal fun DocumentSnapshot.toControl() = RemoteControl(
-    lock = runCatching {
-        (get("lock") as? Map<*, *>)?.let {
-            InstantLock(
-                id = it["id"] as String,
-                sentAtMillis = (it["sentAtMillis"] as Number).toLong(),
-                startsAtMillis = (it["startsAtMillis"] as Number).toLong(),
-                untilMillis = (it["untilMillis"] as Number?)?.toLong(),
-                note = it["note"] as? String ?: "",
-                by = it["by"] as? String ?: "",
-            )
-        }
-    }.getOrNull(),
-    blocks = getString("blocks")?.let { runCatching { CoreJson.decodeFromString(BLOCKS, it) }.getOrNull() }.orEmpty(),
-    ring = toCommand("ring"),
-    locate = toCommand("locate"),
-    sosSeen = getString("sosSeen"),
-    internetCut = runCatching {
-        (get("internetCut") as? Map<*, *>)?.let {
-            InternetCut(
-                it["id"] as String, (it["sentAtMillis"] as Number).toLong(), (it["untilMillis"] as Number?)?.toLong(), it["by"] as? String ?: "",
-            )
-        }
-    }.getOrNull(),
+internal fun DocumentSnapshot.toControl(): RemoteControl = remoteControl(data.orEmpty())
+
+/** Okunamayan komut yok sayılır; bozuk bir kayıt yüzünden telefon kilitli kalmaz, diğer komutlar da kaybolmaz. */
+internal fun remoteControl(fields: Map<String, Any?>) = RemoteControl(
+    lock = fields.command("lock") {
+        InstantLock(
+            id = it["id"] as String,
+            sentAtMillis = (it["sentAtMillis"] as Number).toLong(),
+            startsAtMillis = (it["startsAtMillis"] as Number).toLong(),
+            untilMillis = (it["untilMillis"] as Number?)?.toLong(),
+            note = it["note"] as? String ?: "",
+            by = it["by"] as? String ?: "",
+        )
+    },
+    blocks = runCatching { CoreJson.decodeFromString(BLOCKS, fields["blocks"] as String) }.getOrNull().orEmpty(),
+    ring = fields.command("ring", ::ringCommand),
+    locate = fields.command("locate", ::ringCommand),
+    sosSeen = fields["sosSeen"] as? String,
+    internetCut = fields.command("internetCut") {
+        InternetCut(
+            it["id"] as String, (it["sentAtMillis"] as Number).toLong(), (it["untilMillis"] as Number?)?.toLong(), it["by"] as? String ?: "",
+        )
+    },
 )
 
-private fun DocumentSnapshot.toCommand(field: String): RingCommand? = runCatching {
-    (get(field) as? Map<*, *>)?.let { RingCommand(it["id"] as String, (it["sentAtMillis"] as Number).toLong()) }
-}.getOrNull()
+private fun ringCommand(fields: Map<*, *>) = RingCommand(fields["id"] as String, (fields["sentAtMillis"] as Number).toLong())
+
+private fun <T> Map<String, Any?>.command(field: String, read: (Map<*, *>) -> T): T? =
+    runCatching { (get(field) as? Map<*, *>)?.let(read) }.getOrNull()
 
 internal fun RingCommand.toMap() = mapOf("id" to id, "sentAtMillis" to sentAtMillis)
 

@@ -150,7 +150,7 @@ Birincisi kilitleri açar ve yetkiyi bırakır. İkincisi yalnızca birincisi ce
 ## Geliştirme
 
 ```bash
-./gradlew :core:test
+./gradlew :core:test :app:testDenetlenenDebugUnitTest
 ```
 
 ```bash

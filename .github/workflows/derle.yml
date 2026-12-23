@@ -17,7 +17,7 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :core:test
+      - run: ./gradlew :core:test :app:testDenetlenenDebugUnitTest
       - run: ./gradlew :app:assembleDebug :app:lintDenetlenenDebug
 
   firestore-kurallari:

@@ -225,6 +225,8 @@ Kimin neyi yazabildiği `firebase/firestore.rules` içindedir ve testlidir. Uygu
 
 ## Ne denendi
 
+Her gönderimde GitHub Actions'da çalışan birim testleri: kural motoru (`core`), telefonda saklanan durum, yetkiler ve komutların okunması (`app`), Firestore güvenlik kuralları (`firebase`). Kurallara eklenen her alanın değişiklik geçmişinde anlatıldığı da sınanır.
+
 Android 15 emülatöründe, yerel Firebase emülatörüyle:
 
 - Eşleşme, kuralların iletilmesi, karşılıklı kullanım (aynı telefon hem denetlenen hem yönetici)
@@ -257,6 +259,7 @@ Android 15 emülatöründe, yerel Firebase emülatörüyle:
 - "İstekler hemen gelsin" kapalıyken dönemsel kontrolle gelen bildirim
 - Yalnızca yönetici sürümü: `adb install` ile kurulum, eşleşme, istek bildirimi, kilitleme
 - Yükleme kapalıyken `telefon.sh guncelle`; bu kısıtlamalar açıkken acil çıkış
+- Veritabanında okunamayan bir kilit kaydı: telefon kilitli kalmıyor, yanındaki diğer komutlar işliyor
 - Yöneticiye giden uyarılar: ADB çıkışı, kullanım erişimi kapatıldı, haber alınamıyor, pil azaldı, SIM değişti, telefon kapandı
 
 Kullanılan emülatör imajında Ayarlar uygulaması ve telefon çevirici yoktu. Kilitli uygulamaya dokununca çıkan Android penceresi, arama ve SMS'in açık kalması ve kaldırma engeli gerçek telefonda ayrıca denenmelidir.
