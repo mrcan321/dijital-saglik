@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
 import {
-  adb, APP, Chrome, colorfulness, front, home, isEnabled, isSuspended, launch, record, screen, script, scrollAndTap, setting, shell, sleep,
+  adb, APP, Chrome, front, home, isEnabled, isSuspended, launch, record, screen, script, scrollAndTap, setting, shell, sleep,
   suspendedApps, tap, until, userRestrictions,
 } from './telefon.js';
 import { Manager } from './yonetici.js';
@@ -66,7 +66,7 @@ async function phoneAndSmsWork() {
   await adb('emu', 'gsm', 'call', NUMBER);
   await until('telefon çalmalı', async () => (await callState()) === RINGING);
   await until('cevapla düğmesi görünmeli', async () => {
-    await tap(/^answer$/i);
+    await tap(/^answer$/i, await screen(true));
     return true;
   });
   await until('arama açılmalı', async () => (await callState()) === IN_CALL);
@@ -190,7 +190,7 @@ test('yetiskin filtresi sunucuya baglanir ve siteleri acmaz', async () => {
   await until('yetişkin sitesi bulunamamalı', async () => CLOSED.test(seen = await find(ADULT))).catch((error) => { throw new Error(`${error.message}: ${seen}`); });
   assert.match(await find('example.org'), /^PING/);
   assert.doesNotMatch(await find('example.org'), CLOSED);
-  assert.ok((await userRestrictions()).has('no_config_private_dns'), 'kişi DNS ayarını değiştirememeli');
+  assert.ok((await userRestrictions()).has('disallow_config_private_dns'), 'kişi DNS ayarını değiştirememeli');
   const chrome = await Chrome.open();
   try {
     assert.match(await chrome.go(`https://${ADULT}/`), /^net::ERR/);
@@ -204,27 +204,21 @@ test('yetiskin filtresi sunucuya baglanir ve siteleri acmaz', async () => {
   await until('adres yeniden bulunmalı', async () => /^PING/.test(seen = await find(ADULT)) && !CLOSED.test(seen));
 });
 
-test('renksiz ekran saati gelince ekran grilesir, bitince renkler doner', async (context) => {
-  await home();
-  await shell(`am start -n ${APP}/.ui.MainActivity`);
-  await sleep(2);
-  assert.ok(await colorfulness('renkli') > 0.2, 'başlangıçta ekran renkli olmalı');
+test('renksiz ekran saatinde Android ekrani grilestirir, saat bitince renkleri geri getirir', async () => {
+  // Emülatörün ekranı renk ayarlarını göstermez, o yüzden piksellere değil Android'in renk servisine bakılır.
+  // Servis bu ayarı yalnızca destekleyen telefonlarda yazar; emülatör destekliyormuş gibi gösterilir.
+  await adb('root');
+  await adb('wait-for-device');
+  await shell('cmd overlay fabricate --target android --name renk android:bool/config_setColorTransformAccelerated 0x12 0xffffffff; cmd overlay enable --user 0 com.android.shell:renk');
+  const gray = async () => /Global saturation:\s+Is activated: (true|false)/.exec(await shell('dumpsys color_display'))?.[1];
+  await until('renk servisi okunmalı', async () => (await gray()) === 'false');
+
   const [hour, minute] = (await shell('date +%H:%M')).trim().split(':').map(Number);
   const now = hour * 60 + minute;
   await manager.policy({ grayHours: { startMinute: (now + 1380) % 1440, endMinute: (now + 60) % 1440 } });
-  await sleep(8);
-  for (const line of (await shell(`dumpsys notification | grep -m1 "ZenRule.*renksiz"; dumpsys SurfaceFlinger | grep -iE -A6 "color ?(transform|matrix)" | head -40`)).split('\n')) context.diagnostic(line);
-  context.diagnostic(`uygulama: ${await colorfulness('gri')}`);
-  const MATRIX = 'i32 1 f 0.213 f 0.213 f 0.213 f 0 f 0.715 f 0.715 f 0.715 f 0 f 0.072 f 0.072 f 0.072 f 0 f 0 f 0 f 0 f 1';
-  context.diagnostic(await adb('root')); await sleep(4);
-  context.diagnostic(await shell(`service call SurfaceFlinger 1015 ${MATRIX}`)); await sleep(2);
-  context.diagnostic(`dogrudan: ${await colorfulness('gri2')}`);
-  context.diagnostic(await shell('dumpsys SurfaceFlinger | grep -iE -A6 "color ?(transform|matrix)" | head -40'));
-  await shell('service call SurfaceFlinger 1015 i32 0');
-  await adb('unroot').catch(() => {}); await sleep(4);
-  await until('ekran grileşmeli', async () => await colorfulness('gri') < 0.03);
+  await until('ekran grileşmeli', async () => (await gray()) === 'true');
   await manager.policy({});
-  await until('renkler dönmeli', async () => await colorfulness('renkli') > 0.2);
+  await until('renkler dönmeli', async () => (await gray()) === 'false');
 });
 
 test('anlik kilit telefon yeniden baslayinca surer', async () => {

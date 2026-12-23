@@ -1,16 +1,15 @@
 // Emülatördeki telefonu ADB ile, Chrome'u DevTools ile kullanır; testlerin eli ve gözüdür.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { promisify } from 'node:util';
-import { inflateSync } from 'node:zlib';
 
 const run = promisify(execFile);
 const ADB = process.env.ADB ?? (process.env.ANDROID_HOME ? `${process.env.ANDROID_HOME}/platform-tools/adb` : 'adb');
 /** Donanım hızlandırması olmayan bir makinede süreleri uzatmak için. */
 const SLOW = Number(process.env.YAVAS ?? 1);
 export const APP = 'io.github.mrcan321.dijitalsaglik';
-export const OUTPUT = new URL('../telefon-ciktisi/', import.meta.url).pathname;
+const OUTPUT = new URL('../telefon-ciktisi/', import.meta.url).pathname;
 
 export const sleep = (seconds) => new Promise((done) => setTimeout(done, seconds * 1000));
 
@@ -82,7 +81,8 @@ export const setting = async (table, key) => (await shell(`settings get ${table}
 
 export async function userRestrictions() {
   const text = await shell('dumpsys user');
-  return new Set(/Effective restrictions:\n([\s\S]*?)\n\s*\n|Effective restrictions:\n((?: {4,}\S+\n)+)/.exec(text)?.[0].match(/no_\w+/g) ?? []);
+  // Adların çoğu "no_", birkaçı "disallow_" ile başlar.
+  return new Set(/Effective restrictions:\n(?: {4,}\S+\n)+/.exec(text)?.[0].match(/\b(no|disallow)_\w+/g) ?? []);
 }
 
 // --- Ekran ---
@@ -90,10 +90,10 @@ export async function userRestrictions() {
 const decode = (text) => text.replace(/&(#\d+|\w+);/g, (all, name) =>
   name[0] === '#' ? String.fromCodePoint(Number(name.slice(1))) : { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[name] ?? all);
 
-/** Ekrandaki yazılar ve düğmeler. */
-export async function screen() {
+/** Ekrandaki yazılar ve düğmeler. Üstten inen bildirimler yalnızca [everything] ile görünür. */
+export async function screen(everything = false) {
   const xml = await until('ekran okunmalı', async () => {
-    const text = await shell('rm -f /sdcard/ekran.xml; uiautomator dump /sdcard/ekran.xml >/dev/null; cat /sdcard/ekran.xml');
+    const text = await shell(`rm -f /sdcard/ekran.xml; uiautomator dump ${everything ? '--windows' : ''} /sdcard/ekran.xml >/dev/null; cat /sdcard/ekran.xml`);
     return text.startsWith('<?xml') && text;
   }, 60);
   return [...xml.matchAll(/<node ([^>]*)>/g)].map(([, attributes]) => {
@@ -124,55 +124,12 @@ export async function scrollAndTap(match) {
   assert.fail(`ekranda bulunamadı: ${match}. Görünenler: ${(await screen()).map((it) => it.label).filter(Boolean).join(' | ')}`);
 }
 
-/** Ekranın renkliliği: 0 gri, 1 tam renkli. Emülatörün kendi çizdiği görüntüye bakar; Android'in ekran görüntüsü renkleri değiştirmeden verir. */
-export async function colorfulness(name) {
-  const folder = `${OUTPUT}${name}/`;
-  rmSync(folder, { recursive: true, force: true });
-  mkdirSync(folder, { recursive: true });
-  await adb('emu', 'screenrecord', 'screenshot', folder);
-  const file = await until('emülatör görüntüsü oluşmalı', () => readdirSync(folder).find((it) => it.endsWith('.png')));
-  await sleep(1);
-  return pngColorfulness(readFileSync(folder + file));
-}
-
-export function pngColorfulness(png) {
-  const width = png.readUInt32BE(16);
-  const height = png.readUInt32BE(20);
-  const channels = { 2: 3, 6: 4 }[png[25]];
-  assert.ok(png[24] === 8 && channels, 'beklenmeyen PNG türü');
-  const parts = [];
-  for (let at = 8; at < png.length; at += png.readUInt32BE(at) + 12) {
-    if (png.toString('latin1', at + 4, at + 8) === 'IDAT') parts.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
-  }
-  const data = inflateSync(Buffer.concat(parts));
-  const stride = width * channels;
-  let above = Buffer.alloc(stride);
-  let most = 0;
-  for (let row = 0; row < height; row += 1) {
-    const filter = data[row * (stride + 1)];
-    const line = Buffer.from(data.subarray(row * (stride + 1) + 1, (row + 1) * (stride + 1)));
-    for (let i = 0; i < stride; i += 1) {
-      const a = i >= channels ? line[i - channels] : 0;
-      const b = above[i];
-      const c = i >= channels ? above[i - channels] : 0;
-      const p = a + b - c;
-      const paeth = Math.abs(p - a) <= Math.abs(p - b) && Math.abs(p - a) <= Math.abs(p - c) ? a : Math.abs(p - b) <= Math.abs(p - c) ? b : c;
-      line[i] = (line[i] + [0, a, b, (a + b) >> 1, paeth][filter]) & 255;
-    }
-    for (let i = 0; i < stride; i += channels) {
-      most = Math.max(most, Math.max(line[i], line[i + 1], line[i + 2]) - Math.min(line[i], line[i + 1], line[i + 2]));
-    }
-    above = line;
-  }
-  return most / 255;
-}
-
 /** Bir test düştüğünde ne olduğunu anlamak için. */
 export async function record(name) {
   mkdirSync(OUTPUT, { recursive: true });
   const { stdout } = await run(ADB, ['exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20, encoding: 'buffer' });
   writeFileSync(`${OUTPUT}${name}.png`, stdout);
-  writeFileSync(`${OUTPUT}${name}.txt`, await shell('dumpsys activity activities | grep -E "Resumed|Hist"; dumpsys color_display; dumpsys notification | grep -A60 "Zen Mode"; logcat -d -t 1500'));
+  writeFileSync(`${OUTPUT}${name}.txt`, await shell('dumpsys activity activities | grep -E "Resumed|Hist"; dumpsys color_display; logcat -d -t 1500'));
 }
 
 // --- Chrome ---
