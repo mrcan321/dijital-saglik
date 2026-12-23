@@ -44,7 +44,7 @@ Kararların gerekçeleri ve bilinen sınırlar: [docs/tasarim.md](docs/tasarim.m
 
 1. [Firebase konsolunda](https://console.firebase.google.com) yeni proje aç, ücretsiz Spark planında bırak.
 2. **Authentication > Sign-in method** bölümünde **Anonymous** girişi aç.
-3. **Firestore Database** oluştur. Üretim (production) modunu ve yakın bir bölgeyi seç.
+3. **Firestore Database** oluştur. **Standard** sürümünü, üretim (production) modunu ve yakın bir bölgeyi seç. Veritabanı adı `(default)` kalsın, uygulama ona bağlanır.
 4. Projeye Android uygulaması ekle. Paket adı: `io.github.mrcan321.dijitalsaglik`
 5. İndirilen `google-services.json` dosyasını `app/` klasörüne koy. Bu dosya `.gitignore` içindedir, repoya girmez.
 6. Güvenlik kurallarını yükle. Bu adım atlanırsa hiçbir telefon veri yazamaz.
@@ -60,6 +60,15 @@ npx firebase login --no-localhost
 ```bash
 npx firebase deploy --only firestore:rules --project PROJE_KIMLIGI
 ```
+
+Telefonda kod oluştururken hata çıkarsa:
+
+| Ekranda yazan | Neden |
+|---|---|
+| Firebase ayarı yok | Dosya `app/` içinde değil veya sonradan kondu. Yeniden derle. |
+| Firebase girişi kabul etmedi | 2. adım atlanmış: Anonymous girişi kapalı. |
+| Firebase bu işlemi reddetti | 6. adım atlanmış: güvenlik kuralları yüklenmemiş. |
+| Bağlanılamadı | İnternet yok. İnternet varsa 3. adımı kontrol et: veritabanı oluşturulmamış olabilir. |
 
 ## 2. Derleme
 

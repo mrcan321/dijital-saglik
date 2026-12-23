@@ -31,6 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.firebase.FirebaseException
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.firestore.FirebaseFirestoreException
 import io.github.mrcan321.dijitalsaglik.App
 import io.github.mrcan321.dijitalsaglik.LocalState
 import io.github.mrcan321.dijitalsaglik.cloud.Cloud
@@ -580,5 +583,12 @@ fun reasonText(reason: BlockReason): String = when (reason) {
     is BlockReason.Break -> "Mola saat ${clockUp(reason.until)} olunca biter."
 }
 
-fun userMessage(e: Exception): String =
-    if (e is CloudException) e.message.orEmpty() else "Bağlanılamadı. İnternet bağlantısını kontrol edip yeniden dene."
+/** Yeni kurulan Firebase projesindeki eksikler internet sorunu gibi görünmesin. */
+fun userMessage(e: Exception): String = when {
+    e is CloudException -> e.message.orEmpty()
+    e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+        "Firebase bu işlemi reddetti. Proje yeniyse güvenlik kuralları yüklenmemiş olabilir (README, 1. bölüm)."
+    e is FirebaseException && e !is FirebaseFirestoreException && e !is FirebaseNetworkException ->
+        "Firebase girişi kabul etmedi. Proje yeniyse Anonymous girişi açılmamış olabilir (README, 1. bölüm). Ayrıntı: ${e.message}"
+    else -> "Bağlanılamadı. İnternet bağlantısını kontrol edip yeniden dene."
+}
