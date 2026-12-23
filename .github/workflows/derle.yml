@@ -99,7 +99,10 @@ jobs:
     env:
       ANDROID_USER_HOME: /home/runner/.android
     steps:
+      # Arka arkaya giren iki değişiklikte sonda biten iş eskisininki olabilir; hangisi biterse bitsin son hali derlenir.
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.mrcan321.dijitalsaglik.LocalState
 import io.github.mrcan321.dijitalsaglik.core.ROUTE_DAYS
 import io.github.mrcan321.dijitalsaglik.device.LockService
@@ -77,28 +76,17 @@ internal fun MissingPermissions(state: LocalState) {
 private fun LocationAccessCard() {
     val context = LocalContext.current
     fun granted(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
-    var foreground by remember { mutableStateOf(true) }
-    var background by remember { mutableStateOf(true) }
-    var enabled by remember { mutableStateOf(true) }
-    fun refresh() {
-        foreground = granted(Manifest.permission.ACCESS_FINE_LOCATION)
-        background = granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-        enabled = context.getSystemService(LocationManager::class.java).isLocationEnabled
-    }
-    LifecycleResumeEffect(Unit) {
-        refresh()
-        onPauseOrDispose {}
-    }
+    val foreground by rememberLive { granted(Manifest.permission.ACCESS_FINE_LOCATION) }
+    val background by rememberLive { granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }
+    val enabled by rememberLive { context.getSystemService(LocationManager::class.java).isLocationEnabled }
     // Android iki retten sonra soruyu göstermez; o zaman izin ancak uygulama ayarlarından açılır.
     fun openAppSettings() =
         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
     val askBackground = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        refresh()
         if (!ok) openAppSettings()
     }
     val askForeground = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        refresh()
-        if (foreground) askBackground.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) else openAppSettings()
+        if (granted(Manifest.permission.ACCESS_FINE_LOCATION)) askBackground.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) else openAppSettings()
     }
     if (foreground && background && enabled) return
     Section("Konum izni gerekli", highlight = true) {

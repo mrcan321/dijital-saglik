@@ -157,11 +157,13 @@ class Whereabouts(private val app: App) {
             if (location.hasAccuracy()) ceil(location.accuracy).toInt() else UNKNOWN_ACCURACY_METERS,
             now - (SystemClock.elapsedRealtime() - location.elapsedRealtimeNanos / 1_000_000),
         )
-        if (fix.atMillis <= (app.store.value.lastFix?.atMillis ?: 0)) return@attempt
+        val before = app.store.value.lastFix
+        if (fix.atMillis <= (before?.atMillis ?: 0)) return@attempt
         app.store.update { it.copy(lastFix = fix) }
         val moved = changePresence { places -> withFix(places, fix) }
         remember(fix)
-        publish(force = moved || mode == Mode.LIVE)
+        // İlk konum, izin açılırken giden boş kaydın ardından bekletilmesin.
+        publish(force = before == null || moved || mode == Mode.LIVE)
         val state = app.store.value
         if (state.presence.isUncertain(state.policy.places, fix) && now - lastPrecise > PRECISE_EVERY_MILLIS) askPrecise()
     }

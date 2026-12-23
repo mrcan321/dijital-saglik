@@ -68,6 +68,12 @@ export class Manager extends Peer {
     return (await getDoc(doc(this.db, 'devices', this.device))).data();
   }
 
+  /** Telefonun son bildirdiği konum. */
+  async location() {
+    const data = (await getDoc(doc(this.db, `devices/${this.device}/state/location`))).data();
+    return data && JSON.parse(data.json);
+  }
+
   policy(rules) {
     return setDoc(doc(this.db, `devices/${this.device}/state/policy`), { json: JSON.stringify(rules), updatedAt: serverTimestamp() });
   }

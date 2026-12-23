@@ -193,6 +193,29 @@ test('izin kapatilirsa yonetici haberdar olur, acilinca kilit geri gelir', async
   await isCovered(CHROME);
 });
 
+test('konum izni acilinca ilk konum yoneticiye hemen gider, konum kapaninca haberi olur', async () => {
+  await manager.policy({ locationOn: true });
+  await home();
+  await launch(APP);
+  // Google, konumun ne için toplandığının izin istenmeden önce yazılmasını ister.
+  await sees('Konum izni gerekli');
+  await until('yönetici iznin kapalı olduğunu görmeli', async () => (await manager.status()).ack?.locationWorks === false, 60);
+  assert.equal(await manager.location(), undefined, 'izin yokken konum gitmemeli');
+  await shell(`cmd location set-location-enabled true; for P in FINE COARSE BACKGROUND; do pm grant ${APP} android.permission.ACCESS_\${P}_LOCATION; done`);
+  const fix = await until('konum yöneticiye ulaşmalı', async () => {
+    await adb('emu', 'geo', 'fix', '32.85', '39.92');
+    return (await manager.location())?.fix;
+  }, 90);
+  assert.ok(Math.abs(fix.point.lat - 39.92) < 0.01 && Math.abs(fix.point.lng - 32.85) < 0.01, JSON.stringify(fix));
+  await until('uyarı ekrandan kalkmalı', async () => !(await screen()).some((it) => it.label === 'Konum izni gerekli'));
+  await shell('cmd location set-location-enabled false');
+  await until('yönetici konumun kapandığını görmeli', async () => (await manager.status()).ack?.locationWorks === false, 60);
+  await sees('Telefonun konumu kapalı. Yöneticin bunu görüyor.');
+  await shell('cmd location set-location-enabled true');
+  await manager.policy({});
+  await until('konum kapatılınca sunucudan silinmeli', async () => await manager.location() === undefined, 60);
+});
+
 test('denetim bitince her sey acilir ve izin birakilir', async () => {
   await manager.release();
   await until('denetim bitmeli', async () => (await manager.status()).protection === 'released', 60);
