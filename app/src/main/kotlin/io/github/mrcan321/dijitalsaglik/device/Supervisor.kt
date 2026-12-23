@@ -38,6 +38,7 @@ import io.github.mrcan321.dijitalsaglik.core.UsageReport
 import io.github.mrcan321.dijitalsaglik.core.autoGrantCandidate
 import io.github.mrcan321.dijitalsaglik.core.blockFor
 import io.github.mrcan321.dijitalsaglik.core.bonusGrantsFor
+import io.github.mrcan321.dijitalsaglik.core.commandIds
 import io.github.mrcan321.dijitalsaglik.core.dueWarnings
 import io.github.mrcan321.dijitalsaglik.core.earnedGrants
 import io.github.mrcan321.dijitalsaglik.core.extraOpeningsFor
@@ -196,6 +197,18 @@ class Supervisor(private val app: App) {
         wake()
     }
 
+    /**
+     * ADB çıkışından sonra eski yöneticiyle devam edilir. Yeni eşleşmede komutları yönetici temizler; burada
+     * araya kimse girmediği için, telefona hiç ulaşmamış olanlar dahil eski komutlar açılmış sayılır.
+     */
+    suspend fun resumeProtection() {
+        val state = app.store.value
+        val manager = state.managerUid ?: return
+        val control = runCatching { app.cloud.ownControl() }.getOrDefault(state.control)
+        app.store.update { it.copy(control = control, openedIds = it.openedIds + control.commandIds()) }
+        startProtection(manager, state.managerName)
+    }
+
     fun startProtection(managerUid: String, managerName: String?) {
         app.protection.apply()
         val installed = app.catalog.load(emptySet()).mapTo(HashSet()) { it.packageName }
@@ -334,7 +347,7 @@ class Supervisor(private val app: App) {
         app.store.update {
             val used = it.copy(usedCodes = (it.usedCodes + match.useKey).toList().takeLast(20).toSet(), wrongCodes = 0)
             if (match.action == 0) {
-                used.copy(openedLockId = lock?.id)
+                used.copy(openedIds = it.openedIds.intersect(it.control.commandIds()) + setOfNotNull(lock?.id))
             } else {
                 val bonus = Bonus("kod-$now", TimeTarget(TargetType.DEVICE), match.action, now, "Telefonun tamamı")
                 used.copy(codeBonuses = (listOf(bonus) + it.codeBonuses).take(20))
@@ -670,7 +683,8 @@ class Supervisor(private val app: App) {
             app.cloud.publishSecret(state.codeSecret!!)
         }
         val ack = Ack(
-            state.control.lock?.id, state.lastRingId, ringer.stoppedId, state.openedLockId, state.sos?.id, state.sos?.startedAtMillis,
+            state.control.lock?.id, state.lastRingId, ringer.stoppedId,
+            state.openedIds.intersect(state.control.commandIds()), state.sos?.id, state.sos?.startedAtMillis,
             internetCut = state.control.internetCut?.id?.takeIf { web.internetCut }, filterWorks = web.filterWorks,
             modesWork = if (state.policy.usesModes) app.protection.modes.hasAccess else null,
         )

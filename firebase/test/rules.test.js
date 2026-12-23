@@ -249,7 +249,7 @@ describe('eşleşmiş telefon', () => {
     await assertSucceeds(lockChild());
     await seed('devices/parent/state/control', { lock: lock({ untilMillis: Date.now() + 60_000 }) });
     await assertFails(lockChild());
-    await mutual({ ack: { opened: 'k1' } });
+    await mutual({ ack: { opened: ['i1', 'k1'] } });
     await assertSucceeds(lockChild());
     await mutual({ protection: 'released' });
     await assertSucceeds(lockChild());

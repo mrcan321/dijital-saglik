@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,9 +69,15 @@ class LockActivity : ComponentActivity() {
         val wholePhone = evaluation?.wholePhoneReason
         val lock = evaluation?.lock?.takeIf { evaluation?.lockActive == true }
         val reasons = evaluation?.decisions?.get(pkg)?.takeIf { it.blocked }?.reasons.orEmpty()
-        // Neden ortadan kalkınca ekran kendiliğinden kapanır: anlık kilit açılınca, mola bitince, ek süre gelince.
+        // Neden ortadan kalkınca ekran kendiliğinden kapanır: anlık kilit açılınca, mola bitince, ek süre gelince,
+        // denetim ADB ile kaldırılınca (o zaman evaluation yeniden null olur).
         val closed = if (pkg.isEmpty()) lock != null else wholePhone != null || reasons.isNotEmpty()
-        LaunchedEffect(closed) { if (!closed && evaluation != null) finish() }
+        val ready = evaluation != null
+        var wasReady by remember { mutableStateOf(false) }
+        LaunchedEffect(ready, closed) {
+            if (ready) wasReady = true
+            if (wasReady && !closed) finish()
+        }
         // Ek süre bu kilitleri açmaz, istemek boşuna olur.
         val timeHelps = lock == null && reasons.any { it !is BlockReason.OpeningLimit } && reasons.none {
             it is BlockReason.NotApproved || it is BlockReason.BlockedByManager || it is BlockReason.UsageAccessLost ||

@@ -21,8 +21,10 @@ import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.UsageDay
 import io.github.mrcan321.dijitalsaglik.core.UsageInterval
 import io.github.mrcan321.dijitalsaglik.core.UsageReport
+import io.github.mrcan321.dijitalsaglik.core.commandIds
 import io.github.mrcan321.dijitalsaglik.core.earnedTasks
 import io.github.mrcan321.dijitalsaglik.core.within
+import io.github.mrcan321.dijitalsaglik.core.without
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,8 +56,8 @@ data class LocalState(
     val siblings: Map<String, String> = emptyMap(),
     /** Diğer cihazların son raporları. İnternetsizken de bilinen kadarı süreye sayılır. */
     val siblingReports: Map<String, List<UsageReport>> = emptyMap(),
-    /** Kodla veya ADB çıkışıyla açılmış kilit; sunucuda dursa da artık uygulanmaz. */
-    val openedLockId: String? = null,
+    /** Kodla açılmış kilit ve denetim kalkarken geçerli olan komutlar; sunucuda dursalar da artık uygulanmazlar. */
+    val openedIds: Set<String> = emptySet(),
     val lastRingId: String? = null,
     val bonuses: List<Bonus> = emptyList(),
     /** İnternetsiz açma koduyla açılan süreler. */
@@ -96,7 +98,7 @@ data class LocalState(
     val notified: Set<String> = emptySet(),
 ) {
     val isSupervised: Boolean get() = managerUid != null && !released
-    val activeControl: RemoteControl get() = if (control.lock?.id == openedLockId) control.copy(lock = null) else control
+    val activeControl: RemoteControl get() = control.without(openedIds)
 
     /** Konum yalnızca yönetici açtıysa ve kişi bunu kabul ettiyse okunur. */
     val sharesLocation: Boolean get() = isSupervised && policy.locationOn && consent >= CONSENT_LOCATION
@@ -113,9 +115,9 @@ data class LocalState(
     /** Telefonun şu an bulunduğu yerler. */
     val placeIds: Set<String> get() = if (sharesLocation) presence.placeIds else emptySet()
 
-    /** Koruma kalktı. O sırada süren anlık kilit de bitmiştir, telefon yeniden eşleşince geri gelmemeli. */
+    /** Koruma kalktı. O sırada süren kilit, internet kesintisi ve kapatmalar da bitmiştir, yeniden eşleşince geri gelmemeli. */
     fun afterRelease(): LocalState = copy(
-        released = true, openedLockId = control.lock?.id, presence = Presence(), lastFix = null, sos = null,
+        released = true, openedIds = control.commandIds(), presence = Presence(), lastFix = null, sos = null,
         deputies = emptyList(), siblings = emptyMap(), siblingReports = emptyMap(),
     )
 

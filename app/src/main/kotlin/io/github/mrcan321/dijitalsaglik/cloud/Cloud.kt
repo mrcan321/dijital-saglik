@@ -48,6 +48,7 @@ import io.github.mrcan321.dijitalsaglik.core.isActive
 import io.github.mrcan321.dijitalsaglik.core.lockNote
 import io.github.mrcan321.dijitalsaglik.core.mergeReports
 import io.github.mrcan321.dijitalsaglik.core.rulesNote
+import io.github.mrcan321.dijitalsaglik.core.without
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
 import io.github.mrcan321.dijitalsaglik.ui.dateTime
 import java.security.SecureRandom
@@ -547,7 +548,7 @@ class Cloud(context: Context) {
     }
 
     suspend fun changeBlocks(device: DeviceDoc, change: (List<InstantBlock>) -> List<InstantBlock>) = control(device) { current ->
-        val live = current().blocks.filter { it.isActive(System.currentTimeMillis()) }
+        val live = current().without(device.ack.opened).blocks.filter { it.isActive(System.currentTimeMillis()) }
         val next = change(live).map { if (it in live) it else it.copy(by = device.access.name) }
         Command(mapOf("blocks" to CoreJson.encodeToString(BLOCKS, next)), blocksNote(live, next, ZoneId.systemDefault()))
     }
@@ -618,6 +619,9 @@ class Cloud(context: Context) {
     // --- Ortak ---
 
     fun control(deviceUid: String): Flow<RemoteControl> = controlRef(deviceUid).snapshots { it.toControl() }
+
+    /** Bu telefona verilmiş komutların sunucudaki son hâli. */
+    suspend fun ownControl(): RemoteControl = controlRef(signIn()).get(Source.SERVER).await().toControl()
 
     fun bonuses(deviceUid: String): Flow<List<Bonus>> =
         device(deviceUid).collection("bonuses").orderBy("at", Query.Direction.DESCENDING).limit(20)

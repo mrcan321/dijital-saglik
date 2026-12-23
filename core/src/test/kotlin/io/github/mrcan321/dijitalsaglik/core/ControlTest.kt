@@ -39,6 +39,18 @@ class ControlTest {
     }
 
     @Test
+    fun `cikistan once verilmis komutlar yeniden eslesince uygulanmaz, sonrakiler uygulanir`() {
+        fun block(id: String) = InstantBlock(id, TimeTarget(TargetType.APP, INSTA), "Instagram", noon.toEpochMilli())
+        val old = RemoteControl(lock(), listOf(block("b1")), internetCut = InternetCut("i1", noon.toEpochMilli()), sosSeen = "s")
+        val opened = old.commandIds()
+        assertEquals(setOf("k", "b1", "i1"), opened)
+        assertEquals(RemoteControl(sosSeen = "s"), old.without(opened))
+        val new = old.copy(blocks = old.blocks + block("b2"), internetCut = InternetCut("i2", noon.toEpochMilli()))
+        assertEquals(setOf("b2", "i2"), new.without(opened).commandIds())
+        assertEquals(old, old.without(emptySet()))
+    }
+
+    @Test
     fun `ana ekran ve ayarlar listeden cikarilsa da kapanmaz`() {
         assertFalse(LAUNCHER in evaluate(RemoteControl(lock()), Policy(lockNotOpen = setOf(LAUNCHER))).blockedPackages)
     }

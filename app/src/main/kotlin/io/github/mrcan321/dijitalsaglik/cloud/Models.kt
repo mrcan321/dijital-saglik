@@ -78,8 +78,8 @@ data class Ack(
     val ring: String? = null,
     /** Çalma, telefonda susturuldu veya süresi doldu. */
     val ringStopped: String? = null,
-    /** İnternetsiz açma koduyla açılmış kilit. */
-    val opened: String? = null,
+    /** Kodla açılmış kilit ve denetim kalkmadan önce verilmiş komutlar; telefonda artık geçerli değiller. */
+    val opened: Set<String> = emptySet(),
     /** Süren acil durum çağrısı. */
     val sos: String? = null,
     val sosAtMillis: Long? = null,
@@ -138,7 +138,8 @@ internal fun DocumentSnapshot.toDevice() = DeviceDoc(
     pairedAtMillis = estimatedMillis("pairedAt"),
     ack = (get("ack") as? Map<*, *>).orEmpty().let {
         Ack(
-            it["lock"] as? String, it["ring"] as? String, it["ringStopped"] as? String, it["opened"] as? String,
+            it["lock"] as? String, it["ring"] as? String, it["ringStopped"] as? String,
+            (it["opened"] as? List<*>).orEmpty().mapTo(LinkedHashSet()) { id -> "$id" },
             it["sos"] as? String, (it["sosAtMillis"] as? Number)?.toLong(),
             it["internetCut"] as? String, it["filterWorks"] as? Boolean, it["modesWork"] as? Boolean,
         )
@@ -158,7 +159,7 @@ internal fun Any?.toPowers(): Set<Power> =
     (this as? List<*>).orEmpty().mapNotNullTo(LinkedHashSet()) { name -> Power.entries.firstOrNull { it.name == name } }
 
 internal fun Ack.toMap() = mapOf(
-    "lock" to lock, "ring" to ring, "ringStopped" to ringStopped, "opened" to opened, "sos" to sos, "sosAtMillis" to sosAtMillis,
+    "lock" to lock, "ring" to ring, "ringStopped" to ringStopped, "opened" to opened.toList(), "sos" to sos, "sosAtMillis" to sosAtMillis,
     "internetCut" to internetCut, "filterWorks" to filterWorks, "modesWork" to modesWork,
 )
 

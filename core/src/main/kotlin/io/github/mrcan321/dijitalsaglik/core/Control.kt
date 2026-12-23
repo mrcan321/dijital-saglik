@@ -43,6 +43,16 @@ data class RemoteControl(
     val internetCut: InternetCut? = null,
 )
 
+/** Yönetici kaldırana kadar süren komutların kimlikleri. */
+fun RemoteControl.commandIds(): Set<String> = setOfNotNull(lock?.id, internetCut?.id) + blocks.map { it.id }
+
+/** Telefonda açılmış komutlar çıkarılmış hâli; bunlar sunucuda dursa da uygulanmaz. */
+fun RemoteControl.without(opened: Set<String>): RemoteControl = copy(
+    lock = lock?.takeIf { it.id !in opened },
+    blocks = blocks.filter { it.id !in opened },
+    internetCut = internetCut?.takeIf { it.id !in opened },
+)
+
 /** Kişi istemeden verilen süre. İnternetsiz açma koduyla açılan süre de böyle kaydedilir. */
 @Serializable
 data class Bonus(

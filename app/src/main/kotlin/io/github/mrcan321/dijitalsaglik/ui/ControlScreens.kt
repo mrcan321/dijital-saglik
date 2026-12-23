@@ -66,6 +66,7 @@ import io.github.mrcan321.dijitalsaglik.core.formatMinutes
 import io.github.mrcan321.dijitalsaglik.core.isActive
 import io.github.mrcan321.dijitalsaglik.core.isInForce
 import io.github.mrcan321.dijitalsaglik.core.nextClockTime
+import io.github.mrcan321.dijitalsaglik.core.without
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
 import io.github.mrcan321.dijitalsaglik.device.Supervisor
 import kotlinx.coroutines.CancellationException
@@ -143,7 +144,7 @@ fun untilText(untilMillis: Long?): String =
 
 /** Geçerli kilit. Telefonda kodla açılmış olan artık geçerli değildir. */
 fun currentLock(device: DeviceDoc, control: RemoteControl?, now: Long): InstantLock? =
-    control?.lock?.takeIf { it.isInForce(now) && it.id != device.ack.opened }
+    control?.lock?.takeIf { it.isInForce(now) && it.id !in device.ack.opened }
 
 fun lockStatus(device: DeviceDoc, lock: InstantLock, now: Long): String = when {
     device.ack.lock != lock.id -> "Kilit gönderildi, telefona ulaşması bekleniyor."
@@ -315,7 +316,7 @@ private fun BlocksSection(app: App, device: DeviceDoc, control: RemoteControl?, 
     val now = rememberNow()
     var adding by remember { mutableStateOf(false) }
     Section("Bir uygulamayı kapat") {
-        val blocks = control?.blocks.orEmpty().filter { it.isActive(now) }
+        val blocks = control?.without(device.ack.opened)?.blocks.orEmpty().filter { it.isActive(now) }
         if (blocks.isEmpty()) Note("Telefon açık kalır, yalnızca seçtiğin uygulama veya grup kapanır.")
         blocks.forEach { block ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -13,11 +13,11 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
     }
 
-    // Kilit, süresi geçmediyse ve kodla açılmadıysa sürüyordur. Geri sayımdaki kilit de sayılır.
+    // Kilit, süresi geçmediyse ve telefonda açılmadıysa sürüyordur. Geri sayımdaki kilit de sayılır.
     function lockInForce(lock, device) {
       return lock != null
         && (lock.untilMillis == null || request.time.toMillis() < lock.untilMillis)
-        && device.get('ack', {}).get('opened', '') != lock.id
+        && !(lock.id in device.get('ack', {}).get('opened', []))
         && device.protection == 'active';
     }
 

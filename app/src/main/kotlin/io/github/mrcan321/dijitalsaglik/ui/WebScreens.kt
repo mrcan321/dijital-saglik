@@ -54,7 +54,7 @@ fun InternetSection(app: App, device: DeviceDoc, control: RemoteControl?) {
     val action = rememberAction()
     val now = rememberNow()
     var choosing by remember { mutableStateOf(false) }
-    val cut = control?.internetCut?.takeIf { it.isActive(now) }
+    val cut = control?.internetCut?.takeIf { it.isActive(now) && it.id !in device.ack.opened }
     Section("İnternet", highlight = cut != null) {
         if (cut == null) {
             OutlinedButton(enabled = !action.busy, onClick = { choosing = true }) { Text("İnterneti durdur") }
