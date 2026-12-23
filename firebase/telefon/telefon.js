@@ -90,10 +90,10 @@ export async function userRestrictions() {
 const decode = (text) => text.replace(/&(#\d+|\w+);/g, (all, name) =>
   name[0] === '#' ? String.fromCodePoint(Number(name.slice(1))) : { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[name] ?? all);
 
-/** Ekrandaki yazılar ve düğmeler. Üstten inen bildirimler yalnızca [everything] ile görünür. */
-export async function screen(everything = false) {
+/** Ekrandaki yazılar ve düğmeler. */
+export async function screen() {
   const xml = await until('ekran okunmalı', async () => {
-    const text = await shell(`rm -f /sdcard/ekran.xml; uiautomator dump ${everything ? '--windows' : ''} /sdcard/ekran.xml >/dev/null; cat /sdcard/ekran.xml`);
+    const text = await shell(`rm -f /sdcard/ekran.xml; uiautomator dump /sdcard/ekran.xml >/dev/null; cat /sdcard/ekran.xml`);
     return text.startsWith('<?xml') && text;
   }, 60);
   return [...xml.matchAll(/<node ([^>]*)>/g)].map(([, attributes]) => {
@@ -124,17 +124,12 @@ export async function scrollAndTap(match) {
   assert.fail(`ekranda bulunamadı: ${match}. Görünenler: ${(await screen()).map((it) => it.label).filter(Boolean).join(' | ')}`);
 }
 
-export async function save(name, command) {
-  mkdirSync(OUTPUT, { recursive: true });
-  writeFileSync(`${OUTPUT}${name}.txt`, await shell(command));
-}
-
 /** Bir test düştüğünde ne olduğunu anlamak için. */
 export async function record(name) {
   mkdirSync(OUTPUT, { recursive: true });
   const { stdout } = await run(ADB, ['exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20, encoding: 'buffer' });
   writeFileSync(`${OUTPUT}${name}.png`, stdout);
-  writeFileSync(`${OUTPUT}${name}.txt`, await shell('dumpsys activity activities | grep -E "Resumed|Hist"; dumpsys color_display; logcat -d -t 1500'));
+  writeFileSync(`${OUTPUT}${name}.txt`, await shell('dumpsys activity activities | grep -E "Resumed|Hist"; logcat -d -t 1500'));
 }
 
 // --- Chrome ---

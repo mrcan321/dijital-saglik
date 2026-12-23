@@ -234,7 +234,7 @@ Her gönderimde GitHub Actions'da çalışan birim testleri: kural motoru (`core
 - Uygulamanın kaldırılamaması: kaldırma isteği reddedilir, Ayarlar'daki "Kaldır" ve "Durmaya zorla" düğmeleri kapalıdır
 - Gerçek Chrome'da engellenen site, izin listesi ve Google güvenli arama
 - Yetişkin filtresinin Cloudflare'e bağlanması, deneme sitesinin açılmaması, kişinin DNS ayarını değiştirememesi
-- Renksiz ekran saatinde Android'in renk servisinin griye geçmesi ve saat bitince dönmesi
+- Renksiz ekran saatinde Android'in ekrana gri renk ayarı vermesi ve saat bitince geri alması
 - Kilitliyken normal ve acil ADB çıkışı, yöneticiye giden haber, sonrasında uygulamanın kaldırılabilmesi
 
 **Elle**, Android 15 emülatöründe, yerel Firebase emülatörüyle:
@@ -275,7 +275,7 @@ Her gönderimde GitHub Actions'da çalışan birim testleri: kural motoru (`core
 Emülatörde olmayan parçalar:
 
 - **Adım sayacı** taklit edilir (`StepEarningTest`): adım gelince sürenin açılması ve günlük tavan, uygulamanın kendi döngüsüyle sınanır. Telefonun adımı ne kadar doğru saydığı gerçek telefonda görülür.
-- **Gri görüntü:** emülatörün ekranı renk ayarlarını göstermez, Android'e doğrudan verilen gri ayarını bile. Rengin gerçekten gittiği gerçek telefonda görülür.
+- **Gri görüntü:** Android'in ekrana verdiği gri ayarı okunup sınanır, ama emülatörün ekranı bu ayarı göstermez. Görüntüye gerçek telefonda bir kez bakmak yeter.
 
 Gerçek bir telefonda ve gerçek Firebase projesinde henüz denenmedi. Üreticilerin (Samsung, Xiaomi) eklediği farklar ancak orada ortaya çıkar.
 
