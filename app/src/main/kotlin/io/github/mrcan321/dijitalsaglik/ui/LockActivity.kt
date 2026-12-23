@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
@@ -59,9 +60,16 @@ class LockActivity : ComponentActivity() {
         lockedPackage = intent.getStringExtra(EXTRA_PACKAGE).orEmpty()
     }
 
+    private fun goHome() {
+        startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        finish()
+    }
+
     @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun Content(pkg: String) {
+        // Play sürümünde kapalı uygulama bu ekranın hemen altındadır; geri tuşu ona dönmemeli.
+        BackHandler(onBack = ::goHome)
         val evaluation by app.supervisor.evaluation.collectAsStateWithLifecycle()
         val apps by app.supervisor.apps.collectAsStateWithLifecycle()
         val label = apps.firstOrNull { it.packageName == pkg }?.label ?: "Uygulama"
@@ -81,7 +89,8 @@ class LockActivity : ComponentActivity() {
         // Ek süre bu kilitleri açmaz, istemek boşuna olur.
         val timeHelps = lock == null && reasons.any { it !is BlockReason.OpeningLimit } && reasons.none {
             it is BlockReason.NotApproved || it is BlockReason.BlockedByManager || it is BlockReason.UsageAccessLost ||
-                it is BlockReason.ClosedNow || it is BlockReason.OtherBrowser || it is BlockReason.Break
+                it is BlockReason.ClosedNow || it is BlockReason.OtherBrowser || it is BlockReason.Break ||
+                it is BlockReason.SettingsLocked
         }
         // Kazanılan süre saat ve yer kurallarını aşmaz; yalnızca bu uygulamaya yarayan bir kural varsa önerilir.
         val timeBound = reasons.any { it is BlockReason.Window || it is BlockReason.AtPlace || it is BlockReason.OutsideHours }
@@ -124,7 +133,7 @@ class LockActivity : ComponentActivity() {
                         finish()
                     }) { Text("Mesaj yaz") }
                 }
-                if (wholePhone != null) {
+                if (wholePhone != null || BlockReason.SettingsLocked in reasons) {
                     OutlinedButton(onClick = {
                         startActivity(MainActivity.enterCodeIntent(this@LockActivity))
                         finish()
@@ -148,12 +157,7 @@ class LockActivity : ComponentActivity() {
                         finish()
                     }) { Text("Süre kazan") }
                 }
-                OutlinedButton(onClick = {
-                    startActivity(
-                        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
-                    finish()
-                }) { Text("Ana ekran") }
+                OutlinedButton(onClick = ::goHome) { Text("Ana ekran") }
             }
             SosCard(app, state)
             if (wholePhone != null && open.isNotEmpty()) {
