@@ -49,7 +49,9 @@ else
     # Önceki denemede Google Cloud projesi açılmış, Firebase eklenmemiş olabilir.
     firebase projects:create "$proje" --display-name "Dijital Saglik" --non-interactive ||
         firebase projects:addfirebase "$proje" --non-interactive || {
-        echo "Proje açılamadı. Bu ilk Firebase projense https://console.firebase.google.com adresinde şartları kabul et, sonra komutu yeniden çalıştır." >&2
+        echo "Proje açılamadı. Bu hesapla ilk projense iki sayfada da şartları kabul et, sonra komutu yeniden çalıştır:" >&2
+        echo "  https://console.cloud.google.com" >&2
+        echo "  https://console.firebase.google.com" >&2
         exit 1
     }
 fi

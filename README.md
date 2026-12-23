@@ -48,7 +48,7 @@ Kararların gerekçeleri ve bilinen sınırlar: [docs/tasarim.md](docs/tasarim.m
 
 Betik Google hesabınla giriş yapmanı ister, gerisini kendisi yapar: ücretsiz projeyi açar, `app/google-services.json` dosyasını indirir, veritabanını Frankfurt'ta (`europe-west3`) oluşturur, anonim girişi açar ve güvenlik kurallarını yükler. Yarıda kalırsa yeniden çalıştır, kaldığı yerden devam eder. Node.js gerekir.
 
-- **İlk Firebase projense** önce [Firebase konsolunu](https://console.firebase.google.com) bir kez açıp şartları kabul et.
+- **Bu hesapla ilk projense** önce [Google Cloud](https://console.cloud.google.com) ve [Firebase](https://console.firebase.google.com) konsollarını birer kez açıp şartları kabul et. İki onay ayrıdır.
 - **Bölge sonradan değişmez.** Başka bir yer istiyorsan ilk çalıştırmadan önce `firebase/firebase.json` içindeki `location` değerini değiştir.
 - **Var olan bir proje** için kimliğini ver: `./araclar/firebase.sh PROJE_KIMLIGI`
 - `google-services.json` ve proje kimliği `.gitignore` içindedir, repoya girmez.

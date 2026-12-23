@@ -17,7 +17,8 @@ let google;
 class Google {
   projects = new Map();
   unknown = [];
-  termsAccepted = true;
+  /** Hesabın kabul etmediği şartlar: 'cloud', 'firebase' veya hiçbiri. */
+  missingTerms = null;
 
   answer(method, path, body) {
     const done = (response = {}) => [200, { name: 'operations/1', done: true, response }];
@@ -28,12 +29,15 @@ class Google {
       return [200, { results: [...this.projects.values()].filter((it) => it.firebase).map(({ projectId }) => ({ projectId, projectNumber: '1', displayName: projectId })) }];
     }
     if (method === 'POST' && path === '/v1/projects') {
+      if (this.missingTerms === 'cloud') {
+        return [200, { name: 'operations/1', done: true, error: { code: 9, message: 'Callers must accept Terms of Service' } }];
+      }
       if (this.projects.has(body.projectId)) return [409, { error: { code: 409, message: 'var' } }];
       this.projects.set(body.projectId, { projectId: body.projectId, apps: [] });
       return done();
     }
     if (path.endsWith(':addFirebase')) {
-      if (!this.termsAccepted) return [403, { error: { code: 403, message: 'şartlar kabul edilmedi' } }];
+      if (!project || this.missingTerms === 'firebase') return [403, { error: { code: 403, message: 'The caller does not have permission' } }];
       project.firebase = true;
       return done({ projectId: project.projectId });
     }
@@ -135,18 +139,20 @@ test('bos hesapta her seyi kurar, yeniden calistirilinca tekrarlamaz', async () 
   assert.deepEqual(google.unknown, []);
 });
 
-test('sartlar kabul edilmemisse soyler, sonra ayni projeyle devam eder', async () => {
-  google.termsAccepted = false;
-  const refused = await setUp('ailem-saglik');
-  assert.notEqual(refused.code, 0);
-  assert.match(refused.out, /şartları kabul et/);
-  assert.ok(!existsSync(settings()));
+for (const terms of ['cloud', 'firebase']) {
+  test(`${terms} sartlari kabul edilmemisse soyler, sonra ayni projeyle devam eder`, async () => {
+    google.missingTerms = terms;
+    const refused = await setUp('ailem-saglik');
+    assert.notEqual(refused.code, 0);
+    assert.match(refused.out, new RegExp(`şartları kabul et[^]*https://console\\.${terms}\\.google\\.com`));
+    assert.ok(!existsSync(settings()));
 
-  google.termsAccepted = true;
-  const retried = await setUp();
-  assert.equal(retried.code, 0, retried.out);
-  assert.deepEqual([...google.projects.keys()], ['ailem-saglik']);
-});
+    google.missingTerms = null;
+    const retried = await setUp();
+    assert.equal(retried.code, 0, retried.out);
+    assert.deepEqual([...google.projects.keys()], ['ailem-saglik']);
+  });
+}
 
 test('baska projenin ayar dosyasinin uzerine yazmaz', async () => {
   assert.equal((await setUp('birinci-proje')).code, 0);
