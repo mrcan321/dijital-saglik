@@ -208,6 +208,7 @@ cd firebase && npm run telefon
 - `firebase/`: Firestore güvenlik kuralları ve testleri, emülatördeki telefon testi (`telefon/`).
 - `araclar/telefon.sh`: telefonla ilgili ADB işleri.
 - `araclar/firebase.sh`: Firebase projesini kurar.
+- `araclar/play-kurulum.sh`: Google Play sürümünün Firebase projesini ve yükleme anahtarını hazırlar ([docs/play.md](docs/play.md)).
 - `araclar/emulator.sh`: testler için Android 15 emülatörü.
 
 Gerçek Firebase projesi olmadan denemek için `firebase/` içinde `npx firebase emulators:start --only auth,firestore --project demo-dijital-saglik` çalıştır, uygulamayı `-PfirebaseEmulator=10.0.2.2` ile derle.

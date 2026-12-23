@@ -4,12 +4,23 @@
 # Yarıda kalırsa yeniden çalıştırılabilir; biten adımlar tekrarlanmaz. Kart bağlanmaz.
 #
 # Kullanım: ./araclar/firebase.sh [proje-kimliği]
+# Google Play sürümünün ayrı projesi için bunu değil, araclar/play-kurulum.sh'yi çalıştır.
 set -euo pipefail
 
-PAKET=io.github.mrcan321.dijitalsaglik
 KOK=$(cd "$(dirname "$0")/.." && pwd)
-AYAR=$KOK/app/google-services.json
-SECILEN=$KOK/firebase/.firebaserc
+if [[ ${SURUM:-aile} == play ]]; then
+    PAKET=io.github.mrcan321.dijitalsaglik.ebeveyn
+    AD="Dijital Saglik Ebeveyn"
+    ON_EK=dijital-saglik-ebeveyn
+    AYAR=$KOK/app/src/play/google-services.json
+    SECILEN=$KOK/firebase/.firebaserc.play
+else
+    PAKET=io.github.mrcan321.dijitalsaglik
+    AD="Dijital Saglik"
+    ON_EK=dijital-saglik
+    AYAR=$KOK/app/google-services.json
+    SECILEN=$KOK/firebase/.firebaserc
+fi
 cd "$KOK/firebase"
 
 command -v npm >/dev/null || { echo "Node.js bulunamadı, önce onu kur (sürüm 20 veya üstü)." >&2; exit 1; }
@@ -22,7 +33,10 @@ oku() { node -e "const v = JSON.parse(require('fs').readFileSync(0, 'utf8')); co
 
 projeler() { firebase projects:list --json 2>/dev/null; }
 
-if ! liste=$(projeler); then
+# Cloud Shell gibi yerlerde araç, ortamın kendi hesabını da kullanabiliyor; onun Firebase'e yetmesi garanti değil.
+girisli() { [[ -n ${FIREBASE_TOKEN:-} || -n $(firebase login:list --json 2>/dev/null | oku 'v.result?.length || ""') ]]; }
+
+if ! girisli || ! liste=$(projeler); then
     echo "Google hesabınla giriş yap. Çıkan bağlantıyı tarayıcıda aç, verilen kodu buraya yapıştır."
     firebase login --no-localhost --reauth
     liste=$(projeler) || { echo "Firebase'e ulaşılamadı. İnternet bağlantını kontrol edip yeniden dene." >&2; exit 1; }
@@ -34,9 +48,9 @@ kurulu=""
 [[ -f $AYAR ]] && kurulu=$(oku 'v.project_info?.project_id' <"$AYAR")
 proje=${1:-${onceki:-$kurulu}}
 # Proje kimliği bütün dünyada tek olmalı.
-[[ -n $proje ]] || proje=dijital-saglik-$(node -p 'require("crypto").randomBytes(3).toString("hex")')
+[[ -n $proje ]] || proje=$ON_EK-$(node -p 'require("crypto").randomBytes(3).toString("hex")')
 if [[ -n $kurulu && $kurulu != "$proje" ]]; then
-    echo "app/google-services.json başka bir projeye ait: $kurulu. Onu değiştirmek istiyorsan önce dosyayı sil." >&2
+    echo "${AYAR#"$KOK"/} başka bir projeye ait: $kurulu. Onu değiştirmek istiyorsan önce dosyayı sil." >&2
     exit 1
 fi
 # Yarıda kalırsa aynı projeyle devam edilsin.
@@ -47,7 +61,7 @@ if [[ $(oku "v.result.some((it) => it.projectId === '$proje')" <<<"$liste") == t
 else
     echo "Proje açılıyor: $proje"
     # Önceki denemede Google Cloud projesi açılmış, Firebase eklenmemiş olabilir.
-    firebase projects:create "$proje" --display-name "Dijital Saglik" --non-interactive ||
+    firebase projects:create "$proje" --display-name "$AD" --non-interactive ||
         firebase projects:addfirebase "$proje" --non-interactive || {
         echo "Proje açılamadı. Bu hesapla ilk projense iki sayfada da şartları kabul et, sonra komutu yeniden çalıştır:" >&2
         echo "  https://console.cloud.google.com" >&2
@@ -59,7 +73,7 @@ fi
 uygulama() { firebase apps:list ANDROID --project "$proje" --json 2>/dev/null | oku "v.result.find((it) => it.packageName === '$PAKET')?.appId"; }
 kimlik=$(uygulama)
 if [[ -z $kimlik ]]; then
-    firebase apps:create ANDROID "Dijital Saglik" --package-name "$PAKET" --project "$proje" --non-interactive
+    firebase apps:create ANDROID "$AD" --package-name "$PAKET" --project "$proje" --non-interactive
     kimlik=$(uygulama)
 fi
 
@@ -72,4 +86,4 @@ firebase deploy --only firestore:rules,auth --project "$proje" --non-interactive
 
 echo
 echo "Firebase hazır: $proje"
-echo "Ayar dosyası: app/google-services.json. APK için README.md, 2. bölümle devam et."
+[[ $PAKET == *.ebeveyn ]] || echo "Ayar dosyası: app/google-services.json. APK için README.md, 2. bölümle devam et."

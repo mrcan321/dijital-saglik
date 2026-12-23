@@ -53,6 +53,20 @@ Aynı projeden çıkan ayrı bir uygulama. Aile sürümü ([README](../README.md
 
 Bunlardan sonra sürümleri, test kanallarını, mağaza metinlerini ve görsellerini GitHub yükler. Hesap doğrulama, yasal beyanlar, içerik derecelendirme anketi ve üretim başvurusu Play Console'da elle yapılır; cevapları bu belgeye yazılacak.
 
+## Firebase ve imza
+
+Play sürümünün Firebase projesi ve Google Play'e yükleme anahtarı bir kez hazırlanır. [Firebase konsolunu](https://console.firebase.google.com/?forceCheckTos=true) aç, şart çıkarsa kabul et. Sonra [Google Cloud Shell](https://shell.cloud.google.com)'de çalıştır:
+
+```bash
+cd ~ && { [ -d dijital-saglik ] || git clone https://github.com/mrcan321/dijital-saglik; } && cd dijital-saglik && git pull && ./araclar/play-kurulum.sh
+```
+
+Betik Google girişi için bir bağlantı verir, çıkan kodu ister. Bitince `PLAY_AYARLARI.txt` iner. İçindeki tek satır GitHub'a [`PLAY_AYARLARI`](https://github.com/mrcan321/dijital-saglik/settings/secrets/actions/new) adıyla eklenir; Firebase ayarı, yükleme anahtarı ve şifresi bu satırdadır.
+
+- Dosyayı sakla, kimseyle paylaşma. Kaybolursa Cloud Shell'de betiği yeniden çalıştırmak aynı dosyayı üretir.
+- Cloud Shell'deki kopya da silinmişse Google [yeni yükleme anahtarı](https://support.google.com/googleplay/android-developer/answer/9842756) tanımlatır; uygulama kaybolmaz.
+- Güvenlik kuralları değişince aynı komut yeni kuralları yükler.
+
 ## Yayın sırası
 
 1. İç test: yükleme ve kurulum denenir.

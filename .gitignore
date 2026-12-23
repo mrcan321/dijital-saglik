@@ -8,11 +8,12 @@ local.properties
 
 # Gizli bilgiler: asla repoya girmemeli
 google-services.json
-keystore.properties
+*keystore.properties
 *.jks
 *.keystore
 *.p12
-.firebaserc
+.firebaserc*
+PLAY_AYARLARI.txt
 service-account*.json
 
 # Araçlar

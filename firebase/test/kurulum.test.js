@@ -1,7 +1,7 @@
-// araclar/firebase.sh'yi gerçek Firebase aracıyla, Google'ın yerine geçen yerel bir sunucuya karşı çalıştırır.
+// araclar/firebase.sh'yi ve onu çağıran play-kurulum.sh'yi gerçek Firebase aracıyla, Google'ın yerine geçen yerel bir sunucuya karşı çalıştırır.
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -84,8 +84,8 @@ class Google {
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'kurulum-'));
-  for (const name of ['araclar', 'app', 'firebase']) mkdirSync(join(dir, name));
-  for (const name of ['araclar/firebase.sh', 'firebase/firebase.json', 'firebase/firestore.rules', 'firebase/package.json']) cpSync(join(ROOT, name), join(dir, name));
+  for (const name of ['araclar', 'app/src/play', 'firebase']) mkdirSync(join(dir, name), { recursive: true });
+  for (const name of ['araclar/firebase.sh', 'araclar/play-kurulum.sh', 'araclar/play-ayarlari.mjs', 'firebase/firebase.json', 'firebase/firestore.rules', 'firebase/package.json']) cpSync(join(ROOT, name), join(dir, name));
   symlinkSync(join(ROOT, 'firebase/node_modules'), join(dir, 'firebase/node_modules'));
   google = new Google();
   server = createServer(async (request, response) => {
@@ -103,17 +103,21 @@ afterEach(() => {
   rmSync(dir, { recursive: true });
 });
 
-function setUp(...args) {
+const setUp = (...args) => run('firebase.sh', args);
+
+function run(script, args = [], change = {}) {
   const url = `http://127.0.0.1:${server.address().port}`;
-  const env = { ...process.env, XDG_CONFIG_HOME: join(dir, 'ayar'), FIREBASE_TOKEN: 'sahte', CI: '1' };
+  const env = { ...process.env, HOME: dir, XDG_CONFIG_HOME: join(dir, 'ayar'), FIREBASE_TOKEN: 'sahte', CI: '1' };
   // Hiçbir istek gerçek Google'a gitmesin.
   for (const name of Object.keys(env)) if (/_proxy$/i.test(name) || name === 'GOOGLE_APPLICATION_CREDENTIALS') delete env[name];
   for (const name of [
     'FIREBASE_TOKEN_URL', 'FIREBASE_API_URL', 'FIREBASE_RESOURCEMANAGER_URL', 'FIRESTORE_URL', 'FIREBASE_RULES_URL',
     'FIREBASE_SERVICE_USAGE_URL', 'FIREBASE_AUTH_MANAGEMENT_URL', 'FIREBASE_IDENTITY_URL', 'FIREBASE_IAM_URL',
+    'FIREBASE_AUTHPROXY_URL',
   ]) env[name] = url;
+  Object.assign(env, change);
   return new Promise((resolve) => {
-    execFile(join(dir, 'araclar/firebase.sh'), args, { env, timeout: 120_000 }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, out: stdout + stderr }));
+    execFile(join(dir, 'araclar', script), args, { env, timeout: 120_000 }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, out: stdout + stderr }));
   });
 }
 const settings = () => join(dir, 'app/google-services.json');
@@ -160,4 +164,56 @@ test('baska projenin ayar dosyasinin uzerine yazmaz', async () => {
   assert.notEqual(other.code, 0);
   assert.match(other.out, /başka bir projeye ait: birinci-proje/);
   assert.deepEqual([...google.projects.keys()], ['birinci-proje']);
+});
+
+test('giris yapilmamissa ortamdaki baska bir kimlige guvenmeden giris ister', async () => {
+  const result = await run('firebase.sh', [], { FIREBASE_TOKEN: '' });
+  assert.notEqual(result.code, 0);
+  assert.match(result.out, /Google hesabınla giriş yap/);
+  assert.equal(google.projects.size, 0);
+});
+
+test('Play surumunun ayri projesini ve yukleme anahtarini hazirlar, ikinci calistirmada ikisini de korur', async () => {
+  const PLAY = 'app/src/play/google-services.json';
+  const first = await run('play-kurulum.sh');
+  assert.equal(first.code, 0, first.out);
+  const [project] = google.projects.values();
+  assert.match(project.projectId, /^dijital-saglik-ebeveyn-[0-9a-f]{6}$/);
+  assert.ok(project.projectId.length <= 30, 'Google en çok 30 harf kabul eder');
+  assert.deepEqual(project.apps.map((it) => it.packageName), [`${PACKAGE}.ebeveyn`]);
+  assert.ok(project.release, 'kurallar yayımlanmalı');
+  assert.ok(!existsSync(settings()), 'aile sürümünün ayarına dokunmamalı');
+
+  const file = join(dir, 'PLAY_AYARLARI.txt');
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  const line = readFileSync(file, 'utf8').trim();
+  assert.match(line, /^[A-Za-z0-9+/=]+$/);
+  const password = readFileSync(join(dir, 'dijital-saglik-play/sifre'), 'utf8');
+  assert.match(password, /^[0-9a-f]{48}$/);
+  assert.ok(!first.out.includes(password) && !first.out.includes(line.slice(0, 40)), 'gizli bilgi ekrana yazılmamalı');
+
+  // GitHub'daki derleme aynı satırı açıp kullanabilmeli.
+  rmSync(join(dir, PLAY));
+  execFileSync('node', [join(dir, 'araclar/play-ayarlari.mjs'), 'ac'], { env: { ...process.env, PLAY_AYARLARI: `${line}\n` } });
+  assert.equal(JSON.parse(readFileSync(join(dir, PLAY), 'utf8')).project_info.project_id, project.projectId);
+  const signing = Object.fromEntries(readFileSync(join(dir, 'play-keystore.properties'), 'utf8').trim().split('\n').map((it) => it.split('=')));
+  const listed = execFileSync('keytool', ['-J-Duser.language=en', '-list', '-v', '-keystore', join(dir, signing.storeFile), '-storepass', signing.storePassword, '-alias', signing.keyAlias], { encoding: 'utf8' });
+  assert.match(listed, /PrivateKeyEntry/);
+  assert.match(listed, /4096-bit RSA/);
+
+  const second = await run('play-kurulum.sh');
+  assert.equal(second.code, 0, second.out);
+  assert.equal(google.projects.size, 1);
+  assert.equal(readFileSync(file, 'utf8').trim(), line);
+  assert.deepEqual(google.unknown, []);
+});
+
+test('yarim kopyalanmis Play ayarini anlasilir bicimde reddeder', () => {
+  for (const broken of ['', 'eyJmaXJlYmFzZSI6']) {
+    assert.throws(
+      () => execFileSync('node', [join(dir, 'araclar/play-ayarlari.mjs'), 'ac'], { env: { ...process.env, PLAY_AYARLARI: broken }, stdio: 'pipe' }),
+      (error) => /eksik veya yarım kopyalanmış/.test(error.stderr.toString()),
+    );
+  }
+  assert.ok(!existsSync(join(dir, 'play-yukleme.jks')));
 });

@@ -22,6 +22,10 @@ if (familyFirebase || playFirebase) {
 val keystoreProperties = rootProject.file("keystore.properties").takeIf { it.exists() }
     ?.let { file -> Properties().apply { file.inputStream().use(::load) } }
 
+// Play'e yükleme imzası. araclar/play-ayarlari.mjs, PLAY_AYARLARI gizli bilgisinden yazar.
+val playKeystore = rootProject.file("play-keystore.properties").takeIf { it.exists() }
+    ?.let { file -> Properties().apply { file.inputStream().use(::load) } }
+
 /** Robolectric'in Android imajını Gradle indirir ve saklar; testler sırasında indirilince ağ hatası testleri düşürüyordu. */
 val robolectricAndroid: Configuration by configurations.creating { isTransitive = false }
 val androidImage = tasks.register<Sync>("robolectricAndroidImage") {
@@ -87,6 +91,16 @@ android {
             }
         }
         buildTypes.configureEach { signingConfig = signingConfigs.getByName("aile") }
+    }
+
+    if (playKeystore != null) {
+        val upload = signingConfigs.create("play") {
+            storeFile = rootProject.file(playKeystore.getProperty("storeFile"))
+            storePassword = playKeystore.getProperty("storePassword")
+            keyAlias = playKeystore.getProperty("keyAlias")
+            keyPassword = storePassword
+        }
+        androidComponents.onVariants(androidComponents.selector().withName("playRelease")) { it.signingConfig.setConfig(upload) }
     }
 
     buildFeatures {
