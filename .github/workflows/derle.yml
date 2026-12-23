@@ -38,6 +38,7 @@ jobs:
           cache-dependency-path: firebase/package-lock.json
       - run: npm ci
       - run: npm test
+      - run: npm run kurulum
 
   # Uygulamayı gerçek bir Android'de, baştan sona sınar.
   telefon:

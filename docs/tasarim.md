@@ -225,7 +225,7 @@ Kimin neyi yazabildiği `firebase/firestore.rules` içindedir ve testlidir. Uygu
 
 ## Ne denendi
 
-Her gönderimde GitHub Actions'da çalışan birim testleri: kural motoru (`core`), telefonda saklanan durum, yetkiler ve komutların okunması (`app`), adımla süre kazanma (`app`, taklit sayaçla), Firestore güvenlik kuralları (`firebase`). Kurallara eklenen her alanın değişiklik geçmişinde anlatıldığı da sınanır.
+Her gönderimde GitHub Actions'da çalışan birim testleri: kural motoru (`core`), telefonda saklanan durum, yetkiler ve komutların okunması (`app`), adımla süre kazanma (`app`, taklit sayaçla), Firestore güvenlik kuralları (`firebase`). Kurallara eklenen her alanın değişiklik geçmişinde anlatıldığı da sınanır. `araclar/firebase.sh` gerçek Firebase aracıyla, Google'ın yerine geçen yerel bir sunucuya karşı çalıştırılır; gerçek bir Google hesabıyla henüz denenmedi.
 
 **Her gönderimde, kendiliğinden** (`firebase/telefon/`): GitHub Actions içinde Telefon, Mesajlar, Haritalar, Ayarlar ve Chrome bulunan bir Android 15 emülatörü açar, uygulamayı `telefon.sh` ile kurar, yönetici telefonunun yerine geçer ve şunları sınar:
 

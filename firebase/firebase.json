@@ -1,6 +1,10 @@
 {
   "firestore": {
-    "rules": "firestore.rules"
+    "rules": "firestore.rules",
+    "location": "europe-west3"
+  },
+  "auth": {
+    "providers": { "anonymous": true }
   },
   "emulators": {
     "auth": { "host": "127.0.0.1", "port": 9099 },

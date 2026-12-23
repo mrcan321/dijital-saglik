@@ -42,33 +42,38 @@ Kararların gerekçeleri ve bilinen sınırlar: [docs/tasarim.md](docs/tasarim.m
 
 ## 1. Firebase projesi
 
+```bash
+./araclar/firebase.sh
+```
+
+Betik Google hesabınla giriş yapmanı ister, gerisini kendisi yapar: ücretsiz projeyi açar, `app/google-services.json` dosyasını indirir, veritabanını Frankfurt'ta (`europe-west3`) oluşturur, anonim girişi açar ve güvenlik kurallarını yükler. Yarıda kalırsa yeniden çalıştır, kaldığı yerden devam eder. Node.js gerekir.
+
+- **İlk Firebase projense** önce [Firebase konsolunu](https://console.firebase.google.com) bir kez açıp şartları kabul et.
+- **Bölge sonradan değişmez.** Başka bir yer istiyorsan ilk çalıştırmadan önce `firebase/firebase.json` içindeki `location` değerini değiştir.
+- **Var olan bir proje** için kimliğini ver: `./araclar/firebase.sh PROJE_KIMLIGI`
+- `google-services.json` ve proje kimliği `.gitignore` içindedir, repoya girmez.
+- Güvenlik kuralları değişince aynı komut yenilerini yükler.
+
+<details>
+<summary>Konsoldan elle kurmak</summary>
+
 1. [Firebase konsolunda](https://console.firebase.google.com) yeni proje aç, ücretsiz Spark planında bırak.
 2. **Authentication > Sign-in method** bölümünde **Anonymous** girişi aç.
 3. **Firestore Database** oluştur. **Standard** sürümünü, üretim (production) modunu ve yakın bir bölgeyi seç. Veritabanı adı `(default)` kalsın, uygulama ona bağlanır.
 4. Projeye Android uygulaması ekle. Paket adı: `io.github.mrcan321.dijitalsaglik`
-5. İndirilen `google-services.json` dosyasını `app/` klasörüne koy. Bu dosya `.gitignore` içindedir, repoya girmez.
-6. Güvenlik kurallarını yükle. Bu adım atlanırsa hiçbir telefon veri yazamaz.
+5. İndirilen `google-services.json` dosyasını `app/` klasörüne koy.
+6. Güvenlik kurallarını yüklemek için `./araclar/firebase.sh PROJE_KIMLIGI` çalıştır. Bu adım atlanırsa hiçbir telefon veri yazamaz.
 
-```bash
-cd firebase && npm ci
-```
-
-```bash
-npx firebase login --no-localhost
-```
-
-```bash
-npx firebase deploy --only firestore:rules --project PROJE_KIMLIGI
-```
+</details>
 
 Telefonda kod oluştururken hata çıkarsa:
 
 | Ekranda yazan | Neden |
 |---|---|
 | Firebase ayarı yok | Dosya `app/` içinde değil veya sonradan kondu. Yeniden derle. |
-| Firebase girişi kabul etmedi | 2. adım atlanmış: Anonymous girişi kapalı. |
-| Firebase bu işlemi reddetti | 6. adım atlanmış: güvenlik kuralları yüklenmemiş. |
-| Bağlanılamadı | İnternet yok. İnternet varsa 3. adımı kontrol et: veritabanı oluşturulmamış olabilir. |
+| Firebase girişi kabul etmedi | Anonim giriş kapalı. `./araclar/firebase.sh` komutunu yeniden çalıştır. |
+| Firebase bu işlemi reddetti | Güvenlik kuralları yüklenmemiş. `./araclar/firebase.sh` komutunu yeniden çalıştır. |
+| Bağlanılamadı | İnternet yok. İnternet varsa veritabanı oluşturulmamış olabilir, aynı komutu yeniden çalıştır. |
 
 ## 2. Derleme
 
@@ -184,6 +189,7 @@ cd firebase && npm run telefon
 - `app/`: Android uygulaması.
 - `firebase/`: Firestore güvenlik kuralları ve testleri, emülatördeki telefon testi (`telefon/`).
 - `araclar/telefon.sh`: telefonla ilgili ADB işleri.
+- `araclar/firebase.sh`: Firebase projesini kurar.
 - `araclar/emulator.sh`: testler için Android 15 emülatörü.
 
 Gerçek Firebase projesi olmadan denemek için `firebase/` içinde `npx firebase emulators:start --only auth,firestore --project demo-dijital-saglik` çalıştır, uygulamayı `-PfirebaseEmulator=10.0.2.2` ile derle.

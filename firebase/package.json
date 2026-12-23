@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "kurulum": "node --test test/kurulum.test.js",
     "test": "firebase emulators:exec --only firestore --project demo-dijital-saglik \"node --test test/rules.test.js\"",
     "telefon": "firebase emulators:exec --only auth,firestore --project demo-dijital-saglik \"node --test telefon/telefon.test.js\""
   },
