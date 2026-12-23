@@ -30,7 +30,7 @@ YARDIM
 
 apk_yolu() {
     local apk=${1:-$APK_VARSAYILAN}
-    [[ -f $apk ]] || { echo "APK yok: $apk. Önce ./gradlew :app:assembleDenetlenenDebug çalıştır." >&2; exit 1; }
+    [[ -f $apk ]] || { echo "APK yok: $apk. GitHub'dan indirip yerini komutun sonuna yaz (README.md, 2. bölüm)." >&2; exit 1; }
     # Windows'taki adb.exe, Linux yolunu anlamaz.
     if [[ $ADB == *.exe ]]; then wslpath -w "$apk"; else echo "$apk"; fi
 }

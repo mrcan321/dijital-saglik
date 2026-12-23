@@ -72,4 +72,4 @@ firebase deploy --only firestore:rules,auth --project "$proje" --non-interactive
 
 echo
 echo "Firebase hazır: $proje"
-echo "Şimdi derle: ./gradlew :app:assembleDebug"
+echo "Ayar dosyası: app/google-services.json. APK için README.md, 2. bölümle devam et."

@@ -37,7 +37,7 @@ Kararların gerekçeleri ve bilinen sınırlar: [docs/tasarim.md](docs/tasarim.m
 ## Gerekenler
 
 - Denetlenecek telefonda ve yönetici telefonunda Android 15 veya üstü
-- JDK 17 veya 21, Android SDK (platform 36), `adb`
+- Bilgisayarda `adb`
 - Ücretsiz bir Firebase projesi. Kart bağlamak gerekmez.
 
 ## 1. Firebase projesi
@@ -75,20 +75,38 @@ Telefonda kod oluştururken hata çıkarsa:
 | Firebase bu işlemi reddetti | Güvenlik kuralları yüklenmemiş. `./araclar/firebase.sh` komutunu yeniden çalıştır. |
 | Bağlanılamadı | İnternet yok. İnternet varsa veritabanı oluşturulmamış olabilir, aynı komutu yeniden çalıştır. |
 
-## 2. Derleme
+## 2. APK'yı indirmek
+
+`main`'e giren her değişiklikten sonra GitHub iki APK derler ve [Actions](https://github.com/mrcan321/dijital-saglik/actions/workflows/derle.yml?query=branch%3Amain) sayfasına koyar. En üstteki çalıştırmayı aç, bağlantılar özetin altındadır. Yalnızca en yenisi durur, öncekiler silinir. İndirmek için GitHub'a giriş yapmış olmak gerekir.
+
+| APK | Kime | Nasıl kurulur |
+|---|---|---|
+| `dijital-saglik-denetlenen.apk` | Denetlenen telefon. Aynı kişi yönetici de olabilir. | Yalnızca ADB ile |
+| `dijital-saglik-yonetici.apk` | Yalnızca yönetici olan telefon | Dosyaya dokunarak veya ADB ile |
+
+GitHub artifact'leri en çok 90 gün saklar. Süresi dolduysa aynı sayfadaki **Run workflow** düğmesi yeniden derler.
+
+**Bir kez yapılacak ayar.** Firebase ayarı ve imza anahtarı repoda durmaz, [Actions secrets](https://github.com/mrcan321/dijital-saglik/settings/secrets/actions) bölümünde şifreli saklanır:
+
+| Ad | İçerik |
+|---|---|
+| `GOOGLE_SERVICES_JSON` | `google-services.json` dosyasının içeriği |
+| `IMZA_ANAHTARI` | `debug.keystore` dosyasının base64 hali (`base64 -w0 debug.keystore`) |
+
+**İmza anahtarını sakla.** Android, güncellemeyi yalnızca aynı anahtarla imzalanmışsa kabul eder. Kaybolursa güncellemek için önce ADB çıkışı yapıp baştan kurmak gerekir.
+
+<details>
+<summary>Kendi bilgisayarında derlemek</summary>
+
+JDK 17 veya 21 ve Android SDK (platform 36) gerekir. İndirilen APK'nın üstüne kurabilmek için aynı anahtarı `~/.android/debug.keystore` olarak koy.
 
 ```bash
 ./gradlew :app:assembleDebug
 ```
 
-İki APK çıkar:
+APK'lar `app/build/outputs/apk/` altına çıkar. `telefon.sh` dosya verilmezse oradakini kurar. Başka bir anahtar için proje köküne `keystore.properties` koy (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`).
 
-| APK | Kime | Nasıl kurulur |
-|---|---|---|
-| `app/build/outputs/apk/denetlenen/debug/app-denetlenen-debug.apk` | Denetlenen telefon. Aynı kişi yönetici de olabilir. | Yalnızca ADB ile |
-| `app/build/outputs/apk/yonetici/debug/app-yonetici-debug.apk` | Yalnızca yönetici olan telefon | Dosyaya dokunarak veya ADB ile |
-
-**İmza anahtarını sakla.** Android, güncellemeyi yalnızca aynı anahtarla imzalanmışsa kabul eder. Varsayılan anahtar `~/.android/debug.keystore` dosyasıdır; kaybolursa güncellemek için önce ADB çıkışı yapıp baştan kurmak gerekir. Kendi anahtarını kullanmak için proje köküne `keystore.properties` koy (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`).
+</details>
 
 ## 3. Denetlenecek telefona kurulum
 
@@ -105,7 +123,7 @@ Telefonu sıfırlamak gerekmez, ama kurulum anında telefonda hesap olmamalıdı
 4. Kur:
 
 ```bash
-./araclar/telefon.sh kur
+./araclar/telefon.sh kur dijital-saglik-denetlenen.apk
 ```
 
 5. Telefonda çıkan ekranda kodu oluştur, yöneticinin telefonunda **Yönettiklerim > Telefon ekle** ekranına yaz.
@@ -116,10 +134,10 @@ Koruma eşleşmeden sonra başlar. O ana kadar hiçbir kısıtlama uygulanmaz.
 WSL telefonu USB'den göremezse Windows'taki `adb.exe` kullanılabilir:
 
 ```bash
-ADB=adb.exe ./araclar/telefon.sh kur
+ADB=adb.exe ./araclar/telefon.sh kur dijital-saglik-denetlenen.apk
 ```
 
-Yeni sürüm yüklemek için `./araclar/telefon.sh guncelle`, durumu görmek için `./araclar/telefon.sh durum`. Yönetici uygulama yüklemeyi kapattıysa düz `adb install` reddedilir, betik bunu kendisi halleder.
+Yeni sürüm yüklemek için `./araclar/telefon.sh guncelle dijital-saglik-denetlenen.apk`, durumu görmek için `./araclar/telefon.sh durum`. Yönetici uygulama yüklemeyi kapattıysa düz `adb install` reddedilir, betik bunu kendisi halleder.
 
 Betik iki izni de verir: süre ölçümü için kullanım erişimi, bildirim sessizliği ve renksiz ekran için "Rahatsız Etme" erişimi. Betiksiz kurulursa ikincisi şöyle verilir:
 
