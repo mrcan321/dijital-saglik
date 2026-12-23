@@ -219,6 +219,10 @@ test('anlik kilit telefon yeniden baslayinca surer', async () => {
     return (await front()).includes('LockActivity');
   }, 90);
   await doesNotOpen(MAPS);
+
+  // Yeni açılan telefonun internete ve sunucuya bağlanması sürebilir; sonraki testler bunu beklememeli.
+  await manager.command({ lock: null });
+  await until('telefon sunucuya yeniden bağlanıp kilidi açmalı', async () => !await isSuspended(CHROME), 120);
 });
 
 test('renksiz ekran saatinde Android ekrani grilestirir, saat bitince renkleri geri getirir', async () => {

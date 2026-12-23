@@ -11,6 +11,7 @@ camera = "1.6.2"
 firebaseBom = "34.6.0"
 googleServices = "4.4.4"
 robolectric = "4.16.1"
+robolectric-android = "15-robolectric-13954326-i7"
 
 [libraries]
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
@@ -27,6 +28,7 @@ firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "fir
 firebase-auth = { module = "com.google.firebase:firebase-auth" }
 firebase-firestore = { module = "com.google.firebase:firebase-firestore" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+robolectric-android = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectric-android" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

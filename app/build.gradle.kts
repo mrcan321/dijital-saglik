@@ -22,6 +22,13 @@ if (familyFirebase || playFirebase) {
 val keystoreProperties = rootProject.file("keystore.properties").takeIf { it.exists() }
     ?.let { file -> Properties().apply { file.inputStream().use(::load) } }
 
+/** Robolectric'in Android imajını Gradle indirir ve saklar; testler sırasında indirilince ağ hatası testleri düşürüyordu. */
+val robolectricAndroid: Configuration by configurations.creating { isTransitive = false }
+val androidImage = tasks.register<Sync>("robolectricAndroidImage") {
+    from(robolectricAndroid)
+    into(layout.buildDirectory.dir("robolectric"))
+}
+
 android {
     namespace = "io.github.mrcan321.dijitalsaglik"
     compileSdk = 36
@@ -93,7 +100,14 @@ android {
     }
 
     // Robolectric: Android parçalarını (algılayıcı, Device Owner) telefonsuz sınamak için.
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.dependsOn(androidImage)
+            it.systemProperty("robolectric.offline", "true")
+            it.systemProperty("robolectric.dependency.dir", androidImage.get().destinationDir.path)
+        }
+    }
 
     lint {
         // Aile sürümü ADB ile kurulur, Play Store kuralları onu bağlamaz. Play sürümü bu izinleri istemez.
@@ -124,4 +138,5 @@ dependencies {
 
     testImplementation(kotlin("test-junit"))
     testImplementation(libs.robolectric)
+    robolectricAndroid(libs.robolectric.android)
 }
