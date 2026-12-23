@@ -1,7 +1,6 @@
 package io.github.mrcan321.dijitalsaglik.device
 
 import android.accessibilityservice.AccessibilityService
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.annotation.SuppressLint
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
@@ -10,9 +9,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityManager
 import io.github.mrcan321.dijitalsaglik.GuardService
 import io.github.mrcan321.dijitalsaglik.TAG
 import io.github.mrcan321.dijitalsaglik.app
@@ -98,8 +97,10 @@ class LockService : AccessibilityService() {
         /** Kişi izni açmak için ayarlara gönderildi; izin açılınca uygulama kendiliğinden geri gelir. */
         var settingUp = false
 
-        fun isEnabled(context: Context): Boolean = context.getSystemService(AccessibilityManager::class.java)
-            .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
-            .any { it.resolveInfo.serviceInfo.packageName == context.packageName }
+        /** Kişinin verdiği izin ayardan okunur: çalışan hizmetlerin listesi, Android onları kısa süre durdurunca boşalır. */
+        fun isEnabled(context: Context): Boolean =
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+                .split(':')
+                .any { ComponentName.unflattenFromString(it)?.packageName == context.packageName }
     }
 }

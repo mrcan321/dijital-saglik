@@ -41,6 +41,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -55,6 +57,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.mrcan321.dijitalsaglik.core.MILLIS_PER_MINUTE
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
@@ -74,6 +79,22 @@ fun clockUp(instant: Instant): String = clock(instant.plusMillis(MILLIS_PER_MINU
 
 fun dateTime(millis: Long): String =
     DateTimeFormatter.ofPattern("d MMMM HH.mm", TURKISH).format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
+
+/** İzin gibi uygulamanın dışından değişen bir durum. Ekran açıkken saniyede bir yeniden okunur. */
+@Composable
+internal fun <T> rememberLive(read: () -> T): State<T> {
+    val state = remember { mutableStateOf(read()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                state.value = read()
+                delay(1_000)
+            }
+        }
+    }
+    return state
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

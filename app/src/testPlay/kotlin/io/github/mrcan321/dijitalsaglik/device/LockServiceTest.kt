@@ -6,6 +6,7 @@ import android.app.usage.UsageStatsManager
 import android.content.ComponentName
 import android.content.pm.ActivityInfo
 import android.os.Looper
+import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import io.github.mrcan321.dijitalsaglik.App
 import io.github.mrcan321.dijitalsaglik.core.AppEntry
@@ -26,7 +27,9 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = App::class)
@@ -72,6 +75,18 @@ class LockServiceTest {
         assertEquals(ComponentName(app, MainActivity::class.java), shadowOf(app).nextStartedActivity.component)
         Robolectric.buildService(LockService::class.java).create().get().let { connect(it) }
         assertNull(shadowOf(app).nextStartedActivity)
+    }
+
+    @Test
+    fun `izin baska hizmetler de acikken dogru okunur`() {
+        fun set(value: String?) = Settings.Secure.putString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, value)
+        assertFalse(app.protection.isReady)
+        set("com.ornek.okuyucu/.Okuyucu")
+        assertFalse(app.protection.isReady)
+        set("com.ornek.okuyucu/.Okuyucu:${ComponentName(app, LockService::class.java).flattenToString()}")
+        assertTrue(app.protection.isReady)
+        set("")
+        assertFalse(app.protection.isReady)
     }
 
     private fun connect(service: LockService) =

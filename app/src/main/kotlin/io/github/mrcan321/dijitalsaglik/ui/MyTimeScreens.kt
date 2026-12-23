@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseNetworkException
@@ -71,15 +70,9 @@ fun MyTimeScreen(app: App, nav: Navigator) {
     val state by app.store.state.collectAsStateWithLifecycle()
     val evaluation by app.supervisor.evaluation.collectAsStateWithLifecycle()
     val apps by app.supervisor.apps.collectAsStateWithLifecycle()
-    var ready by remember { mutableStateOf(app.protection.isReady) }
-    var usageAccess by remember { mutableStateOf(app.usage.hasAccess) }
-    var modesAccess by remember { mutableStateOf(app.protection.modes.hasAccess) }
-    LifecycleResumeEffect(state.released) {
-        ready = app.protection.isReady
-        usageAccess = app.usage.hasAccess
-        modesAccess = app.protection.modes.hasAccess
-        onPauseOrDispose {}
-    }
+    val ready by rememberLive { app.protection.isReady }
+    val usageAccess by rememberLive { app.usage.hasAccess }
+    val modesAccess by rememberLive { app.protection.modes.hasAccess }
 
     Page("Benim sürelerim", bottomBar = { RoleBar(nav) }) {
         when {
