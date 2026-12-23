@@ -38,7 +38,7 @@ fun describePolicyChanges(old: Policy, new: Policy, appLabel: (String) -> String
                 if (before.name != after.name) add("Grup adı: ${before.name} → ${after.name}")
                 changed("Grup ${after.name}", formatLimit(before.limit), formatLimit(after.limit))
                 addSetChanges("Grup ${after.name}", before.packages, after.packages, "eklenir", "çıkar", appLabel)
-                changed("Grup ${after.name} kendiliğinden dolar", yesNo(before.auto != null), yesNo(after.auto != null))
+                changed("Grup ${after.name} kendiliğinden dolar", before.auto?.title ?: "hayır", after.auto?.title ?: "hayır")
                 if (before.auto == after.auto) addSetChanges("Grup ${after.name}", after.excluded, before.excluded, "eklenir", "çıkar", appLabel)
             }
         }
@@ -113,6 +113,8 @@ fun describePolicyChanges(old: Policy, new: Policy, appLabel: (String) -> String
     addSetChanges("Anlık kilitte açık", new.lockNotOpen, old.lockNotOpen, "eklenir", "çıkar", appLabel)
     addSetChanges("Yeni uygulama onayı", old.approvedApps, new.approvedApps, "onaylanır", "onayı kalkar", appLabel)
     addSetChanges("Deneme onayı", old.trialApps.keys, new.trialApps.keys, "denenir", "denemesi biter", appLabel)
+    new.trialApps.filter { (pkg, end) -> old.trialApps[pkg].let { it != null && it != end } }.keys.sortedBy(appLabel)
+        .forEach { add("Deneme onayı: ${appLabel(it)} yeni süreyle denenir") }
     addSetChanges("Tümüyle kapalı", old.blockedApps, new.blockedApps, "eklenir", "çıkar", appLabel)
     changed("Kapatılanların simgesi", if (old.hideBlocked) "gizli" else "görünür", if (new.hideBlocked) "gizli" else "görünür")
     changed("Uygulama yükleme", if (old.installsBlocked) "kapalı" else "serbest", if (new.installsBlocked) "kapalı" else "serbest")
@@ -165,8 +167,6 @@ val SiteMode.title: String
         SiteMode.ONLY_LISTED -> "yalnızca seçilen siteler açık"
     }
 
-private fun yesNo(value: Boolean) = if (value) "evet" else "hayır"
-
 private fun onOff(on: Boolean) = if (on) "açık" else "kapalı"
 
 private fun Set<String>.names() = if (isEmpty()) "yok" else sorted().joinToString(", ")
@@ -190,8 +190,8 @@ fun describeWindowEffect(window: TimeWindow, policy: Policy): String = buildList
 }.ifEmpty { listOf("hiçbir grup") }.joinToString(", ")
 
 private fun describeWindow(window: TimeWindow, policy: Policy): String {
-    if (!window.enabled) return "kapalı"
-    return "${formatHours(window)}, ${describeWindowEffect(window, policy)}"
+    val text = "${formatHours(window)}, ${describeWindowEffect(window, policy)}"
+    return if (window.enabled) text else "kapalı ($text)"
 }
 
 private fun MutableList<String>.addSetChanges(

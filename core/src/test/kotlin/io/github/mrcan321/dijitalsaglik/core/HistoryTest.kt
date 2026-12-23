@@ -63,4 +63,20 @@ class HistoryTest {
             RequestKind.entries.filter { it.power == Power.RULES }.toSet(),
         )
     }
+
+    @Test
+    fun `internet, ek süre ve her tür karar yazılır`() {
+        assertEquals(ChangeNote("İnternet açıldı"), internetNote(null, IST))
+        val cut = InternetCut("i", at, at + 60 * MILLIS_PER_MINUTE)
+        assertEquals(ChangeNote("İnternet durduruldu", listOf("Bitiş: 4 Ocak 21.00")), internetNote(cut, IST))
+        assertEquals(
+            ChangeNote("Ek süre verildi", listOf("Instagram: 15 dk", "“Aferin”")),
+            bonusNote(Bonus("b", instagram, 15, at, "Instagram", "Aferin")),
+        )
+        fun title(kind: RequestKind, approved: Boolean, openings: Int? = null) =
+            decisionNote(SupervisionRequest("r", kind, createdAtMillis = at), approved, null, openings).also { assertEquals(emptyList(), it.lines) }.title
+        assertEquals("Ek süre isteği 3 açma verildi", title(RequestKind.EXTRA_OPENINGS, true, 3))
+        assertEquals("Kural önerisi reddedildi", title(RequestKind.RULE_PROPOSAL, false))
+        assertEquals("Yeni uygulama onaylandı", title(RequestKind.APP_APPROVAL, true))
+    }
 }

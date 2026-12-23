@@ -58,4 +58,16 @@ class PolicyTextTest {
         )
         assertEquals(emptyList(), describePolicyChanges(old, old, ::label))
     }
+
+    @Test
+    fun `gunler, uyarilar ve kullanilan sure okunur yazilir`() {
+        assertEquals(listOf("yok", "5 dk kala", "10, 5 ve 1 dk kala"), listOf(emptyList(), listOf(5), listOf(1, 10, 5, 5)).map(::formatWarnings))
+        assertEquals(listOf("hafta sonu", "hiçbir gün", "Pzt Çar"), listOf(setOf(7, 6), emptySet(), setOf(3, 1)).map(::formatDays))
+        assertEquals(listOf("0 dk", "1 dk'dan az", "1 dk"), listOf(0L, 59_999L, 119_999L).map(::formatUsed))
+        assertEquals("1 sa 1 dk", formatRemaining(minutes(61)))
+        assertEquals("her gün kapalı", formatOpeningLimit(WeekLimit.everyDay(0)))
+        assertEquals("hafta içi 3 kez, hafta sonu sınırsız", formatOpeningLimit(WeekLimit.everyDay(3).with(DayOfWeek.SATURDAY, null).with(DayOfWeek.SUNDAY, null)))
+        assertEquals("25 Ocak, süre ve saat kuralları durur", formatHoliday(Holiday("2027-01-25", "2027-01-25")))
+        assertEquals("her zaman", formatAppHours(null))
+    }
 }

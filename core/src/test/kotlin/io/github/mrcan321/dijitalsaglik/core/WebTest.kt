@@ -128,4 +128,29 @@ class WebTest {
             describePolicyChanges(Policy(), new) { it },
         )
     }
+
+    @Test
+    fun `bilinen siteler Chrome'un anlayacagi bicimde yazili`() {
+        listOf(INSTA, "com.google.android.youtube", "com.google.android.gm").flatMap(KnownSites::of).forEach { assertEquals(it, normalizeSite(it)) }
+        assertEquals(listOf("mail.google.com"), KnownSites.of("com.google.android.gm"))
+        assertEquals(emptyList(), KnownSites.of("com.ornek"))
+    }
+
+    @Test
+    fun `internet kurallari kisiye anlatilir`() {
+        fun WebPolicy.lines() = describe { "Instagram" }
+        assertEquals(emptyList(), WebPolicy().lines())
+        assertEquals(
+            listOf(
+                "Yetişkin siteleri kapalı.",
+                "Google'da güvenli arama ve YouTube sitesinde kısıtlı mod açık.",
+                "Kapalı siteler: a.com, b.com",
+                "Site listesi Chrome'da geçerli, diğer tarayıcılar kapalı olabilir.",
+                "Kapanınca Chrome'da sitesi de kapananlar: Instagram",
+                "VPN kullanılamaz.",
+            ),
+            WebPolicy(true, true, SiteMode.BLOCK_LISTED, setOf("b.com", "a.com"), closeSiteOf = setOf(INSTA), vpnBlocked = true).lines(),
+        )
+        assertEquals("Yalnızca şu siteler açık: yok", WebPolicy(siteMode = SiteMode.ONLY_LISTED).lines().first())
+    }
 }

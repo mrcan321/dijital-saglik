@@ -88,4 +88,35 @@ class RequestsTest {
         val denied = request.copy(status = RequestStatus.DENIED, grantedMinutes = 10, decidedAtMillis = asked.toEpochMilli())
         assertEquals(emptyList(), listOf(denied).grantsFor(UsageDay.at(asked, 0, IST)))
     }
+
+    @Test
+    fun `kapali tutulan uygulama icin otomatik sure acilmaz`() {
+        val now = at(MON, "16:00")
+        val school = Place("okul", "Okul")
+        val evening = TimeWindow("aksam", "Akşam", EVERY_DAY, 15 * 60, 18 * 60, wholePhone = false, groupIds = setOf(SOCIAL.id))
+        val base = policy.copy(groups = listOf(SOCIAL))
+        val app = TimeTarget(TargetType.APP, INSTA)
+        val group = TimeTarget(TargetType.GROUP, SOCIAL.id)
+        val phone = TimeTarget(TargetType.DEVICE)
+
+        fun opens(target: TimeTarget, rules: Policy, block: TimeTarget? = null): Boolean {
+            val control = RemoteControl(blocks = listOfNotNull(block?.let { InstantBlock("b", it, "", asked.toEpochMilli()) }))
+            val evaluation = RuleEngine.evaluate(now, IST, rules, APPS, emptyList(), control = control, placeIds = setOf("okul"))
+            return autoGrantCandidate(now, evaluation, listOf(request.copy(target = target)), null) != null
+        }
+        for (target in listOf(app, group, phone)) assertEquals(true, opens(target, base), "$target")
+
+        val byWindow = base.copy(windows = listOf(evening))
+        assertEquals(listOf(false, false, true), listOf(app, group, phone).map { opens(it, byWindow) })
+        val byPlace = base.copy(places = listOf(school.copy(closedGroups = setOf(SOCIAL.id))))
+        assertEquals(listOf(false, false, true), listOf(app, group, phone).map { opens(it, byPlace) })
+        val appAtPlace = base.copy(places = listOf(school.copy(closedApps = setOf(INSTA))))
+        assertEquals(listOf(false, true, true), listOf(app, group, phone).map { opens(it, appAtPlace) })
+        val lockedPlace = base.copy(places = listOf(school.copy(lockPhone = true)))
+        assertEquals(listOf(false, false, false), listOf(app, group, phone).map { opens(it, lockedPlace) })
+        assertEquals(listOf(false, false, true), listOf(app, group, phone).map { opens(it, base, block = group) })
+        assertEquals(listOf(false, true, true), listOf(app, group, phone).map { opens(it, base, block = app) })
+        val morningOnly = base.copy(appHours = mapOf(INSTA to listOf(Hours(8 * 60, 9 * 60))))
+        assertEquals(listOf(false, true, true), listOf(app, group, phone).map { opens(it, morningOnly) })
+    }
 }
