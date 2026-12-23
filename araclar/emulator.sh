@@ -15,13 +15,27 @@ if ! avdmanager list avd -c | grep -qx "$AD"; then
     echo no | avdmanager create avd -n "$AD" -k "$IMAJ" -d pixel_6 >/dev/null
 fi
 
-nohup emulator -avd "$AD" -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect \
-    -memory 4096 -cores 4 >"$GUNLUK" 2>&1 &
-echo "Açılıyor, günlük: $GUNLUK"
-for _ in $(seq 150); do
-    if [[ $(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; then echo "Telefon hazır."; exit 0; fi
-    sleep 2
+acildi() { [[ $(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; }
+# Telefon bilgisayara 10.0.2.2 adresinden ulaşır. ADB sunucusu orada hep dinlediği için onunla sınanır.
+baglandi() { timeout 10 adb shell 'nc -w 3 10.0.2.2 5037 </dev/null' >/dev/null 2>&1; }
+bekle() {
+    local kez=$1; shift
+    for _ in $(seq "$kez"); do "$@" && return; sleep 2; done
+    return 1
+}
+
+# Emülatör ara sıra ağsız açılıyor ve kendiliğinden düzelmiyor, o zaman bir kez daha açılır.
+for deneme in 1 2; do
+    nohup emulator -avd "$AD" -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect \
+        -memory 4096 -cores 4 >"$GUNLUK" 2>&1 &
+    emulator=$!
+    echo "Açılıyor, günlük: $GUNLUK"
+    if ! bekle 150 acildi; then sorun="Emülatör açılmadı"
+    elif ! bekle 30 baglandi; then sorun="Telefon bilgisayara bağlanamadı"
+    else echo "Telefon hazır."; exit 0; fi
+    echo "$sorun ($deneme. deneme):" >&2
+    tail -20 "$GUNLUK" >&2
+    kill "$emulator" 2>/dev/null || true
+    wait "$emulator" || true
 done
-echo "Emülatör açılmadı:" >&2
-tail -20 "$GUNLUK" >&2
 exit 1
