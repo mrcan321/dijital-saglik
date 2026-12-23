@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -161,7 +162,12 @@ fun ManagedScreen(app: App, nav: Navigator) {
                 val people = devices.groupBy { it.rulesGroup.min() }
                 val lockable = people.values.mapNotNull { own -> own.filter { it.protection == "active" && it.can(Power.LOCK) }.ifEmpty { null } }
                 if (lockable.size > 1) item { EveryoneSection(app, lockable, controls) }
-                people.forEach { (id, own) -> item(key = id) { PersonCard(app, nav, own, controls, state.silentAfterHours) } }
+                people.forEach { (id, own) ->
+                    item(key = id) {
+                        // Acil durum kartı da bu öğede durur, araları sayfadaki kartlar kadar açılır.
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { PersonCard(app, nav, own, controls, state.silentAfterHours) }
+                    }
+                }
             }
         }
         if (state.isManager) {

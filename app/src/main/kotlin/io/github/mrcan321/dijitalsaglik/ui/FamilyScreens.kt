@@ -95,6 +95,8 @@ fun DeputiesScreen(app: App, nav: Navigator, deviceId: String) {
     var powers by rememberSaveable { mutableStateOf(setOf(Power.REQUESTS, Power.LOCK)) }
     var term by rememberSaveable { mutableStateOf(DeputyTerm.TWO_DAYS) }
     var code by rememberSaveable { mutableStateOf<String?>(null) }
+    // Kod oluşturulduğu sıradaki vekiller; biri katılınca kod ekrandan kalkar.
+    var codeFor by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val action = rememberAction()
 
     Page("Geçici vekil", onBack = nav::back) {
@@ -102,12 +104,16 @@ fun DeputiesScreen(app: App, nav: Navigator, deviceId: String) {
             item { LoadingNote() }
             return@Page
         }
-        device.deputies.filter { it.isActive(System.currentTimeMillis()) }.forEach { deputy ->
+        val deputies = device.deputies.filter { it.isActive(System.currentTimeMillis()) }
+        deputies.forEach { deputy ->
             item(key = deputy.uid) {
                 Section(deputy.name) {
                     Text("Yetkileri: ${deputy.powers.joinToString(", ") { it.title.lowercase(TURKISH) }}.")
                     Note("Bitiş: ${dateTime(deputy.untilMillis)}")
-                    OutlinedButton(enabled = !action.busy, onClick = { action.run { app.cloud.endDeputy(device, deputy) } }) { Text("Vekilliği bitir") }
+                    OutlinedButton(enabled = !action.busy, onClick = {
+                        code = null
+                        action.run { app.cloud.endDeputy(device, deputy) }
+                    }) { Text("Vekilliği bitir") }
                 }
             }
         }
@@ -130,9 +136,12 @@ fun DeputiesScreen(app: App, nav: Navigator, deviceId: String) {
                     }
                 }
                 Button(enabled = powers.isNotEmpty() && !action.busy, onClick = {
-                    action.run { code = app.cloud.createInvite(device, powers, term.endsAt(ZonedDateTime.now()).toInstant().toEpochMilli()) }
+                    action.run {
+                        code = app.cloud.createInvite(device, powers, term.endsAt(ZonedDateTime.now()).toInstant().toEpochMilli())
+                        codeFor = deputies.map { it.uid }
+                    }
                 }) { Text("Vekil kodu oluştur") }
-                code?.let {
+                code?.takeIf { codeFor == deputies.map { deputy -> deputy.uid } }?.let {
                     Text(it.chunked(4).joinToString(" "), fontSize = 34.sp, fontFamily = FontFamily.Monospace)
                     Note("Vekil bu kodu kendi telefonunda Yönettiklerim > Telefon ekle ekranına yazsın. ${Cloud.CODE_VALID_MINUTES} dakika geçerli.")
                 }

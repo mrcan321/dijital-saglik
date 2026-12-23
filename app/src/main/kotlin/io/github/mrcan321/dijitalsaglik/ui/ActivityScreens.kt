@@ -407,7 +407,6 @@ fun Policy.withAppLimit(packageName: String, limit: WeekLimit): Policy =
 fun Policy.withOpeningLimit(packageName: String, limit: WeekLimit): Policy =
     copy(openingLimits = if (limit.isUnlimited) openingLimits - packageName else openingLimits + (packageName to limit))
 
-/** Denetlenen kişinin kendi özeti: yöneticisinin gördüğünün aynısı. */
 /** Bu telefonun ve aynı kişinin diğer cihazlarının uygulamaları. */
 @Composable
 private fun ownApps(app: App, siblings: List<String>): List<InstalledApp> {
@@ -415,6 +414,7 @@ private fun ownApps(app: App, siblings: List<String>): List<InstalledApp> {
     return here + cloudState(app, "uygulamalar", siblings) { app.cloud.apps(siblings) }.orEmpty()
 }
 
+/** Denetlenen kişinin kendi özeti: yöneticisinin gördüğünün aynısı. */
 @Composable
 fun MyActivityScreen(app: App, nav: Navigator) {
     val state by app.store.state.collectAsStateWithLifecycle()
