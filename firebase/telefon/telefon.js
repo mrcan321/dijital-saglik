@@ -69,7 +69,21 @@ export async function front() {
   return /(?:topResumedActivity=|^ {2}ResumedActivity: )ActivityRecord\{\S+ \S+ (\S+)/m.exec(await shell('dumpsys activity activities'))?.[1] ?? '';
 }
 
-export const home = () => shell('input keyevent WAKEUP; wm dismiss-keyguard; input keyevent HOME');
+/** Bir işi yapan varsayılan uygulamanın paket adı. Android sürümüne göre değişir, telefona sorulur. */
+export async function handlerOf(intent) {
+  const found = (await shell(`cmd package resolve-activity --brief -a ${intent}`)).trim().split('\n').at(-1);
+  assert.match(found, /^[\w.]+\/\S+$/, `${intent} için uygulama yok: ${found}`);
+  return found.split('/')[0];
+}
+
+let launcher;
+
+/** Tuş hemen işlenmez; beklenmezse sonradan açılan uygulamanın üstüne ana ekran gelir. */
+export async function home() {
+  launcher ??= await handlerOf('android.intent.action.MAIN -c android.intent.category.HOME');
+  await shell('input keyevent WAKEUP; wm dismiss-keyguard; input keyevent HOME');
+  for (let i = 0; i < 20 && !(await front()).startsWith(`${launcher}/`); i += 1) await sleep(0.25);
+}
 
 /** Uygulamayı ana ekrandaki simgesine dokunulmuş gibi açar. */
 export async function launch(name) {
@@ -147,12 +161,12 @@ export async function tapGreen() {
 }
 
 /** Bir test düştüğünde ne olduğunu anlamak için. */
-export async function record(name) {
+export async function record(name, target = APP) {
   mkdirSync(OUTPUT, { recursive: true });
   const { stdout } = await run(ADB, ['exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20, encoding: 'buffer' });
   writeFileSync(`${OUTPUT}${name}.png`, stdout);
   const labels = await screen().then((items) => items.map((it) => it.label).join(' | '), (e) => `ekran okunamadı: ${e.message}`);
-  const app = await shell(`P=$(pidof ${APP}); echo "süreç: $P"; [ -n "$P" ] && logcat -d --pid=$(echo $P | cut -d' ' -f1) | tail -80; dumpsys gfxinfo ${APP} | grep -E "Total frames|Pipeline|Janky frames:"`);
+  const app = await shell(`P=$(pidof ${target}); echo "süreç: $P"; [ -n "$P" ] && logcat -d --pid=$(echo $P | cut -d' ' -f1) | tail -80; dumpsys gfxinfo ${target} | grep -E "Total frames|Pipeline|Janky frames:"`);
   writeFileSync(`${OUTPUT}${name}.txt`, `ekran: ${labels}\n${app}\n` + await shell('dumpsys activity activities | grep -E "Resumed|Hist"; dumpsys notification --noredact | grep -A2 "NotificationRecord("; logcat -d -s DijitalSaglik ActivityTaskManager AndroidRuntime:E | tail -200; logcat -d -t 1500'));
 }
 

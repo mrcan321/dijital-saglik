@@ -4,7 +4,7 @@
 // Ekran dökümü alınırken Android erişilebilirlik hizmetlerini kısa süre durdurur; o yüzden kilit, öndeki etkinliğe bakılarak sınanır.
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
-import { adb, front, home, launch, record, screen, scrollAndTap, setting, shell, sleep, suspendedApps, tap, until } from './telefon.js';
+import { adb, front, handlerOf, home, launch, record, screen, scrollAndTap, setting, shell, sleep, suspendedApps, tap, until } from './telefon.js';
 import { Child, Manager } from './yonetici.js';
 
 const APP = 'io.github.mrcan321.dijitalsaglik.ebeveyn';
@@ -17,7 +17,6 @@ let manager;
 // Android sürümüne göre değişir, telefona sorulur.
 let dialer;
 let messages;
-let launcher;
 
 before(async () => {
   assert.equal((await shell('getprop ro.boot.qemu')).trim(), '1', 'bağlı cihaz emülatör değil');
@@ -26,20 +25,13 @@ before(async () => {
   await shell(`pm uninstall ${APP}`);
   dialer = await handlerOf('android.intent.action.DIAL -d tel:123');
   messages = await handlerOf('android.intent.action.SENDTO -d smsto:123');
-  launcher = await handlerOf('android.intent.action.MAIN -c android.intent.category.HOME');
 });
 after(() => manager.close());
 afterEach(async (context) => {
   if (context.passed) return;
-  await record(`play-${context.name.replace(/\W+/g, '-')}`).catch(() => {});
+  await record(`play-${context.name.replace(/\W+/g, '-')}`, APP).catch(() => {});
   if (manager.device) await Promise.allSettled([manager.command({ lock: null }), manager.policy({})]);
 });
-
-async function handlerOf(intent) {
-  const found = (await shell(`cmd package resolve-activity --brief -a ${intent}`)).trim().split('\n').at(-1);
-  assert.match(found, /^[\w.]+\/\S+$/, `${intent} için uygulama yok: ${found}`);
-  return found.split('/')[0];
-}
 
 const lockShown = async () => (await front()).includes('.ui.LockActivity');
 const allowLock = (on) => shell(on
@@ -143,8 +135,6 @@ test('ayar kilidi ayarlari ve uygulama silmeyi kapatir', async () => {
   await applied(SETTINGS, true);
   for (const intent of ['android.settings.ACCESSIBILITY_SETTINGS', `android.settings.APPLICATION_DETAILS_SETTINGS -d package:${APP}`, `android.intent.action.DELETE -d package:${APP}`]) {
     await home();
-    // Ana ekran tuşu hemen işlenmez; beklenmezse açılan ayar ekranının üstüne ana ekran gelir.
-    await until('ana ekran gelmeli', async () => (await front()).startsWith(`${launcher}/`));
     await shell(`am start -a ${intent}`);
     await until(`${intent} açılmamalı`, lockShown);
   }
