@@ -81,8 +81,7 @@ test('rol secilir, izinler acilir ve telefon eslesir', async () => {
   await until('uygulama listede olmalı', async () => (await screen()).some((it) => it.label.startsWith('Dijital Sağlık')));
 
   await allowLock(true);
-  await until('hizmet bağlanmalı', lockAllowed);
-  await launch(APP);
+  await until('uygulama kendiliğinden geri gelmeli', async () => (await front()).startsWith(`${APP}/`));
   await until('kullanım erişimi istenmeli', async () => (await screen()).some((it) => it.label === 'Kullanım erişimi gerekli'));
   await shell(`appops set ${APP} GET_USAGE_STATS allow; pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
   await home();

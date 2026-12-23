@@ -13,6 +13,7 @@ import io.github.mrcan321.dijitalsaglik.GuardService
 import io.github.mrcan321.dijitalsaglik.TAG
 import io.github.mrcan321.dijitalsaglik.app
 import io.github.mrcan321.dijitalsaglik.ui.LockActivity
+import io.github.mrcan321.dijitalsaglik.ui.MainActivity
 
 /**
  * Kapalı bir uygulama açılınca yerine kilit ekranını koyar. Android bunu Device Owner olmayan bir uygulamaya
@@ -26,6 +27,10 @@ class LockService : AccessibilityService() {
         // Telefon yeniden açılınca sistem bu servisi kendisi başlatır; diğer servis de ona yaslanır.
         GuardService.startIfNeeded(this)
         app.supervisor.wake()
+        if (settingUp) {
+            settingUp = false
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
@@ -61,6 +66,9 @@ class LockService : AccessibilityService() {
         @Volatile
         var instance: LockService? = null
             private set
+
+        /** Kişi izni açmak için ayarlara gönderildi; izin açılınca uygulama kendiliğinden geri gelir. */
+        var settingUp = false
 
         fun isEnabled(context: Context): Boolean = context.getSystemService(AccessibilityManager::class.java)
             .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)

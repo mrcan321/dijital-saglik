@@ -1,5 +1,6 @@
 package io.github.mrcan321.dijitalsaglik.device
 
+import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.pm.ActivityInfo
 import android.view.accessibility.AccessibilityEvent
@@ -9,6 +10,7 @@ import io.github.mrcan321.dijitalsaglik.core.AppKind
 import io.github.mrcan321.dijitalsaglik.core.Policy
 import io.github.mrcan321.dijitalsaglik.core.RuleEngine
 import io.github.mrcan321.dijitalsaglik.ui.LockActivity
+import io.github.mrcan321.dijitalsaglik.ui.MainActivity
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,6 +60,18 @@ class LockServiceTest {
         assertEquals(ComponentName(app, LockActivity::class.java), started.component)
         return started.getStringExtra("paket")
     }
+
+    @Test
+    fun `kurulumda izin acilinca uygulama geri gelir, sonraki baglanislarda gelmez`() {
+        LockService.settingUp = true
+        Robolectric.buildService(LockService::class.java).create().get().let { connect(it) }
+        assertEquals(ComponentName(app, MainActivity::class.java), shadowOf(app).nextStartedActivity.component)
+        Robolectric.buildService(LockService::class.java).create().get().let { connect(it) }
+        assertNull(shadowOf(app).nextStartedActivity)
+    }
+
+    private fun connect(service: LockService) =
+        AccessibilityService::class.java.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
 
     @Test
     fun `kapali uygulama acilinca ustu ortulur`() {

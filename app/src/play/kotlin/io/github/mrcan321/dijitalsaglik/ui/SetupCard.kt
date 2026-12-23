@@ -27,6 +27,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.mrcan321.dijitalsaglik.LocalState
 import io.github.mrcan321.dijitalsaglik.core.ROUTE_DAYS
+import io.github.mrcan321.dijitalsaglik.device.LockService
 
 /** Kilitleme izni kapalı: ilk kurulum, denetimin bitmesi veya kişinin izni kapatması. */
 @Composable
@@ -49,12 +50,13 @@ internal fun SetupCard(state: LocalState) {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Dijital Sağlık, Android'in erişilebilirlik hizmetini yalnızca şunun için kullanır: süresi dolan veya yöneticinin kapattığı bir uygulama açılınca yerine kilit ekranını göstermek.")
                     Text("• Hangi uygulamanın açıldığını görür.\n• Ekrandaki yazıları, yazdıklarını ve şifrelerini okuyamaz.\n• Bu izinle gördüğü bilgi telefondan çıkmaz.")
-                    Text("Kabul edersen açılan ekranda Dijital Sağlık'ı bulup aç. Bazı telefonlarda “İndirilen uygulamalar” veya “Yüklü hizmetler” bölümündedir.")
+                    Text("Kabul edersen açılan ekranda Dijital Sağlık'ı bulup aç. Bazı telefonlarda “İndirilen uygulamalar” veya “Yüklü hizmetler” bölümündedir. Açınca buraya kendiliğinden dönersin.")
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     asking = false
+                    LockService.settingUp = true
                     context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 }) { Text("Kabul ediyorum") }
             },
