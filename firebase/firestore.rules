@@ -95,6 +95,28 @@ service cloud.firestore {
         return signedIn() && request.auth.uid in parentDoc().get('siblings', {});
       }
 
+      // Kayıtların tamamını silme. Denetim sürerken kimse iz silemez: yönetici, telefon serbest kalınca veya bitirme
+      // isteğine bir gündür cevap vermeyince silebilir; telefon ise ancak yöneticisi kalmayınca.
+      function canErase() {
+        return signedIn() && (exists(/databases/$(database)/documents/devices/$(deviceId))
+          ? (isDevice() ? parentDoc().managerUid == null : parentDoc().managerUid == request.auth.uid && hasEnded(parentDoc()))
+          : isDevice());
+      }
+
+      function hasEnded(device) {
+        return device.protection == 'released'
+          || (device.get('releaseRequestedAt', null) != null && device.lastSeenAt < request.time - duration.value(1, 'd'));
+      }
+
+      // Bu yöneticinin göremediği, önceki dönemden kalmış kayıt.
+      function isLeftover() {
+        return isDevice() && resource.data.managerUid != parentDoc().managerUid;
+      }
+
+      match /{record=**} {
+        allow delete: if canErase();
+      }
+
       function pairingIsValid(code) {
         let pairing = get(/databases/$(database)/documents/pairings/$(code)).data;
         return pairing.deviceUid == deviceId
@@ -259,7 +281,8 @@ service cloud.firestore {
 
       match /routes/{day} {
         allow get: if isDevice() || (mayUse('LOCATION') && currentPeriod());
-        allow list: if isDevice();
+        // Yönetici yalnızca hepsini silerken listeler.
+        allow list: if isDevice() || (canErase() && currentPeriod());
         allow create, update: if writesForManager();
         allow delete: if isDevice();
       }
@@ -267,6 +290,7 @@ service cloud.firestore {
       match /usage/{day} {
         allow read: if isDevice() || mayUse('REPORTS') || isSibling();
         allow create, update: if isDevice();
+        allow delete: if isDevice() && resource.data.updatedAt < request.time - duration.value(90, 'd');
       }
 
       match /requests/{requestId} {
@@ -291,12 +315,15 @@ service cloud.firestore {
           && changedOnly(['status', 'grantedMinutes', 'grantedOpenings', 'decidedAt', 'decidedBy'])
           && request.resource.data.status in ['APPROVED', 'DENIED']
           && request.resource.data.decidedAt == request.time;
+
+        allow delete: if isDevice()
+          && resource.data.createdAt < request.time.toMillis() - duration.value(90, 'd').seconds() * 1000;
       }
 
       // Görev fotoğrafı, isteğin kimliğiyle. Karar verilince silinir.
       match /photos/{requestId} {
         allow get: if isDevice() || (mayUse('REQUESTS') && currentPeriod());
-        allow list: if isDevice();
+        allow list: if isDevice() || (canErase() && currentPeriod());
         allow create: if isDevice()
           && request.resource.data.keys().hasOnly(['managerUid', 'jpeg', 'at'])
           && request.resource.data.managerUid
@@ -316,6 +343,7 @@ service cloud.firestore {
           && request.resource.data.minutes > 0
           && request.resource.data.minutes <= 1440
           && request.resource.data.at == request.time;
+        allow delete: if isDevice() && resource.data.at < request.time - duration.value(90, 'd');
       }
 
       // Kısa mesajlar. Sonraki yönetici, öncekiyle yazışmayı göremez. 7 günden eskiler silinebilir.
@@ -330,8 +358,8 @@ service cloud.firestore {
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 500
           && request.resource.data.at == request.time;
-        allow delete: if (isDevice() || managesThis())
-          && resource.data.at < request.time - duration.value(7, 'd');
+        allow delete: if isLeftover()
+          || ((isDevice() || managesThis()) && resource.data.at < request.time - duration.value(7, 'd'));
       }
 
       // Değişiklik geçmişi: kim neyi ne zaman değiştirdi. İki taraf da görür, kimse değiştiremez. Sonraki yönetici
@@ -348,14 +376,16 @@ service cloud.firestore {
           && request.resource.data.title is string && request.resource.data.title.size() <= 200
           && request.resource.data.lines is list
           && request.resource.data.at == request.time;
-        allow delete: if (isDevice() || managesThis())
-          && resource.data.at < request.time - duration.value(30, 'd');
+        allow delete: if isLeftover()
+          || ((isDevice() || managesThis()) && resource.data.at < request.time - duration.value(30, 'd'));
       }
 
-      // Yöneticinin bilmesi gereken olaylar (ADB çıkışı gibi). Sonradan değiştirilemez, silinemez.
+      // Yöneticinin bilmesi gereken olaylar (ADB çıkışı gibi). Değiştirilemez, 90 günden önce tek tek silinemez.
       match /events/{eventId} {
         allow read: if isDevice() || managesThis();
         allow create: if isDevice();
+        allow delete: if isDevice()
+          && resource.data.at < request.time.toMillis() - duration.value(90, 'd').seconds() * 1000;
       }
     }
   }

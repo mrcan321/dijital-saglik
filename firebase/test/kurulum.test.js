@@ -19,6 +19,8 @@ class Google {
   unknown = [];
   /** Hesabın kabul etmediği şartlar: 'cloud', 'firebase' veya hiçbiri. */
   missingTerms = null;
+  /** Yeni projede yetki yayılana kadar reddedilecek istek sayısı. */
+  denials = 0;
 
   answer(method, path, body) {
     const done = (response = {}) => [200, { name: 'operations/1', done: true, response }];
@@ -42,7 +44,13 @@ class Google {
       return done({ projectId: project.projectId });
     }
     if (path.endsWith(':testIamPermissions')) return [200, { permissions: body.permissions }];
-    if (path.includes('/services/')) return [200, { state: 'ENABLED' }];
+    if (path.includes('/services/')) {
+      if (this.denials > 0) {
+        this.denials -= 1;
+        return [403, { error: { code: 403, message: 'Caller does not have required permission to use project' } }];
+      }
+      return [200, { state: 'ENABLED' }];
+    }
     if (path.includes('/config')) {
       const file = { project_info: { project_id: [...this.projects.keys()][0] } };
       return [200, { configFilename: 'google-services.json', configFileContents: Buffer.from(JSON.stringify(file)).toString('base64') }];
@@ -107,7 +115,7 @@ const setUp = (...args) => run('firebase.sh', args);
 
 function run(script, args = [], change = {}) {
   const url = `http://127.0.0.1:${server.address().port}`;
-  const env = { ...process.env, HOME: dir, XDG_CONFIG_HOME: join(dir, 'ayar'), FIREBASE_TOKEN: 'sahte', CI: '1' };
+  const env = { ...process.env, HOME: dir, XDG_CONFIG_HOME: join(dir, 'ayar'), FIREBASE_TOKEN: 'sahte', CI: '1', BEKLEME: '0' };
   // Hiçbir istek gerçek Google'a gitmesin.
   for (const name of Object.keys(env)) if (/_proxy$/i.test(name) || name === 'GOOGLE_APPLICATION_CREDENTIALS') delete env[name];
   for (const name of [
@@ -157,6 +165,15 @@ for (const terms of ['cloud', 'firebase']) {
     assert.deepEqual([...google.projects.keys()], ['ailem-saglik']);
   });
 }
+
+test('yeni projede yetki gec gelirse kendiliginden yeniden dener', async () => {
+  google.denials = 2;
+  const result = await setUp();
+  assert.equal(result.code, 0, result.out);
+  assert.match(result.out, /birazdan yeniden denenecek/);
+  assert.equal(google.denials, 0);
+  assert.ok([...google.projects.values()][0].release, 'kurallar yayımlanmalı');
+});
 
 test('baska projenin ayar dosyasinin uzerine yazmaz', async () => {
   assert.equal((await setUp('birinci-proje')).code, 0);

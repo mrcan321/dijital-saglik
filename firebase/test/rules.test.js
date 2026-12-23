@@ -625,3 +625,104 @@ describe('değişiklik geçmişi', () => {
     await assertFails(list(stranger));
   });
 });
+
+describe('kayıtların silinmesi', () => {
+  const DAY = 86_400_000;
+  const ago = (days) => Timestamp.fromMillis(Date.now() - days * DAY);
+  const RECORDS = {
+    'state/policy': { json: '{}', updatedAt: ago(1) },
+    'state/control': { lock: null, updatedAt: ago(1) },
+    'state/secret': { secret: 'x', updatedAt: ago(1) },
+    'state/apps': { json: '{}', updatedAt: ago(1) },
+    'state/location': { managerUid: 'parent', json: '{}', updatedAt: ago(1) },
+    'routes/2026-12-22': { managerUid: 'parent', json: '{}', updatedAt: ago(1) },
+    'usage/2026-12-22': { json: '{}', updatedAt: ago(1) },
+    'requests/r1': request(),
+    'photos/r1': { managerUid: 'parent', jpeg: Bytes.fromUint8Array(new Uint8Array(3)), at: ago(1) },
+    'bonuses/b1': { targetType: 'DEVICE', targetId: '', label: '', minutes: 5, note: '', by: 'Ayşe', at: ago(1) },
+    'messages/m1': { from: 'device', managerUid: 'parent', text: 'merhaba', at: ago(1) },
+    'changes/c1': { managerUid: 'parent', byUid: 'parent', byName: 'Ayşe', title: 'x', lines: [], before: '{}', at: ago(1) },
+    'events/e1': { type: 'ADB_RELEASE', at: Date.now() - DAY, detail: '' },
+  };
+  const path = (record) => `devices/child/${record}`;
+
+  /** Uygulama gibi: kayıtlar ve telefonun belgesi tek seferde. */
+  function eraseAll(db) {
+    const batch = writeBatch(db);
+    for (const record of Object.keys(RECORDS)) batch.delete(doc(db, path(record)));
+    batch.delete(doc(db, 'devices/child'));
+    return batch.commit();
+  }
+  const setUp = async (over) => {
+    if (over) await seed('devices/child', device({ managerUid: 'parent', protection: 'active', ...over }));
+    for (const [record, data] of Object.entries(RECORDS)) await seed(path(record), data);
+  };
+
+  test('denetim sürerken kimse silemez', async () => {
+    await setUp({});
+    for (const db of [child, parent, stranger]) {
+      await assertFails(eraseAll(db));
+      await assertFails(deleteDoc(doc(db, 'devices/child')));
+      for (const record of ['state/policy', 'usage/2026-12-22', 'requests/r1', 'bonuses/b1', 'messages/m1', 'changes/c1', 'events/e1']) {
+        await assertFails(deleteDoc(doc(db, path(record))));
+      }
+    }
+  });
+
+  test('telefon serbest kalınca yalnızca yöneticisi hepsini siler', async () => {
+    await setUp({ protection: 'released' });
+    await assertFails(eraseAll(stranger));
+    // Telefon, ADB çıkışını yöneticisi görmeden silememeli.
+    await assertFails(eraseAll(child));
+    for (const name of ['usage', 'requests', 'bonuses', 'events']) await assertSucceeds(getDocs(collection(parent, path(name))));
+    for (const name of ['messages', 'changes', 'routes', 'photos']) {
+      const own = await assertSucceeds(getDocs(query(collection(parent, path(name)), where('managerUid', '==', 'parent'))));
+      assert.equal(own.size, 1, name);
+    }
+    await assertSucceeds(eraseAll(parent));
+  });
+
+  test('önceki dönemin konumu silme bahanesiyle de okunamaz', async () => {
+    await setUp({ managerUid: 'stranger', protection: 'released' });
+    for (const name of ['routes', 'photos', 'messages', 'changes']) {
+      await assertFails(getDocs(collection(stranger, path(name))));
+      await assertFails(getDocs(query(collection(stranger, path(name)), where('managerUid', '==', 'parent'))));
+    }
+  });
+
+  test('bitirme isteğine bir gündür cevap vermeyen telefon silinebilir', async () => {
+    await setUp({ releaseRequestedAt: ago(2), lastSeenAt: ago(0.5) });
+    await assertFails(eraseAll(parent));
+    await setUp({ releaseRequestedAt: null, lastSeenAt: ago(5) });
+    await assertFails(eraseAll(parent));
+    await setUp({ releaseRequestedAt: ago(2), lastSeenAt: ago(1.1) });
+    await assertFails(eraseAll(child));
+    await assertSucceeds(eraseAll(parent));
+  });
+
+  test('yöneticisi kalmayan veya belgesi silinmiş telefon kendi kayıtlarını siler', async () => {
+    await setUp({ managerUid: null, protection: 'released' });
+    await assertFails(eraseAll(parent));
+    await assertSucceeds(eraseAll(child));
+    await setUp(null);
+    await assertFails(eraseAll(parent));
+    for (const record of Object.keys(RECORDS)) await assertSucceeds(deleteDoc(doc(child, path(record))));
+  });
+
+  test('telefon 90 günden eskileri ve önceki dönemin yazışmalarını siler', async () => {
+    await setUp({});
+    const old = {
+      'usage/2026-09-01': { ...RECORDS['usage/2026-12-22'], updatedAt: ago(91) },
+      'requests/eski': request({ createdAt: Date.now() - 91 * DAY }),
+      'bonuses/eski': { ...RECORDS['bonuses/b1'], at: ago(91) },
+      'events/eski': { ...RECORDS['events/e1'], at: Date.now() - 91 * DAY },
+      'messages/onceki': { ...RECORDS['messages/m1'], managerUid: 'stranger' },
+      'changes/onceki': { ...RECORDS['changes/c1'], managerUid: 'stranger' },
+    };
+    for (const [record, data] of Object.entries(old)) {
+      await seed(path(record), data);
+      await assertFails(deleteDoc(doc(parent, path(record))));
+      await assertSucceeds(deleteDoc(doc(child, path(record))));
+    }
+  });
+});

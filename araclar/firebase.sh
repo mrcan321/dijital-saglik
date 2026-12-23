@@ -82,7 +82,13 @@ if [[ ! -f $AYAR ]]; then
 fi
 
 # Veritabanı yoksa firebase.json'daki bölgede açılır.
-firebase deploy --only firestore:rules,auth --project "$proje" --non-interactive
+# Google yeni projede yetkiyi birkaç dakika geç tanıyabiliyor.
+for kez in 1 2 3 4 5 6; do
+    firebase deploy --only firestore:rules,auth --project "$proje" --non-interactive && break
+    [[ $kez != 6 ]] || { echo "Kurallar yüklenemedi. Birkaç dakika sonra komutu yeniden çalıştır, kaldığı yerden sürer." >&2; exit 1; }
+    echo "Olmadı, birazdan yeniden denenecek..." >&2
+    sleep "${BEKLEME:-20}"
+done
 
 echo
 echo "Firebase hazır: $proje"
