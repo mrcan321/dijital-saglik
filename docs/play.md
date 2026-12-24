@@ -26,7 +26,7 @@ Aynı projeden çıkan ayrı bir uygulama. Aile sürümü ([README](../README.md
 | SMS gönderme izni çok kısıtlıdır ([kaynak](https://support.google.com/googleplay/android-developer/answer/10208820)) | SMS yoktur, acil durum çağrısı internetten gider. |
 | Yeni uygulamalar Android 16'yı (API 36) hedeflemelidir ([kaynak](https://developer.android.com/google/play/requirements/target-sdk)) | Hedef 36'dır. |
 
-**Bu sürümde olmayanlar:** interneti durdurma, site listesi ve filtreler, VPN engeli, kamerayı ve yüklemeyi kapatma, simge gizleme, Wi-Fi'ya bağlı yer kuralı, SIM uyarısı, SMS ve ADB komutları. Yeni yüklenen uygulama yine onaya kadar kilitlidir.
+**Bu sürümde olmayanlar:** interneti durdurma, site listesi ve filtreler, VPN engeli, kamerayı ve yüklemeyi kapatma, simge gizleme, Wi-Fi'ya bağlı yer kuralı, adımla süre kazanma, SIM uyarısı, SMS ve ADB komutları. Renksiz ekran ve bildirim sessizliği Android 15 ve üstünde çalışır. Yeni yüklenen uygulama yine onaya kadar kilitlidir.
 
 **Bilinen zayıflıklar.** Uygulama bunları engelleyemez:
 
@@ -36,6 +36,7 @@ Aynı projeden çıkan ayrı bir uygulama. Aile sürümü ([README](../README.md
 | Telefonun saatini değiştirmek | Tarih, saat veya saat dilimi elle ayarlanınca uygulamalar kapanır, ebeveyne haber gider. Otomatik saat açılınca, gerekirse internetten doğrulanınca açılırlar. SIM kart takılamayan tablette saat dilimi denetlenmez. |
 | Gizli Alan, iş profili veya kopya uygulama açmak | Oradaki süre sayılmaz, yeni uygulama onay beklemez. Ebeveyn hemen haber alır. "Ayar kilidi" açıkken ayarlardan açılamaz. |
 | Misafir gibi başka bir kullanıcıya geçmek | Orada kural işlemez. Her geçişte ebeveyne haber gider. |
+| Android 16'da "Modlar" ayarından renksiz ekranın içeriğini değiştirmek | Kapatılan mod kendiliğinden yeniden açılır, ama renk seçeneği kişinin seçtiği gibi kalır. "Ayar kilidi" açıkken bu ayara girilemez. |
 | Uygulamayı kaldırmak, zorla durdurmak veya verisini silmek | Koruma biter, telefondan haber kesilir ve ebeveyn seçtiği süre sonunda uyarılır. "Ayar kilidi" açıkken ayarlardan ve ana ekrandan kaldırma kapalıdır; Play Store'un kendi kaldırma düğmesi açık kalır. |
 | Güvenli modda açmak, telefonu sıfırlamak | Uygulama çalışmaz, telefondan haber kesilir. |
 | Küçük pencere (resim içinde resim) ve arka planda ses | Video uygulaması zaten küçük penceredeyse kilit onu kapatamaz. |

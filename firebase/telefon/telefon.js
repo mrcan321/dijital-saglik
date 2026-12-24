@@ -192,6 +192,12 @@ export async function blink() {
 /** Android'in "Rahatsız Etme" durumu: bildirimler susuyor mu? Aramalar ve alarmlar bu durumda da duyulur. */
 export const isQuiet = async () => (await setting('global', 'zen_mode')) === '1';
 
+/** Sessizken "Rahatsız Etme"yi kapatır; hızlı ayarlardaki düğme gibi, o an açık olan kuralları da durdurur. */
+export async function endQuiet() {
+  await shell('cmd notification set_dnd off');
+  await until('bildirimler duyulmalı', async () => !await isQuiet());
+}
+
 /** Bir saat önce başlayıp bir saat sonra biten aralık. */
 export async function hoursAroundNow() {
   const [hour, minute] = (await shell('date +%H:%M')).trim().split(':').map(Number);

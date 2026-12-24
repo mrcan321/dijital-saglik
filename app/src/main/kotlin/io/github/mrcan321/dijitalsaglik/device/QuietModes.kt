@@ -11,13 +11,14 @@ import android.service.notification.ZenDeviceEffects
 import android.service.notification.ZenPolicy
 import android.util.Log
 import androidx.annotation.RequiresApi
+import io.github.mrcan321.dijitalsaglik.BuildConfig
 import io.github.mrcan321.dijitalsaglik.TAG
 import io.github.mrcan321.dijitalsaglik.ui.MainActivity
 
 /**
  * Bildirimleri susturma ve ekranı renksizleştirme. İkisi de Android'in "Rahatsız Etme" kurallarıyla yapılır.
- * Bunun izni Device Owner'a kendiliğinden verilmez; `telefon.sh` kurulumda ADB ile verir, kişi ayarlardan
- * kapatabilir. Kurallar sistemde durur, bu yüzden çıkışta silinmeleri gerekir.
+ * Bunun izni Device Owner'a kendiliğinden verilmez; `telefon.sh` kurulumda ADB ile verir, Play sürümünde kişi
+ * kendisi açar. Kişi izni ayarlardan kapatabilir. Kurallar sistemde durur, bu yüzden çıkışta silinmeleri gerekir.
  */
 class QuietModes(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -102,14 +103,25 @@ private class ZenRules(private val context: Context, private val manager: Notifi
     )
 
     private fun apply(mode: Mode, on: Boolean) {
-        val id = manager.automaticZenRules.entries.firstOrNull { it.value.conditionId == mode.condition }?.key
-            ?: if (on) manager.addAutomaticZenRule(mode.rule()) else return
-        val isOn = manager.getAutomaticZenRuleState(id) == Condition.STATE_TRUE
-        if (isOn == on) return
+        val existing = manager.automaticZenRules.entries.firstOrNull { it.value.conditionId == mode.condition }
+        val id = existing?.key ?: if (on) manager.addAutomaticZenRule(mode.rule()) else return
+        // Kişi modu Android ayarlarından devre dışı bırakabilir; o zaman açma isteği sessizce boşa gider.
+        existing?.value?.takeIf { on && !it.isEnabled }?.let {
+            it.isEnabled = true
+            manager.updateAutomaticZenRule(id, it)
+        }
+        if (isOn(id, mode) == on) return
         // Kişi kuralı elle kapattıysa Android bir sonraki açılışa kadar bekler; önce kapatmak bunu sıfırlar.
         if (on) manager.setAutomaticZenRuleState(id, mode.state(Condition.STATE_FALSE))
         manager.setAutomaticZenRuleState(id, mode.state(if (on) Condition.STATE_TRUE else Condition.STATE_FALSE))
     }
+
+    /**
+     * Kişi "Rahatsız Etme"yi hızlı ayarlardan kapatınca Android 15 kuralı hâlâ açık bildirir. Sessizlikte bu,
+     * bildirimlerin duyulmasından anlaşılır. Renksiz ekranda anlaşılmaz; onu [QuietModes.beginRepaint] düzeltir.
+     */
+    private fun isOn(id: String, mode: Mode) = manager.getAutomaticZenRuleState(id) == Condition.STATE_TRUE &&
+        (mode.policy == null || manager.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL)
 
     /** @param policy hangi seslerin duyulacağı; `null` ise hiçbir bildirim susmaz */
     private class Mode(val title: String, key: String, val policy: ZenPolicy?, val effects: ZenDeviceEffects?) {
@@ -124,7 +136,8 @@ private class ZenRules(private val context: Context, private val manager: Notifi
         )
         .setZenPolicy(policy)
         .setDeviceEffects(effects)
-        .setType(AutomaticZenRule.TYPE_MANAGED)
+        // Android bu türü yalnızca Device Owner'a açar, diğerlerini hata vererek geri çevirir.
+        .setType(if (BuildConfig.PLAY) AutomaticZenRule.TYPE_OTHER else AutomaticZenRule.TYPE_MANAGED)
         .setTriggerDescription("Dijital Sağlık açar ve kapatır")
         .build()
 

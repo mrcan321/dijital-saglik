@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
 import {
-  adb, blink, front, handlerOf, home, hoursAroundNow, isGray, isQuiet, launch, record, restoreColors, screen, scrollAndTap, scrollTo,
+  adb, blink, endQuiet, front, handlerOf, home, hoursAroundNow, isGray, isQuiet, launch, record, restoreColors, screen, scrollAndTap, scrollTo,
   setting, shell, sleep, suspendedApps, tap, until,
 } from './telefon.js';
 import { Child, Manager } from './yonetici.js';
@@ -13,6 +13,9 @@ import { Child, Manager } from './yonetici.js';
 const APP = 'io.github.mrcan321.dijitalsaglik.ebeveyn';
 const SERVICE = `${APP}/io.github.mrcan321.dijitalsaglik.device.LockService`;
 const APK = process.env.PLAY_APK ?? new URL('../../app/build/outputs/apk/play/debug/app-play-debug.apk', import.meta.url).pathname;
+/** Sonradan yüklenen, simgesi olan herhangi bir uygulama; burada aile sürümünün yönetici uygulaması. */
+const NEW_APP = 'io.github.mrcan321.dijitalsaglik';
+const NEW_APK = process.env.YENI_APK ?? new URL('../../app/build/outputs/apk/yonetici/debug/app-yonetici-debug.apk', import.meta.url).pathname;
 const MAPS = 'com.google.android.apps.maps';
 const CHROME = 'com.android.chrome';
 const SETTINGS = 'com.android.settings';
@@ -26,7 +29,7 @@ before(async () => {
   manager = await Manager.signIn();
   await shell('settings put global auto_time 1; settings put global auto_time_zone 1');
   await shell('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; svc power stayon true; locksettings set-disabled true');
-  await shell(`pm uninstall ${APP}`);
+  await shell(`pm uninstall ${APP}; pm uninstall ${NEW_APP}`);
   dialer = await handlerOf('android.intent.action.DIAL -d tel:123');
   messages = await handlerOf('android.intent.action.SENDTO -d smsto:123');
 });
@@ -146,6 +149,60 @@ test('anlik kilitte harita da kapanir, kilit acilinca ekran kendiliginden kalkar
   await manager.command({ lock: null });
   await until('kilit ekranı kalkmalı', async () => !await lockShown());
   await applied(MAPS, false);
+});
+
+test('uygulama kendi suresi dolunca kapanir, digerleri acik kalir', async () => {
+  await manager.policy({ appLimits: { [CHROME]: { minutes: Array(7).fill(1) } } });
+  await home();
+  await launch(CHROME);
+  // Önceki testlerin kullandığı süre de sayılır, yani bir dakikadan kısa sürebilir.
+  await until('bir dakika dolunca Chrome örtülmeli', lockShown, 120);
+  await isCovered(CHROME);
+  await opens(MAPS);
+  await manager.policy({});
+  await applied(CHROME, false);
+});
+
+test('yeni yuklenen uygulama onaylanana kadar kapalidir', async () => {
+  await adb('install', NEW_APK);
+  try {
+    await applied(NEW_APP, true);
+    await opens(CHROME);
+    await manager.policy({ approvedApps: [NEW_APP] });
+    await applied(NEW_APP, false);
+    await manager.policy({});
+    await applied(NEW_APP, true);
+  } finally {
+    await shell(`pm uninstall ${NEW_APP}`);
+  }
+});
+
+test('yonetici telefonu caldirir, cocuk acil durum cagrisi yapar', async () => {
+  const rings = async () => /state:started.*usage=USAGE_ALARM/.test(await shell('dumpsys audio'));
+  assert.equal(await rings(), false);
+  await shell('cmd audio set-ringer-mode SILENT');
+  const id = `cal-${Date.now()}`;
+  await manager.command({ ring: { id, sentAtMillis: Date.now() } });
+  await until('sessizdeki telefon çalmalı', rings);
+  await until('yönetici çaldığını görmeli', async () => (await manager.status()).ack?.ring === id);
+  await manager.command({ ring: null });
+  await until('telefon susmalı', async () => !await rings());
+  await shell('cmd audio set-ringer-mode NORMAL');
+
+  await manager.policy({ sosButton: true });
+  await home();
+  await launch(APP);
+  await sees('Acil durum');
+  await tap('Acil durum');
+  await sees('Yardım istensin mi?');
+  await tap('Yardım iste');
+  const call = await until('çağrı yöneticiye ulaşmalı', async () => (await manager.events()).includes('SOS') && (await manager.status()).ack?.sos);
+  await sees('Çağrı gitti, Ayşe henüz görmedi.');
+  await manager.command({ sosSeen: call });
+  await sees('Ayşe çağrını gördü.');
+  await tap('Güvendeyim, bitir');
+  await until('yönetici bittiğini görmeli', async () => (await manager.events()).includes('SOS_ENDED'));
+  await manager.policy({});
 });
 
 test('yazismayi yonetici acar, cocuk ilk yazisindan once guvenlik hatirlatmasini okur', async () => {
@@ -361,6 +418,8 @@ test('renksiz ekran ve bildirim sessizligi izin verilince calisir, izin kapaninc
   await manager.policy(quiet);
   await until('renkler dönmeli', async () => !await isGray());
   await until('bildirimler susmalı', isQuiet);
+  await endQuiet();
+  await until('bildirimler yeniden susmalı', isQuiet, 60);
   await manager.policy(gray);
   await until('bildirimler geri gelmeli', async () => !await isQuiet());
   await until('ekran grileşmeli', isGray);

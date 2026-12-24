@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
 import {
-  adb, APP, blink, Chrome, front, home, hoursAroundNow, isEnabled, isGray, isQuiet, isSuspended, launch, record, restoreColors, screen,
+  adb, APP, blink, Chrome, endQuiet, front, home, hoursAroundNow, isEnabled, isGray, isQuiet, isSuspended, launch, record, restoreColors, screen,
   script, scrollAndTap, setting, shell, sleep, suspendedApps, tap, tapGreen, until, userRestrictions,
 } from './telefon.js';
 import { Manager } from './yonetici.js';
@@ -261,6 +261,8 @@ test('sessiz saat kilidinde bildirimler susar, saat bitince geri gelir', async (
   await manager.policy({ windows: [{ id: 'ders', name: 'Ders', days: [1, 2, 3, 4, 5, 6, 7], ...await hoursAroundNow(), quiet: true }] });
   await until('bildirimler susmalı', isQuiet);
   await until('Chrome kilitlenmeli', () => isSuspended(CHROME));
+  await endQuiet();
+  await until('bildirimler yeniden susmalı', isQuiet, 60);
   await manager.policy({});
   await until('bildirimler geri gelmeli', async () => !await isQuiet());
   await until('Chrome açılmalı', async () => !await isSuspended(CHROME));
