@@ -99,12 +99,18 @@ test('suresi dolan uygulamanin yerine kilit ekrani gelir, arama ve SMS acik kali
   await manager.policy({ totalLimit: { minutes: Array(7).fill(0) } });
   await until('açık olan Chrome örtülmeli', lockShown);
   await isCovered(CHROME);
-  for (const name of [dialer, messages, MAPS]) await opens(name);
+  for (const name of [dialer, messages, MAPS]) {
+    await opens(name);
+    // Mesajlar, giriş ekranını sonradan açılan uygulamanın üstüne getirebiliyor.
+    if (name === messages) await shell(`am force-stop ${messages}`);
+  }
   assert.deepEqual(await suspendedApps(), [], 'bu sürüm uygulamaları askıya alamaz');
 });
 
 test('geri tusu ve son uygulamalar kapali uygulamaya dondurmez', async () => {
-  await isCovered(CHROME);
+  // Önceki test yarıda kaldıysa kurallar silinmiştir.
+  await manager.policy({ totalLimit: { minutes: Array(7).fill(0) } });
+  await applied(CHROME, true);
   await shell('input keyevent BACK');
   await sleep(3);
   assert.doesNotMatch(await front(), /^com\.android\.chrome\//);

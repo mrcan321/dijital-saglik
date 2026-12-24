@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { promisify } from 'node:util';
-import { adb, front, handlerOf, home, launch, record, screen, shell, sleep, tap, until } from './telefon.js';
+import { adb, front, handlerOf, home, launch, record, screen, shell, sleep, until } from './telefon.js';
 
 const run = promisify(execFile);
 const ADB = process.env.ANDROID_HOME ? `${process.env.ANDROID_HOME}/platform-tools/adb` : 'adb';
@@ -15,6 +15,7 @@ const APP = 'io.github.mrcan321.dijitalsaglik.ebeveyn';
 const APK = process.env.PLAY_APK ?? new URL('../../app/build/outputs/apk/play/debug/app-play-debug.apk', import.meta.url).pathname;
 const OUTPUT = new URL('../telefon-ciktisi/video/', import.meta.url).pathname;
 const CHROME = 'com.android.chrome';
+const MAPS = 'com.google.android.apps.maps';
 
 const CHILD = { name: 'child', serial: 'emulator-5554' };
 const PARENT = { name: 'parent', serial: 'emulator-5556' };
@@ -87,7 +88,12 @@ async function film(name, phones, work) {
     await until('çekim başlamalı', async () => (await shell(`stat -c %s /sdcard/${name}.mp4`)).trim().match(/^\d+$/));
     scene.phones[phone.name] = { startedAt: time() };
   }
-  await sleep(1);
+  // Hiç kıpırdamayan ekran kayda girmiyor; bildirim perdesi açılıp kapanınca ilk kare yazılır.
+  for (const phone of phones) {
+    on(phone);
+    await shell('cmd statusbar expand-notifications; sleep 1; cmd statusbar collapse');
+  }
+  await sleep(2);
   scene.cuts.push([0, time()]);
   await work();
   scene.endedAt = time();
@@ -167,9 +173,9 @@ async function accessibility() {
   await find('Uygulama veya grup seç');
 
   on(CHILD);
-  const messages = await handlerOf('android.intent.action.SENDTO -d smsto:123');
+  const dialer = await handlerOf('android.intent.action.DIAL -d tel:123');
   // İlk açılışı uzun sürüyor, çekimden önce bir kez açılır.
-  await launch(messages);
+  await launch(dialer);
   await sleep(10);
   await home();
   await film('1b', [CHILD, PARENT], async () => {
@@ -183,18 +189,42 @@ async function accessibility() {
     await launch(CHROME);
     await offCamera(() => until('kilit ekranı gelmeli', async () => (await front()).includes('.ui.LockActivity')));
     await sleep(6);
-    say('Other apps, such as Messages, open normally.');
+    say('Other apps, such as Phone, open normally.');
     await home();
     await sleep(1.5);
-    await launch(messages);
+    await launch(dialer);
     await sleep(4);
   });
   await touch(PARENT, 'Aç', { after: 3 });
 }
 
+const move = async (lng, lat) => {
+  on(CHILD);
+  const answer = await adb('emu', 'geo', 'fix', `${lng}`, `${lat}`);
+  assert.match(answer, /OK/, `konum verilemedi: ${answer}`);
+};
+
+async function whereabouts() {
+  on(CHILD);
+  const places = [...(await shell('dumpsys location')).matchAll(/last location=Location\[(\w+) (\S+)/g)].map((it) => `${it[1]} ${it[2]}`);
+  console.log(`telefondaki konum: ${places.join(' | ')}`);
+  return places;
+}
+
 async function location() {
   on(CHILD);
   await shell('cmd location set-location-enabled true');
+  // Emülatör verilen yere geç geçiyor. O arada uygulama başka ülkeyi görürse rota okyanusu aşar;
+  // o yüzden konumu önce Haritalar sorar.
+  await shell(`pm grant ${MAPS} android.permission.ACCESS_FINE_LOCATION; pm grant ${MAPS} android.permission.ACCESS_COARSE_LOCATION`);
+  await launch(MAPS);
+  await until('konum yerine oturmalı', async () => {
+    await move(32.8543, 39.9208);
+    await sleep(3);
+    const places = await whereabouts();
+    return places.length > 0 && places.every((it) => it.includes(' 39.92'));
+  }, 180);
+  await shell(`am force-stop ${MAPS}`);
   await home();
   await launch(APP);
   await touch(PARENT, 'Konum', { after: 2 });
@@ -214,26 +244,12 @@ async function location() {
   on(CHILD);
   await shell('input keyevent BACK');
 
-  const move = async (lng, lat) => {
-    on(CHILD);
-    const answer = await adb('emu', 'geo', 'fix', `${lng}`, `${lat}`);
-    assert.match(answer, /OK/, `konum verilemedi: ${answer}`);
-  };
   on(CHILD);
   await home();
-  // Emülatör ilk soruda kendi başlangıç konumunu verebiliyor; verdiğimiz yere gelene kadar sorulur.
-  await until('konum yerine oturmalı', async () => {
-    await move(32.8543, 39.9208);
-    on(PARENT);
-    await tap('Şimdi sor').catch(() => {});
-    await sleep(6);
-    on(CHILD);
-    const places = [...(await shell('dumpsys location')).matchAll(/last location=Location\[(\w+) (\S+)/g)].map((it) => `${it[1]} ${it[2]}`);
-    console.log(`telefondaki konum: ${places.join(' | ')}`);
-    return places.some((it) => it.includes(' 39.92'));
-  }, 240);
   on(PARENT);
-  await until('konum yöneticiye ulaşmalı', async () => (await screen()).some((it) => it.label === 'Şimdi sor'), 60);
+  await until('konum yöneticiye ulaşmalı', async () =>
+    (await screen()).some((it) => /yaklaşık \d+ m/.test(it.label) && !it.label.startsWith('Harita')), 120);
+  await whereabouts();
   // Harita parçaları insin.
   await sleep(8);
   await film('2b', [CHILD, PARENT], async () => {
@@ -273,7 +289,10 @@ async function foreground() {
     await shell('cmd statusbar collapse');
     await sleep(1);
     say('The parent unlocks the phone.');
-    await touch(PARENT, 'Kilidi aç', { after: 4 });
+    await touch(PARENT, 'Kilidi aç', { after: 0 });
+    on(CHILD);
+    await until('kilit kalkmalı', async () => !(await front()).includes('.ui.LockActivity'));
+    await sleep(4);
   });
 }
 

@@ -87,7 +87,7 @@ Hiçbirinde "geçici olarak işleniyor" seçilmez. Sağlık ve form bilgisi seç
 
 > The app is a parental control tool. On the child's phone it uses the AccessibilityService API only to detect that an app which the parent has blocked, or whose time limit is used up, has come to the foreground, and to show the app's own lock screen in its place. It listens only to TYPE_WINDOW_STATE_CHANGED and reads the package and activity name. canRetrieveWindowContent is false, so it cannot read screen content, typed text or passwords. It performs no actions in other apps. No data obtained through this API leaves the device. Before the permission is requested, a separate dialog explains this use and requires an affirmative tap ("Kabul ediyorum"). The permission can be turned off at any time; the parent is then notified.
 
-**Video:** `erisilebilirlik.mp4`. Açıklama penceresi, onay, ayarlardan izin, ebeveynin Chrome'u kapatması, Chrome'un yerine gelen kilit ekranı ve açık kalan Mesajlar görünür.
+**Video:** `erisilebilirlik.mp4`. Açıklama penceresi, onay, ayarlardan izin, ebeveynin Chrome'u kapatması, Chrome'un yerine gelen kilit ekranı ve açık kalan Telefon uygulaması görünür.
 
 ## Arka planda konum beyanı
 
