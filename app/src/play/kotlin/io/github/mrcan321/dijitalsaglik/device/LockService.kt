@@ -54,7 +54,7 @@ class LockService : AccessibilityService() {
      */
     private fun isInFront(packageName: String): Boolean {
         val now = System.currentTimeMillis()
-        val events = getSystemService(UsageStatsManager::class.java).queryEvents(now - RECENT_MILLIS, now + 1) ?: return true
+        val events = getSystemService(UsageStatsManager::class.java).queryEvents(now - RECENT_MILLIS, now + CLOCK_SKEW_MILLIS) ?: return true
         val event = UsageEvents.Event()
         var inFront = true
         while (events.getNextEvent(event)) {
@@ -86,6 +86,9 @@ class LockService : AccessibilityService() {
 
     companion object {
         private const val RECENT_MILLIS = 10_000L
+
+        /** Android olayların zamanını telefonun saatinden 2 saniyeye kadar ileri yazabilir. */
+        private const val CLOCK_SKEW_MILLIS = 2_001L
         private const val RECHECK_MILLIS = 500L
 
         /** Sistem bağlıyken dolu. Servis kendisi boşaltır. */

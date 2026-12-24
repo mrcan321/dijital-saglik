@@ -81,7 +81,7 @@ Erişilebilirlik servisi, ekran üstü pencere veya sıradan cihaz yöneticisi k
 
 | İhtiyaç | Android API |
 |---|---|
-| Süre ölçümü | `UsageStatsManager` olayları |
+| Süre ölçümü | `UsageStatsManager` olayları. Android bir olayı geç yazabilir; son 30 saniye her okumada yeniden karşılaştırılır |
 | Kilitleme | `setPackagesSuspended()` |
 | Kaldırma, zorla durdurma, veri silme engeli | `setUninstallBlocked()`, `setUserControlDisabledPackages()` |
 | Güvenli mod, sıfırlama, saat değiştirme | `DISALLOW_SAFE_BOOT`, `DISALLOW_FACTORY_RESET`, `DISALLOW_CONFIG_DATE_TIME` |

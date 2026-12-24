@@ -20,6 +20,9 @@ class UsageReader(private val context: Context) {
     private var lastFullRead = 0L
     private var trackedFrom = Long.MAX_VALUE
 
+    /** Son okunan [LATE_MILLIS] içindeki olaylar; aralarına sonradan yazılan olursa fark edilir. */
+    private var recent = emptyList<UsageEvent>()
+
     val hasAccess: Boolean
         get() {
             val mode = context.getSystemService(AppOpsManager::class.java)
@@ -30,29 +33,48 @@ class UsageReader(private val context: Context) {
         }
 
     /**
-     * Kayıtları [now] anına kadar okur. Genelde yalnızca yeni olayları alır; arada bir baştan okuyarak
-     * sonradan yazılmış olayları da yakalar.
+     * Kayıtları [now] anına kadar okur, genelde yalnızca yeni olayları işler. Android bir olayı biraz geç yazabilir
+     * veya telefonun saatinden 2 saniyeye kadar eski bir zamanla yazabilir. Böyle bir olay görülürse kayıtlar
+     * baştan okunur; yoksa kapanan uygulama önde, açılan uygulama kapalı sanılırdı.
      */
     fun sync(dayStart: Long, now: Long, homePackages: Set<String>): UsageTracker {
         val from = dayStart - LOOKBACK_MILLIS
-        if (now - lastFullRead > FULL_READ_EVERY_MILLIS || from < trackedFrom || now < readUntil) {
-            tracker = UsageTracker(homePackages)
-            readUntil = from
-            trackedFrom = from
-            lastFullRead = now
+        if (now - lastFullRead <= FULL_READ_EVERY_MILLIS && from >= trackedFrom && now >= readUntil) {
+            val events = read(readUntil - LATE_MILLIS, now) ?: return tracker
+            val (seen, new) = events.partition { it.timeMillis < readUntil }
+            if (seen == recent) {
+                new.forEach(tracker::add)
+                finish(events, from, now)
+                return tracker
+            }
         }
-        val events = manager.queryEvents(readUntil, now) ?: return tracker
+        val events = read(from, now) ?: return tracker
+        tracker = UsageTracker(homePackages)
+        trackedFrom = from
+        lastFullRead = now
+        events.forEach(tracker::add)
+        finish(events, from, now)
+        return tracker
+    }
+
+    private fun finish(events: List<UsageEvent>, from: Long, now: Long) {
+        recent = events.filter { it.timeMillis >= now - LATE_MILLIS }
+        readUntil = now
+        tracker.forgetBefore(from)
+    }
+
+    private fun read(from: Long, until: Long): List<UsageEvent>? {
+        val events = manager.queryEvents(from, until) ?: return null
         // Ekran kilidi olmayan telefonda "kilit açıldı" olayı gelmez, ekranın yanması sayılır.
         val secure = context.getSystemService(KeyguardManager::class.java).isDeviceSecure
         val unlock = if (secure) UsageEvents.Event.KEYGUARD_HIDDEN else UsageEvents.Event.SCREEN_INTERACTIVE
         val event = UsageEvents.Event()
-        while (events.getNextEvent(event)) {
-            val type = if (event.eventType == unlock) UsageEventType.UNLOCKED else typeOf(event.eventType) ?: continue
-            tracker.add(UsageEvent(event.timeStamp, type, event.packageName, event.className))
+        return buildList {
+            while (events.getNextEvent(event)) {
+                val type = if (event.eventType == unlock) UsageEventType.UNLOCKED else typeOf(event.eventType) ?: continue
+                add(UsageEvent(event.timeStamp, type, event.packageName, event.className))
+            }
         }
-        readUntil = now
-        tracker.forgetBefore(from)
-        return tracker
     }
 
     private fun typeOf(eventType: Int): UsageEventType? = when (eventType) {
@@ -69,5 +91,6 @@ class UsageReader(private val context: Context) {
         /** Gün başlarken zaten açık olan uygulamayı görebilmek için biraz geriden okunur. */
         const val LOOKBACK_MILLIS = 12 * 60 * 60_000L
         const val FULL_READ_EVERY_MILLIS = 10 * 60_000L
+        const val LATE_MILLIS = 30_000L
     }
 }
