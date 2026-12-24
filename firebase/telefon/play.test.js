@@ -103,7 +103,6 @@ test('App Check kaydi yokken de uygulama calisir', async () => {
   await manager.policy({});
   await applied(CHROME, false);
 });
-});
 
 test('suresi dolan uygulamanin yerine kilit ekrani gelir, arama ve SMS acik kalir', async () => {
   await opens(CHROME);
