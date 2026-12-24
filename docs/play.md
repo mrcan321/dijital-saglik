@@ -82,3 +82,10 @@ Betik Google girişi için bir bağlantı verir, çıkan kodu ister. Orada Fireb
 1. İç test: yükleme ve kurulum denenir.
 2. Kapalı test: Kasım 2023'ten sonra açılmış kişisel hesaplarda [en az 12 kişi, 14 gün kesintisiz](https://support.google.com/googleplay/android-developer/answer/14151465).
 3. Üretim başvurusu ve Google'ın incelemesi.
+
+### Herkese açmadan önce
+
+Kapalı test için gerekmezler. Üretime geçmeden önce ikisi de yapılmalı:
+
+- **Kartlı Firebase planı (Blaze).** Ücretsiz plan yaklaşık 40 telefona yeter ([hesabı](tasarim.md#sunucu-trafiği)). Blaze aynı günlük ücretsiz miktarı verir, yalnızca [aşan kısım ücretlidir](https://firebase.google.com/docs/firestore/pricing). Harcama uyarısı da kurulmalıdır.
+- **App Check.** Uygulamadaki Firebase ayarları gizli değildir. Güvenlik kuralları başkasının kaydını okutmaz ama kotayı boş kayıtlarla doldurmayı önlemez. [App Check](https://firebase.google.com/docs/app-check/android/play-integrity-provider), veritabanını yalnızca Play'den kurulan uygulamaya açar. Gerekenler: Play Console'da uygulamayı Firebase projesine bağlamak (bağlayan hesap o projenin sahibi olmalı), Play'in imza parmak izini Firebase'e yazmak, App Check'i içeren bir sürüm yayınlamak ve bütün telefonlar o sürüme geçince zorunlu kılmak. Google doğrulamaya [günde 10.000 çağrı](https://firebase.google.com/docs/app-check) verir; anahtar süresi varsayılan 1 saat yerine 7 gün seçilirse telefon başına çağrı haftada birkaç kezdir.
