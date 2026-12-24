@@ -210,7 +210,11 @@ test('konum izni acilinca ilk konum yoneticiye hemen gider, konum kapaninca habe
   await until('uyarı ekrandan kalkmalı', async () => !(await screen()).some((it) => it.label === 'Konum izni gerekli'));
   await shell('cmd location set-location-enabled false');
   await until('yönetici konumun kapandığını görmeli', async () => (await manager.status()).ack?.locationWorks === false, 60);
-  await sees('Telefonun konumu kapalı. Yöneticin bunu görüyor.');
+  // Android 16'da Google'ın kendi uyarısı ekranın üstüne çıkar.
+  await until('konumun kapalı olduğu yazmalı', async () => {
+    if ((await front()).startsWith('com.google.android.gms/')) await shell('input keyevent BACK');
+    return (await screen()).some((it) => it.label === 'Telefonun konumu kapalı. Yöneticin bunu görüyor.');
+  });
   await shell('cmd location set-location-enabled true');
   await manager.policy({});
   await until('konum kapatılınca sunucudan silinmeli', async () => await manager.location() === undefined, 60);
