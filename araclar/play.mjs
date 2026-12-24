@@ -3,6 +3,7 @@
 //
 //   PLAY_TOKEN=... node araclar/play.mjs durum                bağlantıyı dener, kanallardaki sürümleri yazar
 //   PLAY_TOKEN=... node araclar/play.mjs yukle PAKET KANAL    imzalı .aab dosyasını kanala koyar (iç test: internal)
+//   PLAY_TOKEN=... node araclar/play.mjs gecir KAYNAK HEDEF  kaynaktaki son sürümü hedef kanala da koyar (kapalı test: alpha)
 //   PLAY_TOKEN=... node araclar/play.mjs magaza [KLASÖR]      mağaza sayfasını magaza/ klasöründeki metin ve görsellerle değiştirir
 //
 // Kayıtlar herkese açık olduğu için iletişim bilgisi veya test kullanıcısı yazılmaz.
@@ -16,7 +17,7 @@ const APP = `androidpublisher/v3/applications/${PACKAGE}`;
 
 class PlayError extends Error {
   constructor(status, message) {
-    super(`Google ${status}: ${message}`);
+    super(status ? `Google ${status}: ${message}` : message);
     this.status = status;
   }
 }
@@ -63,12 +64,22 @@ async function change(work) {
 const put = (path, body) => call('PUT', path, { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
 const upload = (path, body, type) => call('POST', `upload/${path}?uploadType=media`, { body, headers: { 'content-type': type } });
 
-/** Paketi [track] kanalına koyar ve yayınlar. */
-const publish = (bundle, track, status) => change(async (edit) => {
-  const { versionCode } = await upload(`${edit}/bundles`, bundle, 'application/octet-stream');
-  await put(`${edit}/tracks/${track}`, { track, releases: [{ versionCodes: [`${versionCode}`], status }] });
-  return versionCode;
-});
+/** [version] ile bulunan sürümü [track] kanalında yayınlar. */
+async function publish(track, version) {
+  const release = (status) => change(async (edit) => {
+    const versionCode = await version(edit);
+    await put(`${edit}/tracks/${track}`, { track, releases: [{ versionCodes: [`${versionCode}`], status }] });
+    return versionCode;
+  });
+  try {
+    console.log(`${track}: sürüm ${await release('completed')} yayında`);
+  } catch (e) {
+    // Hiç yayınlanmamış uygulamada Google yalnızca taslak kabul eder.
+    if (!(e instanceof PlayError) || !/status draft/.test(e.message)) throw e;
+    console.log(`${track}: sürüm ${await release('draft')} taslak olarak yüklendi`);
+    console.log('Uygulamanın ilk kurulumu bitmediği için Google yayını Play Console\'da elle başlatmanı istiyor.');
+  }
+}
 
 const HELP = {
   401: 'Kimlik kabul edilmedi. Google Cloud tarafı eksik olabilir: araclar/play-erisim.sh yeniden çalıştırılabilir.',
@@ -89,14 +100,18 @@ const commands = {
   async yukle(path, track) {
     if (!path || !track) usage();
     const bundle = await readFile(path);
-    try {
-      console.log(`${track}: sürüm ${await publish(bundle, track, 'completed')} yayında`);
-    } catch (e) {
-      // Hiç yayınlanmamış uygulamada Google yalnızca taslak kabul eder.
-      if (!(e instanceof PlayError) || !/status draft/.test(e.message)) throw e;
-      console.log(`${track}: sürüm ${await publish(bundle, track, 'draft')} taslak olarak yüklendi`);
-      console.log('Uygulamanın ilk kurulumu bitmediği için Google yayını Play Console\'da elle başlatmanı istiyor.');
-    }
+    await publish(track, async (edit) => (await upload(`${edit}/bundles`, bundle, 'application/octet-stream')).versionCode);
+  },
+
+  /** Denenmiş paket yeniden derlenmeden bir sonraki kanala geçer. */
+  async gecir(from, to) {
+    if (!from || !to) usage();
+    await publish(to, async (edit) => {
+      const { releases = [] } = await call('GET', `${edit}/tracks/${from}`);
+      const versions = releases.filter((it) => it.status === 'completed').flatMap((it) => it.versionCodes ?? []).map(Number);
+      if (!versions.length) throw new PlayError(null, `${from} kanalında yayında sürüm yok`);
+      return Math.max(...versions);
+    });
   },
 
   async magaza(folder = fileURLToPath(new URL('../magaza', import.meta.url))) {
@@ -121,7 +136,7 @@ const commands = {
 };
 
 function usage() {
-  console.error('Kullanım: PLAY_TOKEN=... node araclar/play.mjs durum | yukle PAKET KANAL | magaza [KLASÖR]');
+  console.error('Kullanım: PLAY_TOKEN=... node araclar/play.mjs durum | yukle PAKET KANAL | gecir KAYNAK HEDEF | magaza [KLASÖR]');
   process.exit(2);
 }
 

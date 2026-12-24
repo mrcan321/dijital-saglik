@@ -10,6 +10,7 @@ on:
         options:
           - durum
           - iç teste yükle
+          - iç testtekini kapalı teste geçir
           - mağaza sayfasını güncelle
   push:
     branches: [main]
@@ -72,6 +73,11 @@ jobs:
           path: dijital-saglik-ebeveyn.aab
           archive: false
           retention-days: 7
+      - name: Kapalı teste geçir
+        if: inputs.is == 'iç testtekini kapalı teste geçir'
+        run: node araclar/play.mjs gecir internal alpha
+        env:
+          PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
       - name: Mağaza sayfası
         if: inputs.is == 'mağaza sayfasını güncelle'
         run: node araclar/play.mjs magaza

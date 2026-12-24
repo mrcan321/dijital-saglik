@@ -107,6 +107,32 @@ test('yukle: kanal yazılmazsa hiçbir şey göndermez', async () => {
   assert.deepEqual(calls, []);
 });
 
+test('gecir: iç testteki son sürümü yeniden yüklemeden kapalı teste koyar', async () => {
+  const { code, stdout, calls, bodies } = await play({
+    ...uploading,
+    [`GET ${EDIT}/tracks/internal`]: [200, { track: 'internal', releases: [
+      { versionCodes: ['13'], status: 'draft' }, { versionCodes: ['9', '12'], status: 'completed' },
+    ] }],
+    [`PUT ${EDIT}/tracks/alpha`]: [200, {}],
+  }, 'gecir', 'internal', 'alpha');
+  assert.equal(code, 0);
+  assert.match(stdout, /alpha: sürüm 12 yayında/);
+  assert.deepEqual(JSON.parse(bodies[`PUT ${EDIT}/tracks/alpha`]), { track: 'alpha', releases: [{ versionCodes: ['12'], status: 'completed' }] });
+  assert.ok(!calls.some((it) => it.startsWith('POST /upload')));
+  assert.equal(calls.at(-1), `POST ${EDIT}:commit`);
+});
+
+test('gecir: iç testte yayında sürüm yoksa kapalı teste dokunmaz', async () => {
+  const { code, stderr, calls } = await play({
+    ...uploading,
+    [`GET ${EDIT}/tracks/internal`]: [200, { track: 'internal', releases: [{ versionCodes: ['13'], status: 'draft' }] }],
+  }, 'gecir', 'internal', 'alpha');
+  assert.equal(code, 1);
+  assert.equal(stderr, 'internal kanalında yayında sürüm yok\n');
+  assert.ok(!calls.some((it) => it.startsWith('PUT')));
+  assert.equal(calls.at(-1), `DELETE ${EDIT}`);
+});
+
 test('magaza: metinleri ve görselleri sırayla değiştirir', async () => {
   const store = join(folder, 'magaza');
   mkdirSync(join(store, 'gorseller'), { recursive: true });
@@ -128,6 +154,49 @@ test('magaza: metinleri ve görselleri sırayla değiştirir', async () => {
     'phoneScreenshots silindi', 'phoneScreenshots ekran-1', 'phoneScreenshots ekran-2',
   ]);
   assert.equal(calls.at(-1), `POST ${EDIT}:commit`);
+});
+
+/** Tırnak içinde satır sonu olabilen CSV. */
+const parseCsv = (text) => [...text.matchAll(/(?:"((?:[^"]|"")*)"|([^,\r\n]*))(,|\r\n)/g)]
+  .reduce((rows, [, quoted, plain, end]) => {
+    rows.at(-1).push(quoted?.replaceAll('""', '"') ?? plain);
+    if (end !== ',') rows.push([]);
+    return rows;
+  }, [[]]).slice(0, -1);
+
+test('veri güvenliği dosyası belgedeki tabloyla aynı cevapları verir', () => {
+  const read = (path) => readFileSync(fileURLToPath(new URL(`../../${path}`, import.meta.url)), 'utf8');
+  const ids = {
+    'Konum: yaklaşık ve kesin': ['PSL_APPROX_LOCATION', 'PSL_PRECISE_LOCATION'],
+    'Kişisel bilgiler: ad': ['PSL_NAME'],
+    'Mesajlar: diğer uygulama içi mesajlar': ['PSL_OTHER_MESSAGES'],
+    'Fotoğraflar': ['PSL_PHOTOS'],
+    'Uygulama etkinliği: yüklü uygulamalar': ['PSL_APPS_ON_DEVICE'],
+    'Uygulama etkinliği: diğer işlemler': ['PSL_OTHER_APP_ACTIVITY'],
+    'Uygulama etkinliği: kullanıcının oluşturduğu diğer içerik': ['PSL_USER_GENERATED_CONTENT'],
+    'Cihaz veya diğer kimlikler': ['PSL_DEVICE_ID'],
+  };
+  const table = read('docs/play-beyanlar.md').split('## Veri güvenliği')[1].split('\n## ')[0];
+  const expected = ['PSL_DATA_COLLECTION_COLLECTS_PERSONAL_DATA', 'PSL_DATA_COLLECTION_ENCRYPTED_IN_TRANSIT', 'PSL_DATA_COLLECTION_USER_REQUEST_DELETE'];
+  const kinds = [...table.matchAll(/^\| (.+?)(?: \(.+\))? \| Evet \| (Zorunlu|İsteğe bağlı) \| Uygulama işlevi \|$/gm)];
+  assert.deepEqual(kinds.map((it) => it[1]).sort(), Object.keys(ids).sort());
+  for (const [, label, need] of kinds) for (const id of ids[label]) {
+    const usage = `PSL_DATA_USAGE_RESPONSES:${id}`;
+    expected.push(
+      id,
+      `${usage}:PSL_DATA_USAGE_COLLECTION_AND_SHARING PSL_DATA_USAGE_ONLY_COLLECTED`,
+      `${usage}:DATA_USAGE_USER_CONTROL PSL_DATA_USAGE_USER_CONTROL_${need === 'Zorunlu' ? 'REQUIRED' : 'OPTIONAL'}`,
+      `${usage}:DATA_USAGE_COLLECTION_PURPOSE PSL_APP_FUNCTIONALITY`,
+    );
+  }
+  const rows = parseCsv(read('magaza/veri-guvenligi.csv'));
+  assert.ok(rows.every((it) => it.length === 5));
+  const answers = rows.filter((it) => it[2] === 'TRUE').map(([question, answer]) =>
+    question.startsWith('PSL_DATA_TYPES_') ? answer : `${question} ${answer}`.trim());
+  assert.deepEqual(answers.sort(), expected.sort());
+  // "Geçici işleniyor" sorusu yalnızca toplanan türlerde, Hayır olarak cevaplanır.
+  assert.deepEqual(rows.filter((it) => it[2] === 'FALSE').map((it) => it[0]).sort(),
+    Object.values(ids).flat().map((id) => `PSL_DATA_USAGE_RESPONSES:${id}:PSL_DATA_USAGE_EPHEMERAL`).sort());
 });
 
 test("magaza/ klasörü Google'ın sınırlarına uyar", () => {

@@ -59,6 +59,8 @@ Aile politikasının istedikleri ve uygulamadaki karşılığı:
 
 ## Veri güvenliği
 
+**Kolay yol:** formu elle doldurma, içe aktar. [veri-guvenligi.csv](../magaza/veri-guvenligi.csv) sayfasında indirme düğmesine bas, Play Console'da **App content > Data safety > Start** ve sağ üstte **Import to CSV** ile dosyayı seç. Göndermeden önce cevapları aşağıdakilerle karşılaştır. Dosya [Google'ın örneğinden](https://support.google.com/googleplay/android-developer/answer/10787469) üretildi ve örnekte hesap oluşturma ile silme bağlantısı soruları yok; form sorarsa onları elle cevapla.
+
 - Uygulama kullanıcı verisi topluyor mu? **Evet.**
 - Aktarımda şifreleniyor mu? **Evet.**
 - Hesap oluşturma: uygulamada **hesap yok**.

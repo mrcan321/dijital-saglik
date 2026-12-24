@@ -62,7 +62,7 @@ Aynı projeden çıkan ayrı bir uygulama. Aile sürümü ([README](../README.md
    Herkese açık yayın izni (Release to production) test dönemi bitince eklenir.
 5. Betiğin sonunda yazan iki satır `.github/workflows/play.yml` içindedir. Gizli değiller. Bağlantıyı aynı dosyadaki iş dener.
 
-**Yükleme:** GitHub'daki [Play](https://github.com/mrcan321/dijital-saglik/actions/workflows/play.yml) işi, **Run workflow** ile başlar. "iç teste yükle" `main`'i derler, imzalar ve iç test kanalına koyar. "mağaza sayfasını güncelle" [`magaza/`](../magaza) klasöründeki metin ve görselleri yükler. "durum" yalnızca kanallardaki sürümleri yazar. Google paketi reddederse sebebi işin kaydında yazar, paket de aynı sayfadan indirilebilir.
+**Yükleme:** GitHub'daki [Play](https://github.com/mrcan321/dijital-saglik/actions/workflows/play.yml) işi, **Run workflow** ile başlar. "iç teste yükle" `main`'i derler, imzalar ve iç test kanalına koyar. "iç testtekini kapalı teste geçir" aynı paketi yeniden derlemeden kapalı teste koyar. "mağaza sayfasını güncelle" [`magaza/`](../magaza) klasöründeki metin ve görselleri yükler. "durum" yalnızca kanallardaki sürümleri yazar. Google paketi reddederse sebebi işin kaydında yazar, paket de aynı sayfadan indirilebilir.
 
 Hesap doğrulama, yasal beyanlar, içerik derecelendirme anketi ve üretim başvurusu Play Console'da elle yapılır. Hazır cevaplar: [play-beyanlar.md](play-beyanlar.md).
 
@@ -82,9 +82,12 @@ Betik Google girişi için bir bağlantı verir, çıkan kodu ister. Orada Fireb
 
 ## Yayın sırası
 
-1. İç test: yükleme ve kurulum denenir.
-2. Kapalı test: Kasım 2023'ten sonra açılmış kişisel hesaplarda [en az 12 kişi, 14 gün kesintisiz](https://support.google.com/googleplay/android-developer/answer/14151465).
-3. Üretim başvurusu ve Google'ın incelemesi.
+Yapılacaklar, deneme listesi ve test kullanıcılarına gönderilecek davet: [deneme.md](deneme.md).
+
+1. İç test: yükleme ve kurulum iki gerçek telefonda denenir.
+2. Play Console formları: [play-beyanlar.md](play-beyanlar.md).
+3. Kapalı test: Kasım 2023'ten sonra açılmış kişisel hesaplarda [en az 12 kişi, 14 gün kesintisiz](https://support.google.com/googleplay/android-developer/answer/14151465).
+4. Üretim başvurusu ve Google'ın incelemesi.
 
 ### Herkese açmadan önce
 
