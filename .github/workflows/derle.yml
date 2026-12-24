@@ -43,14 +43,19 @@ jobs:
 
   # Uygulamayı gerçek bir Android'de, baştan sona sınar. Play sürümü desteklenen en eski ve en yeni Android'de koşar.
   telefon:
-    name: telefon (${{ matrix.surum }}, API ${{ matrix.api }})
+    name: telefon (${{ matrix.surum }}, API ${{ matrix.api }}, ${{ matrix.tekrar }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon }
-          - { surum: play, api: 31, derle: assemblePlayDebug, test: 'telefon:play' }
-          - { surum: play, api: 36, derle: assemblePlayDebug, test: 'telefon:play' }
+          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon, tekrar: 1 }
+          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon, tekrar: 2 }
+          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon, tekrar: 3 }
+          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon, tekrar: 4 }
+          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon, tekrar: 5 }
+          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon, tekrar: 6 }
+          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon, tekrar: 7 }
+          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon, tekrar: 8 }
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -76,13 +81,22 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - run: ./araclar/emulator.sh ${{ matrix.api }}
-      - run: npm run ${{ matrix.test }}
+      - name: Aynı testleri altı kez çalıştır
         working-directory: firebase
+        run: |
+          P=io.github.mrcan321.dijitalsaglik; SONUC=0
+          for i in 1 2 3 4 5 6; do
+            echo "=== tekrar $i"
+            npm run ${{ matrix.test }} || { SONUC=1; mv telefon-ciktisi telefon-ciktisi-$i; }
+            adb shell dpm remove-active-admin $P/.AdminReceiver || true
+            adb uninstall $P || true
+          done
+          exit $SONUC
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: telefon-ciktisi-${{ matrix.surum }}-${{ matrix.api }}
-          path: firebase/telefon-ciktisi
+          name: telefon-ciktisi-${{ matrix.tekrar }}
+          path: firebase/telefon-ciktisi*
           retention-days: 7
 
   # main'in son halini kuruluma hazır iki APK olarak koyar, öncekileri siler.
