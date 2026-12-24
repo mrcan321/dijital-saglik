@@ -44,7 +44,7 @@
 |---|---|
 | Konum | Son konum ve günlük rota. Rota 7 gün saklanır. Denetlenen kişi konumu kapatamaz. |
 | Yer bildirimi | Belirlenen yerlere giriş ve çıkışta yöneticiye haber. |
-| Yere göre kural | Alan haritada serbest şekil veya daire olarak çizilir. Okulun Wi-Fi'ına bağlanmak gerekmez, telefonun ağı görmesi yeter. |
+| Yere göre kural | Alan haritada serbest şekil veya daire olarak çizilir. Okulun Wi-Fi'ına bağlanmak gerekmez, telefonun ağı görmesi yeter. Wi-Fi yalnızca aile sürümündedir. |
 | Yerde ne olabilir | Uygulama veya grup kapanır, telefon kilitlenir, kamera kapanır, kurallar gevşer. |
 | Acil durum düğmesi | Yalnızca yönetici açarsa görünür. Yöneticide yüksek ses (yönetici kapatabilir), 15 dakika canlı konum, internet yoksa konumlu SMS. Anlık kilidi açmaz. |
 | Pil ve SIM uyarısı | Pil bitmek üzereyken, SIM değişince veya telefon kapanınca. |

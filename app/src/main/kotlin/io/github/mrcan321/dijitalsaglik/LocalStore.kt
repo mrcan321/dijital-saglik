@@ -41,6 +41,8 @@ enum class PhoneRole { PARENT, CHILD }
 data class LocalState(
     /** Play sürümünde kurulumda seçilir. Aile sürümünde telefon iki rolü birden taşıyabildiği için kullanılmaz. */
     val role: PhoneRole? = null,
+    /** Doğum yılı yetişkin olmadığını gösterdi; ebeveyn rolü bu ana kadar seçilemez. Yılın kendisi saklanmaz. */
+    val parentBlockedUntil: Long = 0,
 
     // Denetlenen telefon
     val deviceName: String? = null,
@@ -82,6 +84,8 @@ data class LocalState(
     val steps: StepCount = StepCount(),
     /** Kişinin okuyup kabul ettiği metnin sürümü; bkz. [CONSENT_LOCATION]. */
     val consent: Int = 0,
+    /** İnternette güvende kalma hatırlatmasını okudu. */
+    val safetyRead: Boolean = false,
     val presence: Presence = Presence(),
     val lastFix: LocationFix? = null,
     /** Sunucuya konum yazıldı ve henüz silinmedi. */
@@ -122,6 +126,12 @@ data class LocalState(
 
     /** Konum yalnızca yönetici açtıysa ve kişi bunu kabul ettiyse okunur. */
     val sharesLocation: Boolean get() = isSupervised && policy.locationOn && consent >= CONSENT_LOCATION
+
+    /** Çocuk kendi cümleleriyle yazabilir mi? Kapalıyken istek sebebini hazır cümlelerden seçer. */
+    val writesFreely: Boolean get() = !BuildConfig.PLAY || policy.messaging
+
+    /** Google'ın Aile politikası, çocuk ilk yazısını veya fotoğrafını göndermeden önce bu hatırlatmayı ister. */
+    val mustReadSafety: Boolean get() = BuildConfig.PLAY && !safetyRead
 
     /** Konum artık paylaşılmıyor ama telefonda veya sunucuda eskisi duruyor. */
     val mustEraseLocation: Boolean get() = !sharesLocation && (locationStored || lastFix != null)

@@ -291,7 +291,7 @@ private fun LazyListScope.supervised(app: App, evaluation: Evaluation, state: Lo
                 val earned = state.earnedOn(evaluation.day).sumOf { it.minutes }
                 SettingRow("Süre kazan", "", detail = "Bugün ${formatMinutes(earned)} kazandın, en çok ${formatMinutes(policy.earn.dailyCapMinutes)}.") { nav.open(Screen.Earn) }
             }
-            SettingRow("Mesajlar", "", detail = "Kısa mesaj yaz veya gelenleri oku.") { nav.open(Screen.Messages()) }
+            if (state.writesFreely) SettingRow("Mesajlar", "", detail = "Kısa mesaj yaz veya gelenleri oku.") { nav.open(Screen.Messages()) }
             SettingRow("Kullanım özetim", "", detail = "Günlük, haftalık ve aylık süreler, açma sayıları.") { nav.open(Screen.MyActivity) }
             SettingRow("Değişiklik geçmişi", "", detail = "Kurallarını kim, ne zaman değiştirdi.") { nav.open(Screen.History()) }
             SettingRow("Açma kodu gir", "", detail = "İnternetin yoksa yöneticini ara, söylediği kodu yaz.") { nav.open(Screen.EnterCode) }
@@ -452,13 +452,7 @@ fun AskTimeScreen(app: App, nav: Navigator, initial: TimeTarget?) {
         }
         item {
             Section("Neden?") {
-                OutlinedTextField(
-                    reason,
-                    { reason = it },
-                    label = { Text("Yöneticine yazacağın sebep") },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                ReasonInput(app, "Yöneticine yazacağın sebep", reason, minLines = 2) { reason = it }
                 Button(
                     enabled = reason.isNotBlank(),
                     onClick = {
@@ -504,13 +498,7 @@ fun AskOpeningsScreen(app: App, nav: Navigator, packageName: String) {
         item { Section("$label kaç kez daha açılsın?") { CountChoice(count) { count = it } } }
         item {
             Section("Neden?") {
-                OutlinedTextField(
-                    reason,
-                    { reason = it },
-                    label = { Text("Yöneticine yazacağın sebep") },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                ReasonInput(app, "Yöneticine yazacağın sebep", reason, minLines = 2) { reason = it }
                 Button(
                     enabled = reason.isNotBlank(),
                     onClick = {
@@ -552,12 +540,7 @@ fun ProposeRulesScreen(app: App, nav: Navigator) {
             Section("Önerin") {
                 if (changes.isEmpty()) Note("Henüz bir değişiklik yapmadın.")
                 changes.forEach { Text("• $it") }
-                OutlinedTextField(
-                    reason,
-                    { reason = it },
-                    label = { Text("Neden böyle olsun?") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                ReasonInput(app, "Neden böyle olsun?", reason) { reason = it }
                 Button(
                     enabled = changes.isNotEmpty() && reason.isNotBlank(),
                     onClick = {

@@ -56,6 +56,7 @@ import io.github.mrcan321.dijitalsaglik.core.RingCommand
 import io.github.mrcan321.dijitalsaglik.core.RoutePoint
 import io.github.mrcan321.dijitalsaglik.core.SOS_LIVE_MILLIS
 import io.github.mrcan321.dijitalsaglik.core.describePlace
+import io.github.mrcan321.dijitalsaglik.core.forPlay
 import io.github.mrcan321.dijitalsaglik.core.formatMinutes
 import io.github.mrcan321.dijitalsaglik.core.stops
 import kotlinx.coroutines.launch
@@ -361,7 +362,7 @@ fun EditPlaceScreen(app: App, nav: Navigator, deviceId: String, placeId: String?
         AreaMode.NONE -> Unit
     }
 
-    val ready = draft.name.isNotBlank() && (draft.area != null || draft.wifiNames.isNotEmpty())
+    val ready = draft.name.isNotBlank() && (draft.area != null || (!BuildConfig.PLAY && draft.wifiNames.isNotEmpty()))
     Page(
         if (placeId == null) "Yeni yer" else "Yeri düzenle",
         onBack = nav::back,
@@ -371,7 +372,8 @@ fun EditPlaceScreen(app: App, nav: Navigator, deviceId: String, placeId: String?
                 action.run {
                     app.cloud.changePolicy(device!!, appLabel) { current ->
                         val known = current.places.any { it.id == place.id }
-                        current.copy(places = if (known) current.places.map { if (it.id == place.id) place else it } else current.places + place)
+                        val next = current.copy(places = if (known) current.places.map { if (it.id == place.id) place else it } else current.places + place)
+                        if (BuildConfig.PLAY) next.forPlay() else next
                     }
                     nav.back()
                 }
@@ -387,7 +389,7 @@ fun EditPlaceScreen(app: App, nav: Navigator, deviceId: String, placeId: String?
         }
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AreaMode.entries.forEach { option ->
+                AreaMode.entries.filter { it != AreaMode.NONE || !BuildConfig.PLAY }.forEach { option ->
                     FilterChip(mode == option, {
                         if (mode != option) {
                             mode = option
@@ -409,7 +411,7 @@ fun EditPlaceScreen(app: App, nav: Navigator, deviceId: String, placeId: String?
             }
             item { AreaTools(mode, draft.area, corners, ::setCorners) { change(draft.copy(area = it)) } }
         }
-        item {
+        if (!BuildConfig.PLAY) item {
             Section("Wi-Fi ağları") {
                 Note("Telefon bu ağlardan birini görürse de orada sayılır, bağlanması gerekmez. Ağ adı her yerde bulunan bir ad olmasın.")
                 val names = (draft.wifiNames + report?.wifiNames.orEmpty()).distinct()

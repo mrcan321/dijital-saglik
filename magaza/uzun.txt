@@ -19,10 +19,13 @@ UZAKTAN YÖNETİM
 • Kendiliğinden ek süre ver
 • Sessizdeki telefonu çaldır
 • İnternet yoksa kodla aç
-• Kısa mesajlaş
+• Kısa mesajlaş (sen açarsan)
 
 ÇOCUĞUN SÖZÜ VAR
-Çocuk sebebini yazarak ek süre isteyebilir, kural değişikliği önerebilir, yeni yüklediği uygulama için onay ister. Görev yaparak veya soru çözerek süre kazanabilir; hangisinin açık olacağına sen karar verirsin.
+Çocuk sebebini söyleyerek ek süre isteyebilir, kural değişikliği önerebilir, yeni yüklediği uygulama için onay ister. Görev yaparak veya soru çözerek süre kazanabilir; hangisinin açık olacağına sen karar verirsin.
+
+KÜÇÜK ÇOCUKLAR İÇİN
+13 yaş altı çocuklar için de kullanılabilir. Mesajlaşma ve konum başta kapalıdır, yalnızca sen açarsın. Mesajlaşma kapalıyken çocuk, istek sebebini hazır cümlelerden seçer. Yabancılarla iletişim yoktur.
 
 ÖZETLER
 Günlük, haftalık ve aylık kullanım: hangi uygulama ne kadar, kaç kez ve hangi saatlerde açıldı. Özetten doğrudan sınır koyabilirsin.

@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto';
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth, signInAnonymously } from 'firebase/auth';
 import {
-  collection, connectFirestoreEmulator, doc, getDoc, getDocs, getFirestore, serverTimestamp, setDoc, terminate, updateDoc,
+  collection, connectFirestoreEmulator, doc, getDoc, getDocs, getFirestore, query, serverTimestamp, setDoc, terminate, updateDoc, where,
 } from 'firebase/firestore';
 
 class Peer {
@@ -104,6 +104,19 @@ export class Manager extends Peer {
   /** Kullanım kaydı olan günler. */
   async usageDays() {
     return (await getDocs(collection(this.db, `devices/${this.device}/usage`))).docs.map((it) => it.id).sort();
+  }
+
+  async requests() {
+    return (await getDocs(collection(this.db, `devices/${this.device}/requests`))).docs.map((it) => ({ ...it.data(), id: it.id }));
+  }
+
+  deny(requestId) {
+    return updateDoc(doc(this.db, `devices/${this.device}/requests/${requestId}`), { status: 'DENIED', decidedAt: serverTimestamp(), decidedBy: 'Ayşe' });
+  }
+
+  async messages() {
+    const mine = query(collection(this.db, `devices/${this.device}/messages`), where('managerUid', '==', this.uid));
+    return (await getDocs(mine)).docs.map((it) => it.data().text);
   }
 
   async events() {

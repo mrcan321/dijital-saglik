@@ -358,12 +358,17 @@ class PhoneRulesTest {
 
     @Test
     fun `Play surumunde yalnizca uygulanabilen kurallar kalir`() {
-        val shared = Policy(settingsLocked = true, blockedApps = setOf(INSTA), windows = listOf(NIGHT), sosButton = true)
+        val school = Place("okul", "Okul", Area.circle(GeoPoint(39.9, 32.8), 200))
+        val shared = Policy(
+            settingsLocked = true, messaging = true, blockedApps = setOf(INSTA), windows = listOf(NIGHT), sosButton = true, places = listOf(school),
+        )
         val full = shared.copy(
             cameraOff = true, installsBlocked = true, uninstallsBlocked = true, hideBlocked = true, sosNumber = "+905550000000",
             web = WebPolicy(adultFilter = true), windows = listOf(NIGHT.copy(cameraOff = true)),
             earn = EarnPolicy(rules = listOf(EarnRule("a", EarnKind.STEPS, "Yürüyüş", 10))),
+            // Alanı olmayan yer yalnızca Wi-Fi'dan tanınıyordu.
+            places = listOf(school.copy(cameraOff = true, wifiNames = setOf("Okul-WiFi")), Place("kurs", "Kurs", wifiNames = setOf("Kurs"))),
         )
-        assertEquals(shared, full.withoutOwnerRules())
+        assertEquals(shared, full.forPlay())
     }
 }

@@ -17,6 +17,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import io.github.mrcan321.dijitalsaglik.App
+import io.github.mrcan321.dijitalsaglik.BuildConfig
 import io.github.mrcan321.dijitalsaglik.DayRoute
 import io.github.mrcan321.dijitalsaglik.LocalState
 import io.github.mrcan321.dijitalsaglik.TAG
@@ -36,7 +37,7 @@ import java.util.concurrent.Executors
 import kotlin.math.ceil
 
 /**
- * Telefonun nerede olduğunu izler: konum ve çevredeki Wi-Fi ağları. Yer kurallarını, giriş ve çıkış
+ * Telefonun nerede olduğunu izler: konum ve, aile sürümünde, çevredeki Wi-Fi ağları. Yer kurallarını, giriş ve çıkış
  * haberlerini ve yöneticinin haritasını besler.
  *
  * İzinleri [Protection] verir; konum kapalıyken hiçbir şey dinlenmez.
@@ -52,7 +53,9 @@ class Whereabouts(private val app: App) {
     }
 
     private val locations = app.getSystemService(LocationManager::class.java)
-    private val wifi = app.getSystemService(WifiManager::class.java)
+
+    /** Google, çocuğun telefonundan ağ adı gönderilmesine izin vermez; Play sürümü çevredeki ağlara hiç bakmaz. */
+    private val wifi = if (BuildConfig.PLAY) null else app.getSystemService(WifiManager::class.java)
     private val power = app.getSystemService(PowerManager::class.java)
     private val executor = Executors.newSingleThreadExecutor()
     private val listener = LocationListener { onLocation(it) }
@@ -114,11 +117,11 @@ class Whereabouts(private val app: App) {
         if (before == null || (before == Mode.OFF) != (wanted == Mode.OFF)) app.protection.setLocationForced(wanted != Mode.OFF)
         locations.removeUpdates(listener)
         if (wanted == Mode.OFF) {
-            if (before != null) app.unregisterReceiver(scanReceiver)
+            if (before != null && wifi != null) app.unregisterReceiver(scanReceiver)
             app.protection.dropLocationPermission()
             return
         }
-        if (before == null || before == Mode.OFF) {
+        if (wifi != null && (before == null || before == Mode.OFF)) {
             app.registerReceiver(scanReceiver, IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION))
         }
         val request = LocationRequest.Builder(wanted.intervalMillis).setQuality(wanted.quality).build()
@@ -190,7 +193,7 @@ class Whereabouts(private val app: App) {
     private fun scan(now: Long) = attempt("Wi-Fi taraması") {
         lastScan = now
         @Suppress("DEPRECATION")
-        wifi.startScan()
+        wifi?.startScan()
     }
 
     @Suppress("DEPRECATION")
@@ -199,7 +202,7 @@ class Whereabouts(private val app: App) {
 
     private fun onScan() = attempt("Wi-Fi sonuçları") {
         val oldest = SystemClock.elapsedRealtime() - SCAN_FRESH_MILLIS
-        visibleWifi = wifi.scanResults.filter { it.timestamp / 1000 >= oldest }.sortedByDescending { it.level }
+        visibleWifi = wifi?.scanResults.orEmpty().filter { it.timestamp / 1000 >= oldest }.sortedByDescending { it.level }
             .mapNotNull { nameOf(it)?.takeIf(String::isNotBlank) }
             .distinct().take(MAX_WIFI_NAMES)
         val visible = visibleWifi.toSet()

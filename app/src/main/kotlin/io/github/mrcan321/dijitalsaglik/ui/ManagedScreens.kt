@@ -326,6 +326,10 @@ fun AddDeviceScreen(app: App, nav: Navigator) {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 ErrorText(error)
+                if (BuildConfig.PLAY) {
+                    Text("Eşleş'e basınca, ebeveyni veya yasal velisi olarak, çocuğunun kullanım sürelerinin ve yüklü uygulamalarının toplanıp sana gösterilmesine izin verirsin. Konum ve mesajlaşma, sen ayrıca açana kadar kapalıdır.")
+                    PrivacyLink()
+                }
                 Button(
                     enabled = !busy && code.isNotBlank() && name.isNotBlank(),
                     onClick = {

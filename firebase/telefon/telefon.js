@@ -129,10 +129,13 @@ export async function tap(match, nodes) {
 }
 
 /** Yazı görünene kadar aşağı kaydırır, sonra dokunur. */
-export async function scrollAndTap(match) {
+export const scrollAndTap = async (match) => tap(match, await scrollTo(match));
+
+/** @returns yazının göründüğü ekran */
+export async function scrollTo(match) {
   for (let i = 0; i < 8; i += 1) {
     const nodes = await screen();
-    if (nodes.some((it) => it.label === match)) return tap(match, nodes);
+    if (nodes.some((it) => it.label === match)) return nodes;
     await shell('input swipe 540 1700 540 700 800');
     await sleep(1);
   }

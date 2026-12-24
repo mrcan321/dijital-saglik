@@ -9,6 +9,7 @@ Bu politika, Google Play'deki **Dijital Sağlık: Ebeveyn** uygulaması (`io.git
 - Uygulama, ebeveynin veya velinin **18 yaşından küçük çocuğunun** telefon kullanımını sınırlaması içindir. Bir yetişkini izlemek için kullanılamaz.
 - Çocuk, telefonunda uygulamanın çalıştığını ve ebeveynin neleri gördüğünü her zaman görür.
 - Toplanan bilgiler yalnızca eşleşmiş ebeveynin telefonuna ulaşır. Satılmaz, reklam veya profil çıkarmak için kullanılmaz. Uygulamada reklam ve kullanım istatistiği aracı yoktur.
+- Çocuğunun bilgilerini toplamamıza, ebeveyni veya velisi olarak sen izin verirsin. İzni istediğin an geri alabilir, kayıtları silebilirsin.
 - Hesap açılmaz. Ad, e-posta, telefon numarası istenmez; telefonlara yazdığın takma adlar yeterlidir.
 - Ebeveyn, denetim bitince çocuğun bütün kayıtlarını uygulamadan silebilir.
 
@@ -20,14 +21,24 @@ Hiçbiri, telefonda eşleşme metni kabul edilmeden ve ilgili izin açılmadan t
 |---|---|---|
 | Yüklü uygulamaların adı ve türü | Kural koymak, yeni uygulamayı onaylamak | Güncel liste durur, denetim bitince silinir |
 | Hangi uygulamanın ne kadar, kaç kez ve hangi saatlerde kullanıldığı; ekran kilidinin kaç kez açıldığı | Süreleri saymak, ebeveyne özet göstermek | 90 gün |
-| Konum, günlük rota, pil düzeyi ve çevredeki Wi‑Fi ağlarının adları. **Yalnızca ebeveyn konumu açar ve telefonda kabul edilirse**, uygulama kapalıyken de | Çocuğun yerini göstermek, okul gibi yerlere bağlı kurallar, acil durum çağrısı | Rota 7 gün, son konum bir sonrakine kadar. Konum kapatılınca hepsi silinir |
+| Konum, günlük rota ve pil düzeyi. **Yalnızca ebeveyn konumu açar ve telefonda kabul edilirse**, uygulama kapalıyken de | Çocuğun yerini göstermek, okul gibi yerlere bağlı kurallar, acil durum çağrısı | Rota 7 gün, son konum bir sonrakine kadar. Konum kapatılınca hepsi silinir |
 | Ek süre istekleri, kural önerileri ve yazılan sebepler | Ebeveynin cevaplaması | 90 gün |
 | Görev fotoğrafı. Çocuk çekip gönderirse | Ebeveynin görevi onaylaması | Ebeveyn karar verince silinir |
-| Ebeveynle uygulama içinden yazılan mesajlar | İletişim | 7 gün |
+| Ebeveynle uygulama içinden yazılan mesajlar. **Yalnızca ebeveyn mesajlaşmayı açarsa** | İletişim | 7 gün |
 | Olaylar: iznin kapatılması, telefonun saatinin elle ayarlanması, Gizli Alan gibi ikinci bir alanın açılması, başka kullanıcıya geçilmesi, pilin bitmesi, telefonun kapanması, bir yere varma veya ayrılma, acil durum çağrısı | Ebeveyne haber vermek | 90 gün |
 | Telefona verilen ad, uygulama sürümü, son bağlantı zamanı | Telefonu tanımak, haber alınamadığını göstermek | Denetim sürdükçe |
 
-**Toplanmayanlar:** başkalarıyla mesajlar, aramalar, rehber, ekran görüntüsü, girilen siteler, yazılanlar ve şifreler.
+**Toplanmayanlar:** başkalarıyla mesajlar, aramalar, rehber, ekran görüntüsü, girilen siteler, yazılanlar ve şifreler; reklam kimliği, telefonun seri numarası, bağlı olduğu veya çevresindeki Wi‑Fi ağları.
+
+### 13 yaşından küçük çocuklar
+
+Uygulama 13 yaş altındaki çocuklar için de kullanılabilir. Bu yüzden:
+
+- **Ebeveyn rolü** yalnızca doğum yılına göre yetişkin olana verilir. Yazılan yıl kaydedilmez ve gönderilmez.
+- **Toplama izni:** ebeveyn, telefonları eşleştirirken çocuğunun yukarıdaki bilgilerinin toplanmasına izin verir. Eşleşmeden önce sunucuya yalnızca telefona verilen ad, eşleşme kodu ve uygulama sürümü yazılır.
+- **Konum ve mesajlaşma** başta kapalıdır, ebeveyn ayrı ayrı açar ve istediği an kapatır. Mesajlaşma kapalıyken çocuk istek sebebini hazır cümlelerden seçer.
+- Çocuk ilk kez yazı veya fotoğraf göndermeden önce internette güvende kalmayla ilgili bir **hatırlatma** okur.
+- Çocuk, uygulamayı kullanmak için gerekenden fazla bilgi vermeye zorlanmaz. Bilgileri reklam için kullanılmaz ve herkese açık olmaz; uygulamada yabancılarla iletişim yoktur.
 
 ### Erişilebilirlik izni
 
@@ -36,7 +47,7 @@ Uygulama bu izni yalnızca süresi dolmuş veya ebeveynin kapattığı bir uygul
 ## Ebeveynin telefonundan toplananlar
 
 - Çocuğun telefonunda görünecek ad.
-- Konan kurallar, tanımlanan yerler ve Wi‑Fi adları, verilen komutlar ve mesajlar. Kurallar ve yerler denetim bitince, değişiklik geçmişi 30 günde, mesajlar 7 günde silinir.
+- Konan kurallar, tanımlanan yerler, verilen komutlar ve mesajlar. Kurallar ve yerler denetim bitince, değişiklik geçmişi 30 günde, mesajlar 7 günde silinir.
 - Ebeveynin konumu, uygulamaları veya telefon kullanımı toplanmaz.
 
 ## Bilgiler nerede durur, kim görür

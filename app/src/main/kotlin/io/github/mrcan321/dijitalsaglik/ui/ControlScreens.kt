@@ -464,7 +464,9 @@ private fun MoreSection(app: App, nav: Navigator, device: DeviceDoc, control: Re
                 nav.open(Screen.Map(device.id))
             }
         }
-        if (device.access.isOwner) SettingRow("Mesaj gönder", "") { nav.open(Screen.Messages(device.id)) }
+        if (device.access.isOwner) {
+            SettingRow("Mesaj gönder", if (!BuildConfig.PLAY || policy?.messaging == true) "" else "kapalı") { nav.open(Screen.Messages(device.id)) }
+        }
         if (device.can(Power.LOCK)) SettingRow(
             if (ringing) "Çalmayı durdur" else "Telefonu çaldır",
             "",
@@ -593,8 +595,16 @@ fun MessagesScreen(app: App, nav: Navigator, deviceId: String?) {
         app.cloud.sendMessage(deviceId ?: uid, if (deviceId == null) state.managerUid ?: return else uid, message)
     }
 
+    // Yönetici tarafında açma kapama vardır; çocuk yalnızca açıksa yazar.
+    val policy = if (BuildConfig.PLAY && deviceId != null) cloudState(app, "kurallar", deviceId) { app.cloud.policy(deviceId) } else null
+    val writes = if (deviceId == null) state.writesFreely else !BuildConfig.PLAY || policy?.messaging == true
+
     Page("Mesajlar", onBack = nav::back) {
-        item {
+        if (policy != null) item { MessagingSwitch(app, deviceId.orEmpty(), policy.messaging) }
+        if (deviceId == null && !writes) item { Section { Text("Yöneticin mesajlaşmayı açmadı. Açarsa buradan yazabilirsin.") } }
+        if (deviceId == null && writes && state.mustReadSafety) {
+            item { SafetySection(app) }
+        } else if (writes) item {
             Section {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     (if (deviceId == null) DEVICE_PRESETS else MANAGER_PRESETS).forEach { SuggestionChip({ send(it) }, { Text(it) }) }
@@ -616,6 +626,26 @@ fun MessagesScreen(app: App, nav: Navigator, deviceId: String?) {
                 item { Note("Mesajlar ${Cloud.MESSAGE_DAYS} gün sonra silinir.") }
             }
         }
+    }
+}
+
+/** Play sürümünde yazışma, ebeveyn açana kadar kapalıdır. */
+@Composable
+private fun MessagingSwitch(app: App, deviceId: String, on: Boolean) {
+    val device = visibleDevice(app, deviceId)
+    val action = rememberAction()
+    fun set(messaging: Boolean) {
+        if (device != null) action.run { app.cloud.changePolicy(device, { it }) { it.copy(messaging = messaging) } }
+    }
+    Section(if (on) null else "Mesajlaşma kapalı") {
+        if (on) {
+            TextButton(enabled = !action.busy && device != null, onClick = { set(false) }) { Text("Mesajlaşmayı kapat") }
+        } else {
+            Text("Açınca çocuğun sana mesaj yazabilir, isteklerine kendi cümlesiyle sebep ekleyebilir. Mesajları yalnızca ikiniz görürsünüz.")
+            Note("Çocuğuna, ilk yazısından önce internette güvende kalmayla ilgili kısa bir hatırlatma gösterilir. İstediğin an kapatabilirsin.")
+            Button(enabled = !action.busy && device != null, onClick = { set(true) }) { Text("Mesajlaşmayı aç") }
+        }
+        ErrorText(action.error)
     }
 }
 

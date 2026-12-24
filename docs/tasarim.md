@@ -151,7 +151,7 @@ Konumu Android'in kendi `LocationManager` hizmeti verir; Device Owner yetkisi iz
 
 - **Onay.** Kişi eşleşirken konumun görülebileceğini okur ve kabul eder. Daha eski bir metni kabul etmiş telefonda konum ancak yeni bir onayla başlar; yönetici açsa bile o ana kadar toplanmaz.
 - **Saklama.** Son konum ve gün gün rota ayrı belgelerdedir. Yedi günden eskiler silinir. Yönetici konumu kapatınca, denetim bitince veya ADB çıkışında telefondaki ve sunucudaki bütün konumlar silinir. Sonraki yönetici önceki dönemi göremez.
-- **Wi-Fi.** Ağı görmek yeter. Ama ağ adı taklit edilebilir ve kişi Wi-Fi taramasını kapatabilir; önemli yerlerde alan da çizilmelidir.
+- **Wi-Fi.** Yalnızca aile sürümünde. Ağı görmek yeter. Ama ağ adı taklit edilebilir ve kişi Wi-Fi taramasını kapatabilir; önemli yerlerde alan da çizilmelidir.
 - **Sahte konum** uygulamalarının verdiği konum yok sayılır. Konum alınamazsa son bilinen yer geçerli kalır.
 - **Harita.** Google Haritalar kart bağlı hesap istediği için OpenStreetMap kullanılır. Karolar OpenStreetMap sunucusundan gelir: bakılan bölge o sunucuya görünür, kişinin adı veya işaretlenen nokta gönderilmez. Sunucu `-PkaroAdresi=...` ile değiştirilebilir. Karolar en az 7 gün telefonda saklanır, toplu indirme yapılmaz ([kullanım koşulları](https://operations.osmfoundation.org/policies/tiles/)).
 

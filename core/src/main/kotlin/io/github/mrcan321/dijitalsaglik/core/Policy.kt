@@ -112,6 +112,8 @@ data class Policy(
     val cameraOff: Boolean = false,
     /** Ayarlar ve uygulama silme kapalı. Yalnızca Play sürümünde: orada izinler ayarlardan kapatılabilir. */
     val settingsLocked: Boolean = false,
+    /** Çocuk serbestçe yazabilir. Yalnızca Play sürümünde sorulur; aile sürümünde yazışma her zaman açıktır. */
+    val messaging: Boolean = false,
     /** Ekranın renksizleştiği saatler. */
     val grayHours: Hours? = null,
     val holiday: Holiday? = null,
@@ -145,10 +147,13 @@ val CoreJson = Json {
     encodeDefaults = true
 }
 
-/** Yalnızca Device Owner'ın uygulayabildiği kurallar olmadan. Play sürümünde bunlar koyulamaz. */
-fun Policy.withoutOwnerRules(): Policy = copy(
+/**
+ * Play sürümünde koyulamayan kurallar olmadan: yalnızca Device Owner'ın uygulayabildikleri ve Wi-Fi'ya bağlı yerler.
+ * Google, çocuğun telefonundan çevredeki ağların adının gönderilmesine izin vermez.
+ */
+fun Policy.forPlay(): Policy = copy(
     cameraOff = false, installsBlocked = false, uninstallsBlocked = false, hideBlocked = false, sosNumber = "", web = WebPolicy(),
     windows = windows.map { it.copy(cameraOff = false) },
-    places = places.map { it.copy(cameraOff = false) },
+    places = places.filter { it.area != null }.map { it.copy(cameraOff = false, wifiNames = emptySet()) },
     earn = earn.copy(rules = earn.rules.filter { it.kind != EarnKind.STEPS }),
 )

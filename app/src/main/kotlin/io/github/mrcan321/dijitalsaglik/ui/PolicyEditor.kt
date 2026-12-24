@@ -55,6 +55,7 @@ import io.github.mrcan321.dijitalsaglik.core.WeekLimit
 import io.github.mrcan321.dijitalsaglik.core.approve
 import io.github.mrcan321.dijitalsaglik.core.describeWindowEffect
 import io.github.mrcan321.dijitalsaglik.core.disapprove
+import io.github.mrcan321.dijitalsaglik.core.forPlay
 import io.github.mrcan321.dijitalsaglik.core.formatClock
 import io.github.mrcan321.dijitalsaglik.core.formatHours
 import io.github.mrcan321.dijitalsaglik.core.formatLimit
@@ -66,7 +67,6 @@ import io.github.mrcan321.dijitalsaglik.core.isApproved
 import io.github.mrcan321.dijitalsaglik.core.isOpenInLock
 import io.github.mrcan321.dijitalsaglik.core.shortDayName
 import io.github.mrcan321.dijitalsaglik.core.withAutoGroups
-import io.github.mrcan321.dijitalsaglik.core.withoutOwnerRules
 import io.github.mrcan321.dijitalsaglik.device.InstalledApp
 import java.time.DayOfWeek
 import java.util.UUID
@@ -89,7 +89,7 @@ fun LazyListScope.policyEditor(
     onResult: (Policy) -> Unit,
 ) {
     // Şablonlar ve önceki kurallar bu sürümde uygulanamayan ayarlar getirebilir.
-    val onChange: (Policy) -> Unit = { onResult(if (BuildConfig.PLAY) it.withoutOwnerRules() else it) }
+    val onChange: (Policy) -> Unit = { onResult(if (BuildConfig.PLAY) it.forPlay() else it) }
     val labels = apps.associate { it.packageName to it.label }
     fun label(pkg: String) = labels[pkg] ?: pkg
     val limitable = apps.filter { it.kind != AppKind.CORE && it.kind != AppKind.PHONE }

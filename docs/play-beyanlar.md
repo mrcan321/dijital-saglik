@@ -21,8 +21,9 @@ Hayır, uygulamada reklam yok.
 
 > No account or password is needed. The app needs two Android phones (Android 12+), or two emulators.
 > 1. Phone A (child): open the app, tap "Çocuk" (Child). Tap "İzni aç", read the disclosure, tap "Kabul ediyorum" and turn on "Dijital Sağlık" in Accessibility settings. Then allow usage access. Tap "Kabul ediyorum, kod oluştur". An 8-character code appears.
-> 2. Phone B (parent): open the app, tap "Ebeveyn" (Parent), confirm you are the parent or guardian. Tap "Telefon ekle", type the code and any name, tap "Eşleş".
+> 2. Phone B (parent): open the app, tap "Ebeveyn" (Parent), enter an adult birth year such as 1985, tap "Devam", confirm you are the parent or guardian. Tap "Telefon ekle", type the code and any name, tap "Eşleş".
 > 3. On phone B open the child's phone in the list. You can lock the phone, set limits and see usage. Example: "Kurallar" > "Kuralları düzenle", set a 0 minute daily limit for an app, save, then open that app on phone A: the lock screen appears instead.
+> 4. Messaging is off until the parent turns it on: on phone B open the child's phone > "Mesaj gönder" > "Mesajlaşmayı aç". Phone A then shows a safety reminder before the first message.
 
 ## İçerik derecelendirmesi
 
@@ -30,22 +31,29 @@ Hayır, uygulamada reklam yok.
 |---|---|
 | Kategori | Diğer uygulama türleri (yardımcı uygulama) |
 | Şiddet, cinsellik, küfür, uyuşturucu, kumar | Hayır |
-| Kullanıcılar birbiriyle iletişim kurabiliyor mu? | **Evet.** Yalnızca eşleşmiş ebeveyn ve çocuk mesajlaşır. Yabancılarla iletişim yoktur. |
+| Kullanıcılar birbiriyle iletişim kurabiliyor mu? | **Evet.** Ebeveyn açarsa, yalnızca eşleşmiş ebeveyn ve çocuk mesajlaşır. Yabancılarla iletişim yoktur. |
 | Kullanıcının konumu başka kullanıcılarla paylaşılıyor mu? | **Evet.** Yalnızca ebeveyn açarsa, yalnızca eşleşmiş ebeveynle. |
 | Dijital ürün satışı | Hayır |
 
 ## Hedef kitle
 
-**Bu cevap uygulamanın gerçeğiyle aynı olmalı ve henüz karar verilmedi.** Google yalnızca [gerçekten kendisi için tasarlanan](https://support.google.com/googleplay/android-developer/answer/9867159) grupların seçilmesini istiyor. Uygulamada şu an "12 yaş altı" şablonu var; bu haliyle "13 ve üstü" demek doğru olmaz.
+Seç: **9-12, 13-15, 16-17, 18 ve üstü.** Uygulama 13 yaş altını da kapsar, bu yüzden Google'ın [Aile politikası](https://support.google.com/googleplay/android-developer/answer/9893335) geçerlidir.
 
-| | 13 yaş ve üstü | 13 yaş altı da |
-|---|---|---|
-| Formda | 13-15, 16-17, 18 ve üstü | Küçük yaş grupları da |
-| Uygulamada değişecek | "12 yaş altı" şablonu çıkar; mağaza metni ve ilk ekran "13-17 yaş" der | Çocuğun telefonundan Wi-Fi adı gönderilmez, yani Wi-Fi'ya bağlı yer kuralı çıkar; mesajlaşmadan önce çocuğa güvenlik hatırlatması gösterilir |
-| İnceleme | Genel kurallar | Ayrıca [Aile politikası](https://support.google.com/googleplay/android-developer/answer/9893335): bütün SDK'lar çocuklara uygun olmalı, veri formları ona göre incelenir |
-
+- **5 ve altı** ile **6-8** seçilmez. Google yalnızca [gerçekten kendisi için tasarlanan](https://support.google.com/googleplay/android-developer/answer/9867159) grupları istiyor; bu ekranlar okumayı gerektirir. Daha küçük çocuğun telefonuna kurulmasını bu seçim engellemez, orada uygulamayı ebeveyn kullanır.
 - "Yetişkin olmayanların erişimini kısıtla" (Restrict Minor Access) seçeneğini **açma**. Açılırsa 18 yaşından küçüklerin hesabı uygulamayı indiremez, yani çocuğun telefonuna kurulamaz.
-- Google'ın bu sayfalarında ebeveyn denetimi uygulamaları için ayrı bir kural yok.
+
+Aile politikasının istedikleri ve uygulamadaki karşılığı:
+
+| İstenen | Karşılığı |
+|---|---|
+| Çocuktan reklam kimliği, seri numarası, IMEI, MAC, Wi-Fi adı (SSID, BSSID) gönderilmez | Play sürümünde bunları okuyacak izin yoktur, Wi-Fi'ya bağlı yer kuralı da yoktur. `FamilyPolicyTest` birleşmiş manifesti denetler. |
+| Çocuk serbest yazı veya fotoğraf göndermeden önce güvenlik hatırlatması | İlk mesaj, sebep veya görev fotoğrafından önce bir kez gösterilir. |
+| Yetişkin bu özelliği yönetebilmeli | Mesajlaşma ve serbest yazı başta kapalıdır, ebeveyn açar ve kapatır. Kapalıyken çocuk istek sebebini hazır cümlelerden seçer. Fotoğraf yalnızca ebeveynin eklediği görevde çekilir. |
+| Açmadan önce yetişkin olduğunun doğrulanması | Ebeveyn rolü doğum yılı sorar, beklenen cevabı söylemez. 18'ini doldurduğu kesin olmayan, bir gün boyunca yeniden deneyemez. Yıl saklanmaz. |
+| Reklam ve onaysız SDK olmaması | Reklam ve istatistik aracı yoktur. Dışarıya veri gönderen kütüphaneler Firebase (Auth, Firestore, App Check) ve Play Integrity'dir. |
+| Toplanan bilgilerin açıklanması, gereken yerde ebeveyn onayı | Ebeveyn, eşleşirken veli olarak izin verir. Konum ve mesajlaşma ayrıca açılır. |
+
+Çocuk verisiyle ilgili yasalara (Türkiye'de KVKK, ABD'de COPPA, AB'de GDPR) uymak geliştirici hesabı sahibinin sorumluluğundadır ve ülkeye göre değişir. Doğum yılı sorusu Google'ın istediği yetişkin kontrolüdür; COPPA'nın "doğrulanabilir ebeveyn onayı" için tek başına yeterli olmayabilir. İlk yayında yalnızca **Türkiye**'yi seçmek ve başka ülkeleri hukuki görüş aldıktan sonra eklemek daha güvenlidir.
 
 "Mağaza sayfası istemeden çocukların ilgisini çekebilir mi?" sorusuna **Hayır**.
 

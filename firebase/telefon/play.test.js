@@ -4,7 +4,7 @@
 // Ekran dökümü alınırken Android erişilebilirlik hizmetlerini kısa süre durdurur; o yüzden kilit, öndeki etkinliğe bakılarak sınanır.
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
-import { adb, front, handlerOf, home, launch, record, screen, scrollAndTap, setting, shell, sleep, suspendedApps, tap, until } from './telefon.js';
+import { adb, front, handlerOf, home, launch, record, screen, scrollAndTap, scrollTo, setting, shell, sleep, suspendedApps, tap, until } from './telefon.js';
 import { Child, Manager } from './yonetici.js';
 
 const APP = 'io.github.mrcan321.dijitalsaglik.ebeveyn';
@@ -143,6 +143,38 @@ test('anlik kilitte harita da kapanir, kilit acilinca ekran kendiliginden kalkar
   await manager.command({ lock: null });
   await until('kilit ekranı kalkmalı', async () => !await lockShown());
   await applied(MAPS, false);
+});
+
+test('yazismayi yonetici acar, cocuk ilk yazisindan once guvenlik hatirlatmasini okur', async () => {
+  const shows = (nodes, label) => nodes.some((it) => it.label === label);
+  await home();
+  await launch(APP);
+  await sees('Ek süre iste');
+  // Kapalıyken sebep hazır cümlelerden seçilir.
+  await tap('Ek süre iste');
+  await sees('Ne kadar?');
+  assert.ok(!shows(await scrollTo('Ödevim için'), 'Yöneticine yazacağın sebep'), 'serbest yazı alanı olmamalı');
+  await tap('Ödevim için');
+  await scrollAndTap('Gönder');
+  const request = await until('istek yöneticiye ulaşmalı', async () => (await manager.requests())[0]);
+  assert.equal(request.reason, 'Ödevim için');
+  await manager.deny(request.id);
+  await sees('Ek süre iste');
+  assert.ok(!shows(await scrollTo('Kullanım özetim'), 'Mesajlar'), 'yönetici açmadan mesajlar görünmemeli');
+
+  await manager.policy({ messaging: true });
+  await sees('Mesajlar');
+  await tap('Mesajlar');
+  await sees('Göndermeden önce');
+  assert.ok(!shows(await screen(), 'Geliyorum'), 'hatırlatma okunmadan yazılamamalı');
+  await tap('Okudum, anladım');
+  await sees('Geliyorum');
+  await tap('Geliyorum');
+  await until('mesaj yöneticiye ulaşmalı', async () => (await manager.messages()).includes('Geliyorum'));
+
+  await manager.policy({});
+  await sees('Yöneticin mesajlaşmayı açmadı. Açarsa buradan yazabilirsin.');
+  await shell('input keyevent BACK; input swipe 540 700 540 1700; input swipe 540 700 540 1700');
 });
 
 test('ayar kilidi ayarlari ve uygulama silmeyi kapatir', async () => {
@@ -330,8 +362,24 @@ test('ebeveyn telefonu kodla eslesir, denetim bitince kayitlari siler', async ()
     const code = await child.createCode();
     await shell(`pm clear ${APP}`);
     await launch(APP);
-    await sees('Bu telefonu kim kullanıyor?');
+    const birthYear = async (year) => {
+      await sees('Bu telefonu kim kullanıyor?');
+      await tap('Ebeveyn');
+      await sees('Hangi yıl doğdun?');
+      await tap('Doğum yılı');
+      await shell(`input text ${year}`);
+      await sees(`${year}`);
+      await tap('Devam');
+    };
+    // Çocuk ebeveyn olamaz, hemen başka bir yıl da deneyemez.
+    await birthYear(new Date().getFullYear() - 12);
+    await sees('Ebeveyn şu an seçilemiyor. Yarın yeniden deneyebilirsin.');
     await tap('Ebeveyn');
+    await sleep(1);
+    assert.ok(!(await screen()).some((it) => it.label === 'Hangi yıl doğdun?'), 'yıl yeniden sorulmamalı');
+    await shell(`pm clear ${APP}`);
+    await launch(APP);
+    await birthYear(1985);
     // Google bu tür uygulamalara yalnızca çocuk için izin verir.
     await sees('Yalnızca kendi çocuğun için');
     await tap('Ebeveyni veya velisiyim');
@@ -348,6 +396,14 @@ test('ebeveyn telefonu kodla eslesir, denetim bitince kayitlari siler', async ()
     await child.write('usage/2026-12-22', { json: '{}', updatedAt: new Date() });
     await child.write('events/e1', { type: 'BATTERY_LOW', at: Date.now(), detail: '' });
     await child.report({ protection: 'active' });
+    await sees('Elif');
+    await tap('Elif');
+    await scrollAndTap('Mesaj gönder');
+    await sees('Mesajlaşma kapalı');
+    await tap('Mesajlaşmayı aç');
+    await until('mesajlaşma açılmalı', async () => JSON.parse((await child.read('state/policy')).json).messaging === true);
+    await sees('Mesajlaşmayı kapat');
+    await shell('input keyevent BACK; sleep 1; input keyevent BACK');
     await sees('Elif');
     assert.ok(!(await screen()).some((it) => it.label === 'Kayıtları sil ve listeden çıkar'), 'denetim sürerken silinemez');
     await child.report({ protection: 'released' });

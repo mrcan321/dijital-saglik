@@ -164,6 +164,8 @@ async function accessibility() {
   on(PARENT);
   await launch(APP);
   await touch(PARENT, 'Ebeveyn');
+  await write(PARENT, 'Doğum yılı', '1985');
+  await touch(PARENT, 'Devam');
   await touch(PARENT, 'Ebeveyni veya velisiyim');
   await touch(PARENT, 'Telefon ekle');
   await write(PARENT, 'Kod', code[1] + code[2]);

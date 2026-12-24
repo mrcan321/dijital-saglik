@@ -4,7 +4,7 @@ Aynı projeden çıkan ayrı bir uygulama. Aile sürümü ([README](../README.md
 
 | | Aile sürümü | Play sürümü |
 |---|---|---|
-| Kimin için | Aile içinde herkes, yetişkinler de birbirini yönetebilir | Yalnızca ebeveyn ve 18 yaşından küçük çocuğu |
+| Kimin için | Aile içinde herkes, yetişkinler de birbirini yönetebilir | Yalnızca ebeveyn ve 18 yaşından küçük çocuğu, 13 yaş altı da |
 | Kurulum | ADB ile, hesapsız telefona | Play'den, telefonda birkaç izin açılarak |
 | Kilit | Android'in yönetim yetkisi (Device Owner) | Erişilebilirlik izni; kapalı uygulama açılınca kilit ekranı gelir |
 | En eski Android | 15 | 12 |
@@ -17,6 +17,7 @@ Aynı projeden çıkan ayrı bir uygulama. Aile sürümü ([README](../README.md
 |---|---|
 | Takip uygulaması yalnızca ebeveynler veya şirketler içindir; eş gibi birini izlemek izniyle bile yasaktır ([kaynak](https://support.google.com/googleplay/android-developer/answer/9888380)) | Telefon ya ebeveynin ya çocuğundur. Karşılıklı yönetim yoktur. |
 | Manifest'te `isMonitoringTool = child_monitoring` ([kaynak](https://support.google.com/googleplay/android-developer/answer/12955211)) | Vardır. |
+| 13 yaş altı için [Aile politikası](https://support.google.com/googleplay/android-developer/answer/9893335): ağ adı gönderilmez, yazışmayı yetişkin açar, çocuk önce güvenlik hatırlatması görür | Wi-Fi'ya bağlı yer kuralı yoktur. Mesajlaşma başta kapalıdır. Ebeveyn rolü doğum yılı sorar. Ayrıntısı: [play-beyanlar.md](play-beyanlar.md#hedef-kitle). |
 | Sürekli bildirim, belirgin simge, mağaza açıklamasında takibin yazılması ([kaynak](https://support.google.com/googleplay/android-developer/answer/9888380)) | Bildirim koruma sürdükçe durur, metinler açıkça yazar. |
 | Erişilebilirlik izni: uygulama içinde açıklama ve onay, Play'de beyan ve video, mağaza açıklamasında belirtme ([kaynak](https://support.google.com/googleplay/android-developer/answer/10964491)) | Ayrı bir açıklama ekranı vardır. Ekrandaki yazılar okunmaz, yalnızca hangi uygulamanın açıldığına bakılır. |
 | Uygulamanın silinmesini zorlaştırmak yalnızca ebeveyn izin verirse serbesttir ([kaynak](https://support.google.com/googleplay/android-developer/answer/16558241)) | Ebeveynin açtığı ayrı bir anahtardır, başta kapalıdır. |
@@ -25,7 +26,7 @@ Aynı projeden çıkan ayrı bir uygulama. Aile sürümü ([README](../README.md
 | SMS gönderme izni çok kısıtlıdır ([kaynak](https://support.google.com/googleplay/android-developer/answer/10208820)) | SMS yoktur, acil durum çağrısı internetten gider. |
 | Yeni uygulamalar Android 16'yı (API 36) hedeflemelidir ([kaynak](https://developer.android.com/google/play/requirements/target-sdk)) | Hedef 36'dır. |
 
-**Bu sürümde olmayanlar:** interneti durdurma, site listesi ve filtreler, VPN engeli, kamerayı ve yüklemeyi kapatma, simge gizleme, SIM uyarısı, SMS ve ADB komutları. Yeni yüklenen uygulama yine onaya kadar kilitlidir.
+**Bu sürümde olmayanlar:** interneti durdurma, site listesi ve filtreler, VPN engeli, kamerayı ve yüklemeyi kapatma, simge gizleme, Wi-Fi'ya bağlı yer kuralı, SIM uyarısı, SMS ve ADB komutları. Yeni yüklenen uygulama yine onaya kadar kilitlidir.
 
 **Bilinen zayıflıklar.** Uygulama bunları engelleyemez:
 

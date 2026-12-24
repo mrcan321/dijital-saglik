@@ -526,15 +526,19 @@ fun EarnTaskScreen(app: App, nav: Navigator, ruleId: String) {
         LaunchedEffect(Unit) { nav.back() }
         return
     }
-    LaunchedEffect(Unit) { if (!allowed) ask.launch(Manifest.permission.CAMERA) }
+    val state by app.store.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.mustReadSafety) { if (!allowed && !state.mustReadSafety) ask.launch(Manifest.permission.CAMERA) }
 
     Page(rule.name, onBack = nav::back) {
         item {
             val taken = photo
             when {
+                state.mustReadSafety -> SafetySection(app)
                 taken != null -> Section {
                     Image(taken.asImageBitmap(), "Çektiğin fotoğraf", Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(RoundedCornerShape(12.dp)))
-                    OutlinedTextField(note, { note = it.take(200) }, label = { Text("Not (istersen)") }, modifier = Modifier.fillMaxWidth())
+                    if (state.writesFreely) {
+                        OutlinedTextField(note, { note = it.take(200) }, label = { Text("Not (istersen)") }, modifier = Modifier.fillMaxWidth())
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Button(enabled = !sending, onClick = {
                             sending = true

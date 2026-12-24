@@ -262,7 +262,7 @@ private fun AskSiteDialog(app: App, policy: Policy, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SiteField(text) { text = it }
                 if (site != null && proposal == policy.web) Note("Bu site zaten açık.")
-                OutlinedTextField(reason, { reason = it.take(300) }, label = { Text("Neden gerekiyor?") }, modifier = Modifier.fillMaxWidth())
+                ReasonInput(app, "Neden gerekiyor?", reason) { reason = it }
             }
         },
         confirmButton = {

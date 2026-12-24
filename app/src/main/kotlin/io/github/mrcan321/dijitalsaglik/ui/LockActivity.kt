@@ -133,7 +133,7 @@ class LockActivity : ComponentActivity() {
                 reasons.map(::reasonText).distinct().forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (lock != null) {
+                if (lock != null && state.writesFreely) {
                     Button(onClick = {
                         startActivity(MainActivity.messagesIntent(this@LockActivity))
                         finish()
