@@ -59,7 +59,8 @@ Bunlar varsayımdır, değiştirilebilir.
 | Açma kodunun geçerliliği | En az 5 dakika, bir kez. 5 yanlıştan sonra 5 dakika bekleme | `OfflineCode.kt`, `Supervisor.kt` |
 | 5 dakikanın saat ve yer kilidinde açılmaması | Evet | `AutoGrant.kt` |
 | Yerden ayrılmış sayılma | Alanın 60 metre dışı; Wi-Fi 6 dakika görülmezse | `Places.kt` |
-| Konumun yenilenmesi | 3 dakikada bir, acil durumda 10 saniyede bir | `Whereabouts.kt` |
+| Konumun yenilenmesi | 3 dakikada bir, acil durumda 10 saniyede bir. Duran telefon aynı yeri 15 dakikada bir gönderir | `Whereabouts.kt`, `Traffic.kt` |
+| Kullanım özetinin gönderilmesi | Kullanılırken 5 dakikada bir; değişmediyse yalnızca "buradayım" bilgisi, 15 dakikada bir | `Traffic.kt` |
 | Yetişkin filtresinin sunucusu | `family.cloudflare-dns.com` | `Protection.kt` |
 | YouTube sitesinde kısıtlı mod | En sıkı seviye | `Protection.kt` |
 | İnternet durunca bağlı kalanlar | Başlangıçta yok, yönetici ekler | Yönetici, kurallar ekranı |
@@ -207,6 +208,10 @@ Kimin neyi yazabildiği `firebase/firestore.rules` içindedir ve testlidir. Uygu
 - **Denetlenen telefon** veritabanını sürekli dinler, onaylar saniyeler içinde ulaşır. İnternet yokken kayıtlı son kurallar geçerli kalır.
 - **Yönetici telefonu** kalıcı bildirimle dinler. Bu kapatılırsa yaklaşık 15 dakikada bir bakar.
 - **Yönetici telefonu kaybolursa** kimliği de kaybolur. Denetlenen telefonda ADB çıkışı yapılıp yeniden eşleştirilmelidir.
+
+### Sunucu trafiği
+
+Firebase'in ücretsiz planı bir projedeki bütün telefonlara birlikte [günde 20.000 yazma ve 50.000 okuma](https://firebase.google.com/docs/firestore/pricing) verir. Bu yüzden değişmeyen bilgi seyrek gönderilir (`Traffic.kt`). `TrafficTest` bir telefonun gününü hesaplar: ekran 5 saat açıkken yaklaşık 200, konum da açıkken 450, iki cihazı bağlı kişide 700 yazma. Yazma sınırı böylece konumu açık yaklaşık 40 telefona yeter. Okuma, yöneticinin ekranlara ne kadar baktığına bağlıdır; gerçek kullanımda Firebase konsolunun **Firestore > Usage** sayfasından izlenmelidir. Kota dolarsa telefonlar kayıtlı son kurallarla çalışmayı sürdürür, haberler kota yenilenince gider.
 
 ### ADB çıkış kapısı
 

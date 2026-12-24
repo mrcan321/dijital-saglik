@@ -59,7 +59,11 @@ data class Place(
 }
 
 @Serializable
-data class LocationFix(val point: GeoPoint, val accuracyMeters: Int, val atMillis: Long)
+data class LocationFix(val point: GeoPoint, val accuracyMeters: Int, val atMillis: Long) {
+    /** Aradaki fark ölçüm hatasından ayırt edilemiyorsa telefon yerinde duruyor sayılır. */
+    fun isSameSpot(other: GeoPoint, otherAccuracyMeters: Int): Boolean =
+        other.distanceTo(point) <= max(ROUTE_STEP_METERS, max(accuracyMeters, otherAccuracyMeters))
+}
 
 /** Telefonun hangi yerlerde olduğu. Telefonda saklanır; yeniden başlayınca aynı yer için ikinci kez haber gitmez. */
 @Serializable
@@ -167,7 +171,7 @@ fun List<RoutePoint>.plusFix(fix: LocationFix): List<RoutePoint> {
     if (fix.accuracyMeters > ROUTE_WORST_ACCURACY_METERS) return this
     val last = lastOrNull()
     if (last != null && fix.atMillis <= last.untilMillis) return this
-    if (last != null && last.point.distanceTo(fix.point) <= max(ROUTE_STEP_METERS, max(fix.accuracyMeters, last.accuracyMeters))) {
+    if (last != null && fix.isSameSpot(last.point, last.accuracyMeters)) {
         // Aynı durakta daha kesin bir ölçüm geldiyse durak oraya taşınır.
         val better = fix.accuracyMeters < last.accuracyMeters
         return dropLast(1) + last.copy(

@@ -33,6 +33,7 @@ import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.TargetType
 import io.github.mrcan321.dijitalsaglik.core.TimeTarget
 import io.github.mrcan321.dijitalsaglik.core.TimeWarning
+import io.github.mrcan321.dijitalsaglik.core.Traffic
 import io.github.mrcan321.dijitalsaglik.core.UsageDay
 import io.github.mrcan321.dijitalsaglik.core.UsageInterval
 import io.github.mrcan321.dijitalsaglik.core.UsageReport
@@ -105,6 +106,10 @@ class Supervisor(private val app: App) {
 
     @Volatile
     private var lastUpload = 0L
+    private var sentReport: UsageReport? = null
+
+    @Volatile
+    private var lastStatus = 0L
     private var usageAccess = true
     private var lockAccess = true
     private var rememberedUsage: List<UsageInterval>? = null
@@ -239,7 +244,8 @@ class Supervisor(private val app: App) {
         app.scope.launch { runCatching { app.cloud.deletePrivateData(managerUid) } }
         appsChanged = true
         lastUpload = 0
-        app.cloud.reportStatus("active", app.usage.hasAccess)
+        sentReport = null
+        reportStatus()
         wake()
     }
 
@@ -532,8 +538,8 @@ class Supervisor(private val app: App) {
         userPresent = false
         askApprovalForNewApps(state, apps)
         // Diğer cihaz bu cihazda geçen süreyi buradan öğrenir; kullanılırken sık gönderilir.
-        val uploadEvery = if (screenOn && state.siblings.isNotEmpty()) SHARED_UPLOAD_EVERY_MILLIS else UPLOAD_EVERY_MILLIS
-        if (nowMillis - lastUpload >= uploadEvery) upload(evaluation, usage, earned, tracker.unlocksSince(day.start.toEpochMilli()), zone, nowMillis)
+        val uploadEvery = if (screenOn && state.siblings.isNotEmpty()) Traffic.SHARED_MILLIS else Traffic.ACTIVE_MILLIS
+        if (Traffic.isDue(nowMillis - lastUpload, uploadEvery)) upload(evaluation, usage, earned, tracker.unlocksSince(day.start.toEpochMilli()), zone, nowMillis)
         answerCommands()
         app.notifier.updateStatus(statusText(evaluation))
 
@@ -696,7 +702,7 @@ class Supervisor(private val app: App) {
         val now = app.usage.hasAccess
         if (now == usageAccess) return
         usageAccess = now
-        app.cloud.reportStatus("active", now)
+        reportStatus()
         if (!now) {
             app.scope.launch { runCatching { app.cloud.reportEvent(EventType.USAGE_ACCESS_OFF) } }
             app.notifier.info("erisim", "Kullanım erişimi kapalı", "Süre ölçülemiyor. Uygulamaların açılması için erişimi yeniden aç.")
@@ -724,22 +730,37 @@ class Supervisor(private val app: App) {
         val known = evaluation.decisions.keys
         val dayStart = evaluation.day.start.toEpochMilli()
         val shown = usage.filter { it.packageName !in core && (it.packageName in known || !app.catalog.isInstalled(it.packageName)) }
-        app.cloud.publishUsage(
-            UsageReport(
-                day = evaluation.day.key,
-                // Yalnızca bu cihazda geçen süre; toplamı okuyan yapar.
-                totalMillis = evaluation.here.totalMillis,
-                groups = evaluation.here.byGroup,
-                totalLimitMillis = evaluation.totalLimitMillis,
-                byPackage = shown.millisByPackage(),
-                openings = shown.openings().mapValues { (_, at) -> at.count { it > dayStart } }.filterValues { it > 0 },
-                unlocks = unlocks,
-                hourSeconds = shown.filter { it.packageName !in evaluation.alwaysOpenPackages }.secondsByHour(zone),
-                hourSecondsByPackage = shown.groupBy { it.packageName }.mapValues { (_, own) -> own.secondsByHour(zone) },
-                earned = earned,
-            ),
+        val report = UsageReport(
+            day = evaluation.day.key,
+            // Yalnızca bu cihazda geçen süre; toplamı okuyan yapar.
+            totalMillis = evaluation.here.totalMillis,
+            groups = evaluation.here.byGroup,
+            totalLimitMillis = evaluation.totalLimitMillis,
+            byPackage = shown.millisByPackage(),
+            openings = shown.openings().mapValues { (_, at) -> at.count { it > dayStart } }.filterValues { it > 0 },
+            unlocks = unlocks,
+            hourSeconds = shown.filter { it.packageName !in evaluation.alwaysOpenPackages }.secondsByHour(zone),
+            hourSecondsByPackage = shown.groupBy { it.packageName }.mapValues { (_, own) -> own.secondsByHour(zone) },
+            earned = earned,
         )
-        app.cloud.reportStatus("active", usageAccess)
+        val changed = report != sentReport
+        if (changed) {
+            app.cloud.publishUsage(report)
+            sentReport = report
+        }
+        if (Traffic.isStatusDue(changed, nowMillis - lastStatus)) reportStatus()
+    }
+
+    /** Arka plan görevi çağırır: hesap durmuş olsa da telefon "buradayım" der. */
+    fun checkIn() {
+        if (Traffic.isStatusDue(changed = false, System.currentTimeMillis() - lastStatus)) reportStatus()
+        wake()
+    }
+
+    private fun reportStatus() {
+        if (app.cloud.uid == null) return
+        lastStatus = System.currentTimeMillis()
+        app.cloud.reportStatus("active", app.usage.hasAccess)
     }
 
     /** Acil çıkış komutu uygulamaya haber vermeden yetkiyi kaldırır; burada fark edilir. */
@@ -803,8 +824,6 @@ class Supervisor(private val app: App) {
         private const val TICK_SCREEN_OFF_MILLIS = 60_000L
         private const val IDLE_MILLIS = 60_000L
         private const val REPORT_TIMEOUT_MILLIS = 30_000L
-        private const val UPLOAD_EVERY_MILLIS = 5 * 60_000L
-        private const val SHARED_UPLOAD_EVERY_MILLIS = 60_000L
         private const val USAGE_WRITE_EVERY_MILLIS = 60_000L
         private const val LOCK_NOTICE = "anlik-kilit"
         private const val CUT_NOTICE = "internet"

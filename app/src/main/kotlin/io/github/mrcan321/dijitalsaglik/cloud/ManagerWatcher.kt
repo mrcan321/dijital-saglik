@@ -32,9 +32,22 @@ class ManagerWatcher(private val app: App) {
 
     private fun onDeputyEnded(deviceId: String) = app.store.update { it.copy(deputyOf = it.deputyOf - deviceId) }
 
+    /** [watch] sürüyor. */
+    @Volatile
+    private var watching = false
+
     /** Sürekli dinler; servis çalıştığı sürece istekler hemen düşer. */
     suspend fun watch() {
         val uid = app.cloud.signIn()
+        watching = true
+        try {
+            listen(uid)
+        } finally {
+            watching = false
+        }
+    }
+
+    private suspend fun listen(uid: String) {
         coroutineScope {
             launch {
                 devices(uid)
@@ -59,14 +72,17 @@ class ManagerWatcher(private val app: App) {
         }
     }
 
-    /** Servis kapalıyken arka plan görevi tarafından çağrılan tek seferlik kontrol. */
+    /** Arka plan görevi çağırır. Sürekli dinlenirken aynı kayıtlar sunucudan yeniden okunmaz, yalnızca sessiz kalan telefona bakılır. */
     suspend fun checkOnce() {
         val uid = app.cloud.signIn()
         fetchDevices(uid).forEach { device ->
-            if (device.seesRequests) notifyRequests(device, app.cloud.fetchRequests(device.id))
-            if (!device.access.isOwner) return@forEach
-            notifyEvents(device, app.cloud.fetchEvents(device.id))
-            notifyMessages(device, app.cloud.fetchMessages(device.id, uid))
+            if (!watching) {
+                if (device.seesRequests) notifyRequests(device, app.cloud.fetchRequests(device.id))
+                if (device.access.isOwner) {
+                    notifyEvents(device, app.cloud.fetchEvents(device.id))
+                    notifyMessages(device, app.cloud.fetchMessages(device.id, uid))
+                }
+            }
             notifySilence(device)
         }
     }

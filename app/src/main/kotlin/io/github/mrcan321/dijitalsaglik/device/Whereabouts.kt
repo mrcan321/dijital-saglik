@@ -28,6 +28,7 @@ import io.github.mrcan321.dijitalsaglik.core.Place
 import io.github.mrcan321.dijitalsaglik.core.Presence
 import io.github.mrcan321.dijitalsaglik.core.ROUTE_DAYS
 import io.github.mrcan321.dijitalsaglik.core.RingCommand
+import io.github.mrcan321.dijitalsaglik.core.Traffic
 import io.github.mrcan321.dijitalsaglik.core.plusFix
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -62,6 +63,7 @@ class Whereabouts(private val app: App) {
     private var lastScan = 0L
     private var lastPrecise = 0L
     private var lastPublish = 0L
+    private var sentFix: LocationFix? = null
     private var lastRoutePublish = 0L
 
     /** Silme sürüyorsa veya az önce olmadıysa yenisi bu ana kadar bekler. */
@@ -103,7 +105,7 @@ class Whereabouts(private val app: App) {
         val needsWifi = places.any { it.wifiNames.isNotEmpty() }
         val every = if (!needsWifi) SCAN_FOR_LIST_MILLIS else if (power.isInteractive) SCAN_SCREEN_ON_MILLIS else SCAN_SCREEN_OFF_MILLIS
         if (now - lastScan >= every) scan(now)
-        if (now - lastPublish >= PUBLISH_IDLE_MILLIS) publish(force = true)
+        publish()
     }
 
     private fun change(wanted: Mode) {
@@ -127,6 +129,7 @@ class Whereabouts(private val app: App) {
     /** Konum paylaşımı bitti: telefondaki ve sunucudaki konumlar silinir. İnternet yoksa sonra yeniden denenir. */
     private fun erase() {
         nextErase = Long.MAX_VALUE
+        sentFix = null
         app.store.writeRoute(null)
         app.store.update { it.copy(presence = Presence(), lastFix = null, locationStored = true) }
         app.scope.launch {
@@ -239,12 +242,13 @@ class Whereabouts(private val app: App) {
         app.store.writeRoute(DayRoute(today.toString(), route?.takeIf { it.day == today.toString() }?.points.orEmpty().plusFix(fix)))
     }
 
-    private fun publish(force: Boolean) {
+    private fun publish(force: Boolean = false) {
         val now = System.currentTimeMillis()
         val state = app.store.value
-        if (!force && now - lastPublish < PUBLISH_EVERY_MILLIS) return
+        if (!force && !Traffic.isLocationDue(state.lastFix, sentFix, now - lastPublish)) return
         val manager = state.managerUid ?: return
         lastPublish = now
+        sentFix = state.lastFix
         if (!state.locationStored) app.store.update { it.copy(locationStored = true) }
         app.cloud.publishLocation(
             manager,
@@ -259,7 +263,7 @@ class Whereabouts(private val app: App) {
                 answered = state.answeredLocateId,
             ),
         )
-        if (now - lastRoutePublish >= ROUTE_PUBLISH_MILLIS) {
+        if (Traffic.isDue(now - lastRoutePublish, Traffic.ACTIVE_MILLIS)) {
             app.store.readRoute()?.let {
                 lastRoutePublish = now
                 publishRoute(it)
@@ -282,9 +286,6 @@ class Whereabouts(private val app: App) {
     }
 
     private companion object {
-        const val PUBLISH_EVERY_MILLIS = 2 * 60_000L
-        const val PUBLISH_IDLE_MILLIS = 30 * 60_000L
-        const val ROUTE_PUBLISH_MILLIS = 5 * 60_000L
         const val ERASE_RETRY_MILLIS = 60_000L
         const val PRECISE_WAIT_MILLIS = 30_000L
         const val PRECISE_EVERY_MILLIS = 5 * 60_000L

@@ -21,8 +21,7 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         GuardService.startIfNeeded(app)
         try {
             if (app.store.value.isSupervised && !app.protection.isLost) {
-                app.cloud.reportStatus("active", app.usage.hasAccess)
-                app.supervisor.wake()
+                app.supervisor.checkIn()
                 app.store.once("eski-kayitlar-${LocalDate.now()}") {
                     app.scope.launch { runCatching { app.cloud.deleteOldRecords() }.onFailure { Log.w(TAG, "Eski kayıtlar silinemedi", it) } }
                 }
