@@ -105,10 +105,12 @@ class Cloud(context: Context) {
                     .setProjectId("demo-dijital-saglik")
                     .setApplicationId("1:1:android:1")
                     .setApiKey("demo")
+                    .setGcmSenderId("1")
                     .build(),
             )
         }
         if (FirebaseApp.getApps(context).isEmpty()) return false
+        installAppCheck() // Auth ve Firestore'dan önce
         if (emulator.isNotEmpty()) {
             FirebaseAuth.getInstance().useEmulator(emulator, 9099)
             FirebaseFirestore.getInstance().useEmulator(emulator, 8080)

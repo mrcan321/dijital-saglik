@@ -94,6 +94,17 @@ test('rol secilir, izinler acilir ve telefon eslesir', async () => {
   await until('kilitleme izni açık görünmeli', async () => (await manager.status()).ack?.lockWorks !== false);
 });
 
+test('App Check kaydi yokken de uygulama calisir', async () => {
+  // Test projesi App Check'e kayıtlı değildir, yani kanıt hiç alınamaz. Önceki testte eşleşme yine de tamamlandı.
+  await until('App Check denenmiş olmalı', async () =>
+    (await shell('logcat -d -s Firestore:W')).includes('Error getting App Check token; using placeholder token'), 60);
+  await manager.policy({ totalLimit: { minutes: Array(7).fill(0) } });
+  await applied(CHROME, true);
+  await manager.policy({});
+  await applied(CHROME, false);
+});
+});
+
 test('suresi dolan uygulamanin yerine kilit ekrani gelir, arama ve SMS acik kalir', async () => {
   await opens(CHROME);
   // Kural, uygulama ekrandayken gelirse de kapanmalı.

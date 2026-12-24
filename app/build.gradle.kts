@@ -151,6 +151,7 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
+    "playImplementation"(libs.firebase.appcheck.playintegrity)
 
     testImplementation(kotlin("test-junit"))
     testImplementation(libs.robolectric)

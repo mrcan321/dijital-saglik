@@ -43,6 +43,7 @@ Uygulama bu izni yalnızca süresi dolmuş veya ebeveynin kapattığı bir uygul
 
 - **Eşleşmiş ebeveyn** ve onun süre vererek yetkilendirdiği geçici vekil. Vekil yalnızca kendisine açılan bölümleri görür.
 - **Google Firebase**, verileri geliştirici adına saklar ve iki telefon arasında taşır. Veritabanı Almanya'dadır (Frankfurt). Her telefon, kişisel bilgi içermeyen rastgele bir kimlikle bağlanır. Google'ın koşulları: [Firebase'de gizlilik ve güvenlik](https://firebase.google.com/support/privacy).
+- **Google Play**, uygulamanın Play'den kurulan gerçek uygulama olduğunu doğrular. Bunun için uygulamanın adını, sürümünü ve imzasını, Play lisans durumunu ve cihaz doğrulama bilgisini işler. Kullanım süreleri, konum ve mesajlar bu doğrulamaya girmez: [Google'ın açıklaması](https://developer.android.com/google/play/integrity/terms).
 - **OpenStreetMap**, ebeveyn haritayı açtığında harita görüntülerini gönderir. Bunun için ebeveynin IP adresini ve bakılan bölgeyi görür, kimin nerede olduğunu bilmez: [OSM gizlilik politikası](https://osmfoundation.org/wiki/Privacy_Policy).
 - **Yasal zorunluluk** olmadıkça başka kimseyle paylaşılmaz.
 

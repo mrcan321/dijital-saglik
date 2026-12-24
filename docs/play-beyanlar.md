@@ -66,7 +66,7 @@ Hayır, uygulamada reklam yok.
 | Uygulama etkinliği: yüklü uygulamalar | Evet | Zorunlu | Uygulama işlevi |
 | Uygulama etkinliği: diğer işlemler (uygulama süreleri, açma sayıları) | Evet | Zorunlu | Uygulama işlevi |
 | Uygulama etkinliği: kullanıcının oluşturduğu diğer içerik (istek sebepleri, kural adları) | Evet | İsteğe bağlı | Uygulama işlevi |
-| Cihaz veya diğer kimlikler (Firebase kurulum kimliği, rastgele kullanıcı kimliği) | Evet | Zorunlu | Uygulama işlevi |
+| Cihaz veya diğer kimlikler (Firebase kurulum kimliği, rastgele kullanıcı kimliği, Play Integrity cihaz doğrulaması) | Evet | Zorunlu | Uygulama işlevi |
 
 Hiçbirinde "geçici olarak işleniyor" seçilmez. Sağlık ve form bilgisi seçilmez: Play sürümü adım saymaz.
 
