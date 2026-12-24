@@ -59,7 +59,7 @@ async function receiveCall() {
   await until('telefon çalmalı', async () => (await callState()) === RINGING);
   await until('arama açılmalı', async () => {
     if ((await callState()) === RINGING) {
-      if ((await front()).startsWith(DIALER)) await tap('Answer');
+      if ((await front()).endsWith('.InCallActivity')) await tap('Answer');
       else await tapGreen();
       await sleep(2);
     }
