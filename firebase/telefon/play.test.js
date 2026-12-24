@@ -21,6 +21,7 @@ let messages;
 before(async () => {
   assert.equal((await shell('getprop ro.boot.qemu')).trim(), '1', 'bağlı cihaz emülatör değil');
   manager = await Manager.signIn();
+  await shell('settings put global auto_time 1; settings put global auto_time_zone 1');
   await shell('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; svc power stayon true; locksettings set-disabled true');
   await shell(`pm uninstall ${APP}`);
   dialer = await handlerOf('android.intent.action.DIAL -d tel:123');
@@ -197,6 +198,35 @@ test('izin kapatilirsa yonetici haberdar olur, acilinca kilit geri gelir', async
   await until('hizmet bağlanmalı', lockAllowed);
   await until('yönetici düzeldiğini görmeli', async () => (await manager.status()).ack?.lockWorks === true, 60);
   await isCovered(CHROME);
+});
+
+test('saat elle ayarlanirsa uygulamalar kapanir, duzelince kendiliginden acilir', async () => {
+  await manager.policy({});
+  await applied(CHROME, false);
+  const day = async () => (await shell('date +%Y-%m-%d')).trim();
+  const today = await day();
+  try {
+    await shell('settings put global auto_time 0');
+    await applied(CHROME, true);
+    await until('yönetici görmeli', async () => (await manager.status()).ack?.clockWorks === false, 60);
+    await until('yöneticiye haber gitmeli', async () => (await manager.events()).includes('CLOCK_CHANGED'), 60);
+    // Yarına geçmek hiçbir şeyi açmamalı; saati düzeltmek için ayarlar ve arama açık kalır.
+    await shell(`cmd alarm set-time ${Date.now() + 86_400_000}`);
+    await until('saat ilerlemeli', async () => await day() !== today);
+    await sleep(12);
+    await isCovered(CHROME);
+    for (const name of [SETTINGS, dialer]) await opens(name);
+    await home();
+    await launch(APP);
+    await sees('Otomatik saat kapalı');
+    const days = await manager.usageDays();
+    assert.ok(days.every((it) => it <= today), `yanlış günün kaydı gönderilmemeli: ${days}`);
+  } finally {
+    await shell(`cmd alarm set-time ${Date.now()}`);
+    await shell('settings put global auto_time 1');
+  }
+  await until('yönetici düzeldiğini görmeli', async () => (await manager.status()).ack?.clockWorks === true, 90);
+  await applied(CHROME, false);
 });
 
 test('konum izni acilinca ilk konum yoneticiye hemen gider, konum kapaninca haberi olur', async () => {

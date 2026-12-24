@@ -470,6 +470,7 @@ class Supervisor(private val app: App) {
         val apps = refreshApps(state)
         whereabouts.update(state)
         safety.update(state)
+        if (!checkClock()) return holdUntilClockIsRight(state, apps, now, zone)
 
         countEarnings(state, day, nowMillis)
         val earned = app.store.value.earnedOn(day)
@@ -545,6 +546,26 @@ class Supervisor(private val app: App) {
 
         val longest = if (app.store.value.sos != null) TICK_SOS_MILLIS else if (screenOn) TICK_SCREEN_ON_MILLIS else TICK_SCREEN_OFF_MILLIS
         return evaluation.recheckInMillis.coerceIn(MIN_TICK_MILLIS, longest)
+    }
+
+    /**
+     * Saate güvenilmiyorken yalnızca uygulamalar kapanır. Yanlış saatle gün değişmesin, kayıtlar bozulmasın diye
+     * hiçbir şey saklanmaz ve gönderilmez; saat düzelince hesap kaldığı yerden sürer.
+     */
+    private fun holdUntilClockIsRight(state: LocalState, apps: List<InstalledApp>, now: Instant, zone: ZoneId): Long {
+        val nowMillis = now.toEpochMilli()
+        val tracker = app.usage.sync(UsageDay.at(now, state.policy.resetMinute, zone).start.toEpochMilli(), nowMillis, app.catalog.homePackages)
+        val entries = entriesFor(apps, emptySet())
+        val evaluation = RuleEngine.evaluate(
+            now, zone, state.policy, entries, emptyList(), foreground = tracker.foreground, usageAccessOk = app.usage.hasAccess,
+            control = state.activeControl, placeIds = state.placeIds, clockTrusted = false,
+        )
+        val toCover = app.protection.enforce(evaluation, entries, appsJustChanged, nowMillis)
+        _evaluation.value = evaluation
+        tracker.foreground.firstOrNull { it in toCover }?.let(::showLockScreen)
+        answerCommands()
+        app.notifier.updateStatus("Telefonun saati elle ayarlanmış, uygulamalar kapalı")
+        return TICK_CLOCK_MILLIS
     }
 
     /** Kullanımı Android'den bağımsız olarak da saklar ve sistemin sildiği kısmı geri koyar. */
@@ -660,6 +681,7 @@ class Supervisor(private val app: App) {
             internetCut = state.control.internetCut?.id?.takeIf { app.protection.internetCut }, filterWorks = app.protection.filterWorks,
             modesWork = if (state.policy.usesModes) app.protection.modes.hasAccess else null,
             lockWorks = app.protection.lockWorks, locationWorks = if (state.sharesLocation) app.protection.locationWorks else null,
+            clockWorks = if (app.protection.readClock() == null) null else state.clock.isTrusted,
         )
         if (ack != sentAck) {
             sentAck = ack
@@ -709,6 +731,25 @@ class Supervisor(private val app: App) {
         } else {
             app.notifier.cancel("erisim")
         }
+    }
+
+    /** @return saate güvenilebilir mi */
+    private fun checkClock(): Boolean {
+        val reading = app.protection.readClock() ?: return true
+        val before = app.store.value.clock
+        val clock = before.next(reading)
+        if (clock == before) return clock.isTrusted
+        app.store.update { it.copy(clock = clock) }
+        if (before.isTrusted && !clock.isTrusted) {
+            app.scope.launch { runCatching { app.cloud.reportEvent(EventType.CLOCK_CHANGED) } }
+            app.notifier.info("saat", "Otomatik saat kapalı", "Uygulamaların açılması için telefonun saatini otomatiğe al. Yöneticin bunu görüyor.")
+        } else if (clock.isTrusted && !before.isTrusted) {
+            app.notifier.cancel("saat")
+            // Yanlış saatte okunanlar unutulur; bugünün kullanımı sistemden yeniden alınır.
+            lastTick = reading.wallMillis
+            lastUpload = 0
+        }
+        return clock.isTrusted
     }
 
     private fun checkLockAccess() {
@@ -821,6 +862,7 @@ class Supervisor(private val app: App) {
         private const val MIN_TICK_MILLIS = 500L
         private const val TICK_SCREEN_ON_MILLIS = 10_000L
         private const val TICK_SOS_MILLIS = 5_000L
+        private const val TICK_CLOCK_MILLIS = 5_000L
         private const val TICK_SCREEN_OFF_MILLIS = 60_000L
         private const val IDLE_MILLIS = 60_000L
         private const val REPORT_TIMEOUT_MILLIS = 30_000L

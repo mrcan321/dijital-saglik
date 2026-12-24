@@ -294,6 +294,7 @@ private fun statusOf(device: DeviceDoc, silentAfterHours: Int): String = when {
     ManagerWatcher.isSilent(device, silentAfterHours) -> "Haber alınamıyor. Son görülme ${device.lastSeenMillis?.let(::dateTime)}"
     device.ack.lockWorks == false -> "Erişilebilirlik izni kapatılmış, kurallar uygulanamıyor"
     !device.usageAccess -> "Kullanım erişimi kapatılmış, uygulamalar kilitli"
+    device.ack.clockWorks == false -> "Telefonun saati elle ayarlanmış, uygulamalar kapalı"
     else -> "Koruma açık. Son görülme ${device.lastSeenMillis?.let(::dateTime) ?: "bilinmiyor"}"
 }
 

@@ -101,6 +101,11 @@ export class Manager extends Peer {
     return updateDoc(doc(this.db, 'devices', this.device), { releaseRequestedAt: serverTimestamp() });
   }
 
+  /** Kullanım kaydı olan günler. */
+  async usageDays() {
+    return (await getDocs(collection(this.db, `devices/${this.device}/usage`))).docs.map((it) => it.id).sort();
+  }
+
   async events() {
     return (await getDocs(collection(this.db, `devices/${this.device}/events`))).docs.map((it) => it.data().type);
   }

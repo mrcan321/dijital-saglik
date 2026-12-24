@@ -171,6 +171,8 @@ class ManagerWatcher(private val app: App) {
                 "${device.name}: kullanım erişimi kapatıldı" to "Süre ölçülemediği için erişim açılana kadar uygulamalar kilitli."
             EventType.LOCK_ACCESS_OFF ->
                 "${device.name}: erişilebilirlik izni kapatıldı" to "Kurallar uygulanamıyor. İzin telefonda Dijital Sağlık uygulamasından yeniden açılabilir."
+            EventType.CLOCK_CHANGED ->
+                "${device.name}: telefonun saati elle ayarlandı" to "Süre ve saat kuralları şaşmasın diye, otomatik saat açılana kadar uygulamalar kapalı."
             EventType.CODE_USED -> "${device.name}: açma kodu kullanıldı" to event.detail
             EventType.BATTERY_LOW ->
                 "${device.name}: pili bitmek üzere" to "${dateTime(event.atMillis)}: ${event.detail}. Kapanırsa kuralları ve konumu göremezsin."

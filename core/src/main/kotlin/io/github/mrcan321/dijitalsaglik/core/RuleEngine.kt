@@ -63,6 +63,9 @@ sealed interface BlockReason {
     /** Kullanım erişimi kapatılmış: süre ölçülemediği için yalnızca açık kalması gerekenler çalışır. */
     data object UsageAccessLost : BlockReason
 
+    /** Telefonun saati elle ayarlanmış; bkz. [ClockWatch]. */
+    data object ClockNotTrusted : BlockReason
+
     /** Yönetici ayarları kilitledi; bkz. [Policy.settingsLocked]. */
     data object SettingsLocked : BlockReason
     data class AppLimit(val limitMinutes: Int) : BlockReason
@@ -195,6 +198,7 @@ object RuleEngine {
         placeIds: Set<String> = emptySet(),
         /** Aynı kişinin diğer cihazlarında bugün geçen süre; sınırlara sayılır. */
         elsewhere: DayUsage = DayUsage.NONE,
+        clockTrusted: Boolean = true,
     ): Evaluation {
         val policy = rules.withAutoGroups(apps)
         val day = UsageDay.at(now, policy.resetMinute, zone)
@@ -240,7 +244,7 @@ object RuleEngine {
             val limits = limitsFor(app, policy, { it.today(day) }, usedByPackage, usedByGroup, totalUsed)
             val reasons = commandReasons(app, policy, lock?.takeIf { lockActive }, activeBlocks) +
                 placeReasons(app, policy, activePlaces) +
-                blockingReasons(app, policy, now, usageAccessOk, limits, activeWindows, openings[app.packageName]) +
+                blockingReasons(app, policy, now, usageAccessOk, clockTrusted, limits, activeWindows, openings[app.packageName]) +
                 listOfNotNull(
                     policy.appHours[app.packageName]?.takeUnless { limitsOff || app.isEssential }?.closedAt(now, zone),
                     breakUntil?.takeUnless { app.isEssential || policy.isAlwaysOpen(app) }?.let(BlockReason::Break),
@@ -383,6 +387,7 @@ object RuleEngine {
         policy: Policy,
         now: Instant,
         usageAccessOk: Boolean,
+        clockTrusted: Boolean,
         limits: List<Limit>,
         activeWindows: List<ActiveWindow>,
         openings: OpeningCount?,
@@ -390,13 +395,15 @@ object RuleEngine {
         // Onay denetimi önce gelir: sonradan yüklenen bir uygulama kendini SMS veya ana ekran uygulaması
         // olarak seçtirip onaydan kaçamasın.
         if (!policy.isApproved(app, now.toEpochMilli())) add(BlockReason.NotApproved)
-        // Kullanım erişimi kapandıysa geri açılabilsin diye ayarlar da açılır.
-        if (app.settings && policy.settingsLocked && usageAccessOk) add(BlockReason.SettingsLocked)
+        // Kullanım erişimi kapandıysa veya saat bozulduysa düzeltilebilsin diye ayarlar da açılır.
+        if (app.settings && policy.settingsLocked && usageAccessOk && clockTrusted) add(BlockReason.SettingsLocked)
         if (app.isEssential) return@buildList
 
         val alwaysOpen = policy.isAlwaysOpen(app)
         if (app.packageName in policy.blockedApps) add(BlockReason.BlockedByManager)
         if (app.otherBrowser && policy.web.siteMode != SiteMode.OFF && app.packageName !in policy.web.openBrowsers) add(BlockReason.OtherBrowser)
+        // Ayarlar açık kalmazsa saat düzeltilemez.
+        if (!clockTrusted && !alwaysOpen && !app.settings) add(BlockReason.ClockNotTrusted)
         if (!usageAccessOk && !alwaysOpen) add(BlockReason.UsageAccessLost)
         limits.filter { it.remainingMillis <= 0 }.forEach { add(it.reason) }
         if (openings?.exhausted == true) add(BlockReason.OpeningLimit(openings.allowed))
@@ -451,7 +458,8 @@ object RuleEngine {
     }
 
     private fun Grant.covers(reason: BlockReason, now: Instant): Boolean = when (reason) {
-        BlockReason.NotApproved, BlockReason.BlockedByManager, BlockReason.OtherBrowser, BlockReason.UsageAccessLost, BlockReason.SettingsLocked,
+        BlockReason.NotApproved, BlockReason.BlockedByManager, BlockReason.OtherBrowser, BlockReason.UsageAccessLost, BlockReason.ClockNotTrusted,
+        BlockReason.SettingsLocked,
         is BlockReason.Locked, is BlockReason.ClosedNow, is BlockReason.Break,
         -> false
         is BlockReason.OutsideHours ->

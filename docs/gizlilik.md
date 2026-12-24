@@ -24,7 +24,7 @@ Hiçbiri, telefonda eşleşme metni kabul edilmeden ve ilgili izin açılmadan t
 | Ek süre istekleri, kural önerileri ve yazılan sebepler | Ebeveynin cevaplaması | 90 gün |
 | Görev fotoğrafı. Çocuk çekip gönderirse | Ebeveynin görevi onaylaması | Ebeveyn karar verince silinir |
 | Ebeveynle uygulama içinden yazılan mesajlar | İletişim | 7 gün |
-| Olaylar: iznin kapatılması, pilin bitmesi, telefonun kapanması, bir yere varma veya ayrılma, acil durum çağrısı | Ebeveyne haber vermek | 90 gün |
+| Olaylar: iznin kapatılması, telefonun saatinin elle ayarlanması, pilin bitmesi, telefonun kapanması, bir yere varma veya ayrılma, acil durum çağrısı | Ebeveyne haber vermek | 90 gün |
 | Telefona verilen ad, uygulama sürümü, son bağlantı zamanı | Telefonu tanımak, haber alınamadığını göstermek | Denetim sürdükçe |
 
 **Toplanmayanlar:** başkalarıyla mesajlar, aramalar, rehber, ekran görüntüsü, girilen siteler, yazılanlar ve şifreler.

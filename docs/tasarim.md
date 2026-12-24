@@ -61,6 +61,7 @@ Bunlar varsayımdır, değiştirilebilir.
 | Yerden ayrılmış sayılma | Alanın 60 metre dışı; Wi-Fi 6 dakika görülmezse | `Places.kt` |
 | Konumun yenilenmesi | 3 dakikada bir, acil durumda 10 saniyede bir. Duran telefon aynı yeri 15 dakikada bir gönderir | `Whereabouts.kt`, `Traffic.kt` |
 | Kullanım özetinin gönderilmesi | Kullanılırken 5 dakikada bir; değişmediyse yalnızca "buradayım" bilgisi, 15 dakikada bir | `Traffic.kt` |
+| Play sürümünde elle ayarlanmış saatin yeniden kabulü | Eski haline dönünce hemen, yoksa internet varken 1 dakika sonra | `ClockWatch.kt` |
 | Yetişkin filtresinin sunucusu | `family.cloudflare-dns.com` | `Protection.kt` |
 | YouTube sitesinde kısıtlı mod | En sıkı seviye | `Protection.kt` |
 | İnternet durunca bağlı kalanlar | Başlangıçta yok, yönetici ekler | Yönetici, kurallar ekranı |

@@ -73,6 +73,7 @@ fun MyTimeScreen(app: App, nav: Navigator) {
     val ready by rememberLive { app.protection.isReady }
     val usageAccess by rememberLive { app.usage.hasAccess }
     val modesAccess by rememberLive { app.protection.modes.hasAccess }
+    val clockAutomatic by rememberLive { app.protection.readClock()?.automatic != false }
 
     Page("Benim sürelerim", bottomBar = { RoleBar(nav) }) {
         when {
@@ -82,11 +83,13 @@ fun MyTimeScreen(app: App, nav: Navigator) {
             }
             !state.isSupervised -> {
                 if (!usageAccess) item { UsageAccessCard() }
-                item { PairingCard(app, state, enabled = usageAccess) }
+                if (!clockAutomatic) item { ClockCard(automatic = false) }
+                item { PairingCard(app, state, enabled = usageAccess && clockAutomatic) }
             }
             else -> {
                 if (!ready) item { SetupCard(state) }
                 if (!usageAccess) item { UsageAccessCard() }
+                if (!state.clock.isTrusted) item { ClockCard(clockAutomatic) }
                 item { MissingPermissions(state) }
                 if (state.policy.usesModes && app.protection.modes.isSupported && !modesAccess) item { ModesAccessCard() }
                 if (state.policy.locationOn && state.consent < LocalState.CONSENT_LOCATION) item { LocationConsentCard(app, state) }
@@ -108,6 +111,19 @@ private fun UsageAccessCard() {
             Text("Süreler bu izinle ölçülür. Kapalıyken, koruma açıksa yalnızca açık kalması gereken uygulamalar çalışır.")
         }
         Button(onClick = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text(if (BuildConfig.PLAY) "Kabul ediyorum, erişimi aç" else "Erişimi aç") }
+    }
+}
+
+@Composable
+private fun ClockCard(automatic: Boolean) {
+    val context = LocalContext.current
+    Section(if (automatic) "Saat denetleniyor" else "Otomatik saat kapalı", highlight = true) {
+        if (automatic) {
+            Text("İnternete bağlan. Telefon saatini düzeltince, en geç birkaç dakika içinde uygulamalar açılır.")
+        } else {
+            Text("Süreler ve saat kilitleri telefonun saatine göre işler. Tarihin, saatin ve saat diliminin kendiliğinden ayarlanmasını aç. O zamana kadar yalnızca açık kalması gereken uygulamalar çalışır.")
+            Button(onClick = { context.startActivity(Intent(Settings.ACTION_DATE_SETTINGS)) }) { Text("Saat ayarını aç") }
+        }
     }
 }
 
@@ -572,6 +588,7 @@ fun reasonText(reason: BlockReason): String = when (reason) {
     is BlockReason.ClosedNow -> "Yöneticin şimdilik kapattı. ${untilText(reason.until?.toEpochMilli())}"
     BlockReason.SettingsLocked -> "Yöneticin ayarları kilitledi. Gerekirse ondan açma kodu iste."
     BlockReason.UsageAccessLost -> "Kullanım erişimi kapalı. Erişim açılınca uygulamalar da açılır."
+    BlockReason.ClockNotTrusted -> "Telefonun saati elle ayarlanmış. Otomatik saat açılınca uygulamalar da açılır."
     is BlockReason.AppLimit ->
         if (reason.limitMinutes == 0) "Bugün kapalı." else "Bugünkü ${formatMinutes(reason.limitMinutes)} süresi doldu."
     is BlockReason.OpeningLimit -> if (reason.allowed == 0) "Bugün kapalı." else "Bugünkü ${reason.allowed} açma hakkı doldu."

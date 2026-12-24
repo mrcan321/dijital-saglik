@@ -4,6 +4,7 @@ import android.util.Log
 import io.github.mrcan321.dijitalsaglik.App
 import io.github.mrcan321.dijitalsaglik.TAG
 import io.github.mrcan321.dijitalsaglik.core.AppEntry
+import io.github.mrcan321.dijitalsaglik.core.ClockReading
 import io.github.mrcan321.dijitalsaglik.core.Evaluation
 import io.github.mrcan321.dijitalsaglik.ui.LockActivity
 
@@ -28,6 +29,7 @@ class OwnerProtection(private val app: App) : Protection {
     override val isLost: Boolean get() = !owner.isActive
     override val lockWorks: Boolean? get() = null
     override val locationWorks: Boolean? get() = null
+    override fun readClock(): ClockReading? = null
     override val modes: QuietModes get() = owner.modes
     override val internetCut: Boolean get() = web.internetCut
     override val filterWorks: Boolean? get() = web.filterWorks

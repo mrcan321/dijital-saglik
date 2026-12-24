@@ -22,7 +22,8 @@ class RuleEngineTest {
         consumed: Map<String, Long> = emptyMap(),
         foreground: Set<String> = emptySet(),
         usageAccessOk: Boolean = true,
-    ) = RuleEngine.evaluate(now, IST, policy, apps, usage, grants, consumed, foreground, usageAccessOk)
+        clockTrusted: Boolean = true,
+    ) = RuleEngine.evaluate(now, IST, policy, apps, usage, grants, consumed, foreground, usageAccessOk, clockTrusted = clockTrusted)
 
     private fun managerGrant(target: TimeTarget, minutes: Int, at: Instant = noon) =
         Grant("m", target, minutes, at.toEpochMilli(), GrantSource.MANAGER)
@@ -170,6 +171,16 @@ class RuleEngineTest {
     @Test
     fun `kullanim erisimi kapatilirsa yalnizca acik kalacaklar calisir`() {
         val result = evaluate(Policy(), usageAccessOk = false)
+        assertEquals(setOf(INSTA, TIKTOK, WHATSAPP), result.blockedPackages)
+    }
+
+    @Test
+    fun `saat elle ayarlanirsa ek sure de acmaz, saati duzeltmek icin ayarlar acilir`() {
+        val settings = "ayarlar"
+        val apps = APPS + AppEntry(settings, settings = true)
+        val policy = Policy(settingsLocked = true)
+        assertEquals(setOf(settings), evaluate(policy, apps = apps).blockedPackages)
+        val result = evaluate(policy, apps = apps, grants = listOf(managerGrant(insta, 15)), clockTrusted = false)
         assertEquals(setOf(INSTA, TIKTOK, WHATSAPP), result.blockedPackages)
     }
 

@@ -94,6 +94,7 @@ class LockActivity : ComponentActivity() {
         // Ek süre bu kilitleri açmaz, istemek boşuna olur.
         val timeHelps = lock == null && reasons.any { it !is BlockReason.OpeningLimit } && reasons.none {
             it is BlockReason.NotApproved || it is BlockReason.BlockedByManager || it is BlockReason.UsageAccessLost ||
+                it is BlockReason.ClockNotTrusted ||
                 it is BlockReason.ClosedNow || it is BlockReason.OtherBrowser || it is BlockReason.Break ||
                 it is BlockReason.SettingsLocked
         }

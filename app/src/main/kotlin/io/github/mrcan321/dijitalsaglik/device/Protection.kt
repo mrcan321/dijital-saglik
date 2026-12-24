@@ -1,6 +1,7 @@
 package io.github.mrcan321.dijitalsaglik.device
 
 import io.github.mrcan321.dijitalsaglik.core.AppEntry
+import io.github.mrcan321.dijitalsaglik.core.ClockReading
 import io.github.mrcan321.dijitalsaglik.core.Evaluation
 
 /**
@@ -20,6 +21,9 @@ interface Protection {
 
     /** Konum izni açık mı? `null`: kişinin kapatabileceği bir izin değil. */
     val locationWorks: Boolean?
+
+    /** Saatin o anki hali. `null`: kişi saati değiştiremez, izlemeye gerek yok. */
+    fun readClock(): ClockReading?
 
     /** Bildirim sessizliği ve renksiz ekran. */
     val modes: QuietModes

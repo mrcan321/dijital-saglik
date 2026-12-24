@@ -17,6 +17,7 @@ import io.github.mrcan321.dijitalsaglik.core.RemoteControl
 import io.github.mrcan321.dijitalsaglik.core.RoutePoint
 import io.github.mrcan321.dijitalsaglik.core.Sos
 import io.github.mrcan321.dijitalsaglik.core.StepCount
+import io.github.mrcan321.dijitalsaglik.core.ClockWatch
 import io.github.mrcan321.dijitalsaglik.core.SupervisionRequest
 import io.github.mrcan321.dijitalsaglik.core.UsageDay
 import io.github.mrcan321.dijitalsaglik.core.UsageInterval
@@ -92,6 +93,8 @@ data class LocalState(
     /** SMS'i gönderilmiş çağrı. */
     val sosSmsSent: String? = null,
     val battery: BatteryWatch = BatteryWatch(),
+    /** Play sürümünde telefonun saatine güvenilebilir mi? */
+    val clock: ClockWatch = ClockWatch(),
     /** Son bilinen SIM kartlar. `null`: henüz okunmadı. */
     val sims: Set<String>? = null,
 
