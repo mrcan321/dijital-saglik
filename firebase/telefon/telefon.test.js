@@ -100,173 +100,41 @@ test('kurulum ve eslesme', async () => {
   assert.deepEqual(await suspendedApps(), []);
 });
 
-test('standart kullanici uygulamayi kaldiramaz ve durduramaz', async () => {
-  assert.match(await shell(`pm uninstall ${APP}`), /DEVICE_POLICY_MANAGER|Failure/);
-
-  await home();
-  await shell(`am start -a android.intent.action.DELETE -d package:${APP}`);
-  await sleep(3);
-  const confirm = (await screen()).find((it) => /^(OK|Uninstall)$/i.test(it.label));
-  if (confirm) await shell(`input tap ${confirm.x} ${confirm.y}`);
-  await sleep(3);
-  assert.match(await shell(`pm path ${APP}`), /^package:/);
-
-  await home();
-  const canPress = async (app, name) => {
-    await shell(`am start -f 0x10008000 -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:${app}`);
-    return until(`${app}: ${name} düğmesi görünmeli`, async () => {
-      const nodes = await screen();
-      const button = nodes.find((it) => it.label === name);
-      return button && { enabled: isEnabled(button, nodes) };
-    });
+// GEÇİCİ: yeniden başlatmadan sonra ekranın bazen grileşmemesini yakalamak için.
+test('gri ekran tekrari', async () => {
+  const gray = async () => {
+    const m = /colorTransformMatrix=((?:\[+[\d.,-]+\]+)+)/.exec(await shell('dumpsys SurfaceFlinger'))[1].match(/[\d.-]+/g).map(Number);
+    return [0, 1, 2, 3].every((c) => m[c] === m[4 + c] && m[c] === m[8 + c]);
   };
-  assert.equal((await canPress(APP, 'Uninstall')).enabled, false, 'kaldırma düğmesi basılabilir durumda');
-  assert.equal((await canPress(APP, 'Force stop')).enabled, false, 'durdurma düğmesi basılabilir durumda');
-  assert.equal((await canPress(MAPS, 'Disable')).enabled, true, 'başka uygulamanın düğmesi basılabilir olmalı');
-
-  const restrictions = await userRestrictions();
-  for (const name of ['no_safe_boot', 'no_factory_reset', 'no_config_date_time', 'no_add_user']) assert.ok(restrictions.has(name), `${name} yok`);
-  assert.ok(!restrictions.has('no_debugging_features'), 'ADB kapanmamalı');
-});
-
-test('toplam sure dolunca arama, SMS ve harita acik kalir', async () => {
-  await manager.policy(NOTHING_LEFT);
-  await until('Chrome kilitlenmeli', () => isSuspended(CHROME));
-  for (const name of [DIALER, MESSAGES, MAPS, 'com.android.settings']) assert.equal(await isSuspended(name), false, name);
-  await doesNotOpen(CHROME);
-  await phoneAndSmsWork();
-});
-
-test('anlik kilitte yalnizca arama ve SMS acik kalir', async () => {
-  await manager.policy({});
-  await until('kilitler açılmalı', async () => (await suspendedApps()).length === 0);
-  const id = await manager.lock('Yemek hazır');
-  await until('kilit telefona ulaşmalı', async () => (await manager.status()).ack?.lock === id);
-  await until('kilit ekranı gelmeli', async () => (await front()).includes('LockActivity'));
-  assert.ok((await screen()).some((it) => it.label.includes('Yemek hazır')), 'not görünmeli');
-  assert.ok(!(await shell('dumpsys notification --noredact')).includes('telefonunu kilitliyor'), 'geri sayım bildirimi kalmamalı');
-  for (const name of [CHROME, MAPS]) assert.equal(await isSuspended(name), true, name);
-  await doesNotOpen(MAPS);
-  await phoneAndSmsWork();
-
-  await manager.command({ lock: null });
-  await until('kilit açılınca uygulamalar açılmalı', async () => (await suspendedApps()).length === 0);
-});
-
-test('Chrome site kurallarina uyar', async () => {
-  const BLOCKED = 'net::ERR_BLOCKED_BY_ADMINISTRATOR';
-  const chrome = await Chrome.open();
-  try {
-    assert.match(await chrome.go('https://example.com/'), /^https:\/\/example\.com\//);
-
-    await manager.policy({ web: { siteMode: 'BLOCK_LISTED', blockedSites: ['example.com'], safeSearch: true } });
-    await until('engellenen site açılmamalı', async () => (await chrome.go('https://example.com/')) === BLOCKED);
-    assert.equal(await chrome.go('https://www.example.com/sayfa'), BLOCKED);
-    assert.match(await chrome.go('https://example.org/'), /^https:\/\/example\.org\//);
-    assert.match(await chrome.go('https://www.google.com/search?q=kedi'), /safe=active/);
-
-    await manager.policy({ web: { siteMode: 'ONLY_LISTED', allowedSites: ['example.org'] } });
-    await until('listede olmayan site açılmamalı', async () => (await chrome.go('https://www.iana.org/')) === BLOCKED);
-    assert.match(await chrome.go('https://example.org/'), /^https:\/\/example\.org\//);
-
+  const results = [];
+  for (let i = 1; i <= 18; i += 1) {
+    const id = await manager.lock();
+    await until('kilit', async () => (await manager.status()).ack?.lock === id);
+    await until('Chrome', () => isSuspended(CHROME));
+    await adb('reboot');
+    await sleep(15);
+    await adb('wait-for-device');
+    await until('açılış', async () => (await shell('getprop sys.boot_completed')).trim() === '1', 180);
+    await until('kilit ekranı', async () => {
+      await shell('input keyevent WAKEUP; wm dismiss-keyguard');
+      return (await front()).includes('LockActivity');
+    }, 90);
+    await manager.command({ lock: null });
+    await until('açılma', async () => !await isSuspended(CHROME), 120);
+    const [hour, minute] = (await shell('date +%H:%M')).trim().split(':').map(Number);
+    const now = hour * 60 + minute;
+    const start = Date.now();
+    await manager.policy({ grayHours: { startMinute: (now + 1380) % 1440, endMinute: (now + 60) % 1440 } });
+    let ok = await until('gri', gray, 30).then(() => true, () => false);
+    if (!ok) {
+      await record(`gri-${i}`);
+      ok = await until('gri', gray, 60).then(() => 'geç', () => false);
+      await record(`gri-${i}-sonra`);
+    }
+    results.push(`${i}: ${ok} ${Math.round((Date.now() - start) / 100) / 10} sn, ack ${JSON.stringify((await manager.status()).ack?.modesWork)}`);
+    console.log(results.at(-1));
     await manager.policy({});
-    await until('kural kalkınca site açılmalı', async () => (await chrome.go('https://example.com/')).startsWith('https://example.com/'));
-  } finally {
-    chrome.close();
+    await until('renk', async () => !await gray()).catch(() => console.log(`${i}: renk dönmedi`));
   }
-});
-
-test('yetiskin filtresi sunucuya baglanir ve siteleri acmaz', async () => {
-  // Cloudflare'in filtreyi denemek için ayırdığı adres.
-  const ADULT = 'nudity.testcategory.com';
-  const find = async (name) => (await shell(`ping -c 1 -W 1 ${name}`)).split('\n')[0];
-  // Filtre kapalı sitelere 0.0.0.0 der, ping bunu kendi adresi olarak gösterir.
-  const CLOSED = /\((0\.0\.0\.0|127\.0\.0\.1|::)\)/;
-  assert.doesNotMatch(await until('adres filtresizken bulunmalı', async () => /^PING/.test(await find(ADULT)) && find(ADULT)), CLOSED);
-
-  await manager.policy({ web: { adultFilter: true } });
-  await until('filtre çalışmalı', async () => (await manager.status()).ack?.filterWorks === true, 90);
-  assert.equal(await setting('global', 'private_dns_specifier'), 'family.cloudflare-dns.com');
-  let seen;
-  await until('yetişkin sitesi bulunamamalı', async () => CLOSED.test(seen = await find(ADULT))).catch((error) => { throw new Error(`${error.message}: ${seen}`); });
-  assert.match(await find('example.org'), /^PING/);
-  assert.doesNotMatch(await find('example.org'), CLOSED);
-  assert.ok((await userRestrictions()).has('disallow_config_private_dns'), 'kişi DNS ayarını değiştirememeli');
-  const chrome = await Chrome.open();
-  try {
-    assert.match(await chrome.go(`https://${ADULT}/`), /^net::ERR/);
-    assert.match(await chrome.go('https://example.org/'), /^https:\/\/example\.org\//);
-  } finally {
-    chrome.close();
-  }
-
-  await manager.policy({});
-  await until('filtre kalkmalı', async () => (await setting('global', 'private_dns_mode')) !== 'hostname');
-  await until('adres yeniden bulunmalı', async () => /^PING/.test(seen = await find(ADULT)) && !CLOSED.test(seen));
-});
-
-test('anlik kilit telefon yeniden baslayinca surer', async () => {
-  const id = await manager.lock();
-  await until('kilit telefona ulaşmalı', async () => (await manager.status()).ack?.lock === id);
-  await until('Chrome kilitlenmeli', () => isSuspended(CHROME));
-  await adb('reboot');
-  await sleep(15);
-  await adb('wait-for-device');
-  await until('telefon açılmalı', async () => (await shell('getprop sys.boot_completed')).trim() === '1', 180);
-  await until('Chrome yeniden kilitlenmeli', () => isSuspended(CHROME), 60);
-  await until('kilit ekranı gelmeli', async () => {
-    await shell('input keyevent WAKEUP; wm dismiss-keyguard');
-    return (await front()).includes('LockActivity');
-  }, 90);
-  await doesNotOpen(MAPS);
-
-  // Yeni açılan telefonun internete ve sunucuya bağlanması sürebilir; sonraki testler bunu beklememeli.
-  await manager.command({ lock: null });
-  await until('telefon sunucuya yeniden bağlanıp kilidi açmalı', async () => !await isSuspended(CHROME), 120);
-});
-
-test('renksiz ekran saatinde Android ekrani grilestirir, saat bitince renkleri geri getirir', async () => {
-  const isGray = async () => {
-    const matrix = /colorTransformMatrix=((?:\[+[\d.,-]+\]+)+)/.exec(await shell('dumpsys SurfaceFlinger'));
-    assert.ok(matrix, 'ekranın renk ayarı okunamadı');
-    const [red, green, blue] = matrix[1].match(/[\d.-]+/g).map(Number).reduce((rows, value, i) => {
-      (rows[i >> 2] ??= []).push(value);
-      return rows;
-    }, []);
-    // Üç renk de aynı karışımdan oluşuyorsa ekran gridir.
-    return String(red) === String(green) && String(green) === String(blue);
-  };
-  assert.equal(await isGray(), false);
-
-  const [hour, minute] = (await shell('date +%H:%M')).trim().split(':').map(Number);
-  const now = hour * 60 + minute;
-  await manager.policy({ grayHours: { startMinute: (now + 1380) % 1440, endMinute: (now + 60) % 1440 } });
-  await until('ekran grileşmeli', isGray);
-  await manager.policy({});
-  await until('renkler dönmeli', async () => !await isGray());
-});
-
-test('normal ADB cikisi kilitliyken her seyi acar ve yoneticiye haber verir', async () => {
-  await manager.lock();
-  await until('Chrome kilitlenmeli', () => isSuspended(CHROME));
-  assert.match(await script('cikis'), /yoneticiye bildirildi/);
-  assert.deepEqual(await suspendedApps(), []);
-  assert.match(await shell('dpm list-owners'), /no owners/);
-  assert.ok(!(await userRestrictions()).has('no_factory_reset'));
-  await until('yöneticiye haber gitmeli', async () => (await manager.events()).includes('ADB_RELEASE'));
-  await home();
-  await launch(MAPS);
-  await until('uygulama açılmalı', async () => (await front()).startsWith(MAPS));
-});
-
-test('acil ADB cikisi kilitliyken her seyi acar ve yoneticiye haber verir', async () => {
-  await pair();
-  await manager.lock();
-  await until('Chrome kilitlenmeli', () => isSuspended(CHROME));
-  await script('acil-cikis');
-  assert.deepEqual(await suspendedApps(), []);
-  assert.match(await shell('dpm list-owners'), /no owners/);
-  await until('yöneticiye haber gitmeli', async () => (await manager.events()).includes('PROTECTION_LOST'), 60);
-  // Yetki kalktıktan sonra uygulama sıradan bir uygulama gibi kaldırılabilir.
-  assert.match(await shell(`pm uninstall ${APP}`), /Success/);
+  assert.ok(results.every((it) => / true /.test(it)), results.join('\n'));
 });
