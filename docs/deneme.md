@@ -26,7 +26,9 @@ Android 12 veya üstü iki telefon gerekir: **A** çocuğun, **B** ebeveynin. Ya
 | 9 | B'de konumu aç, A'da izni ver, dışarıda biraz yürü | B'de yer ve rota görünür. |
 | 10 | A'da erişilebilirlik iznini kapat | B'ye haber gelir. |
 | 11 | B'de kurallarda **Ayarları ve uygulama silmeyi kilitle**'yi aç, A'da ayarlardan uygulamayı silmeyi dene | Ayarlar açılmaz. |
-| 12 | B'de **Denetimi bitir** | A'da her şey açılır, uygulama silinebilir. |
+| 12 | A'da Android 15 veya üstü varsa: B'de renksiz ekran saatini şu anı kapsayacak biçimde ayarla, A'da istenen izni ver | A'nın ekranı siyah-beyaz olur. Emülatör bunu gösteremediği için ilk kez burada görülür. |
+| 13 | B'de fotoğraflı bir görev ekle, A'da **Süre kazan**'dan fotoğraf çekip gönder, B'de onayla | Fotoğraf B'de düzgün görünür, kazanılan süre A'da açılır. |
+| 14 | B'de **Denetimi bitir** | A'da her şey açılır, uygulama silinebilir. |
 
 Bir madde tutmazsa numarasını, telefonun modelini ve ekran görüntüsünü yaz.
 
