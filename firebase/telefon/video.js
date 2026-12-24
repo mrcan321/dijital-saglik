@@ -72,7 +72,7 @@ async function touch(phone, match, { before = 0.7, after = 1 } = {}) {
 
 async function write(phone, label, text) {
   await touch(phone, label);
-  await shell(`input keyevent KEYCODE_MOVE_END; input keyevent ${Array(40).fill('KEYCODE_DEL').join(' ')}; input text '${text}'; input keyevent ESCAPE`);
+  await shell(`input keyevent KEYCODE_MOVE_END; input keyevent ${Array(40).fill('KEYCODE_DEL').join(' ')}; input text '${text}'`);
   await sleep(1);
 }
 
@@ -110,6 +110,8 @@ async function prepare(phone) {
   await shell(`pm uninstall ${APP}`);
   await adb('install', APK);
   await shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS; cmd deviceidle whitelist +${APP}`);
+  // Klavye düğmelerin üstünü örtmesin; yazı ADB'den gelir.
+  await shell('pm disable-user --user 0 com.google.android.inputmethod.latin');
   // Chrome'un ilk açılış soruları olmasın.
   await shell('echo "chrome --disable-fre --no-first-run --no-default-browser-check" > /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome');
 }
@@ -125,7 +127,7 @@ async function accessibility() {
     await launch(APP);
     await sleep(3);
     await touch(CHILD, 'İzni aç');
-    say('Prominent disclosure, shown before the permission is requested:\n\n"What is this permission for?\n\nDijital Sağlık uses Android\'s accessibility service only for this: to show the lock screen instead of an app whose time is up or that the parent has closed.\n\n• It sees which app is opened.\n• It cannot read the text on the screen, what you type or your passwords.\n• What it sees through this permission does not leave the phone."');
+    say('Prominent disclosure, shown before the permission is requested. In English:\n\n"What is this permission for?\n\nDijital Sağlık uses Android\'s accessibility service only for this: to show the lock screen instead of an app whose time is up or that the parent has closed.\n\n• It sees which app is opened.\n• It cannot read the text on the screen, what you type or your passwords.\n• What it sees through this permission does not leave the phone."');
     await sleep(11);
     say('The user agrees by tapping "Kabul ediyorum" (I agree).');
     await touch(CHILD, 'Kabul ediyorum', { before: 2 });
@@ -191,7 +193,7 @@ async function location() {
     await touch(PARENT, 'Konumu aç', { before: 2, after: 3 });
     on(CHILD);
     await find('Konum izni gerekli');
-    say('Prominent disclosure on the child\'s phone, before the permission is requested:\n\n"Dijital Sağlık collects location data even when the app is closed or not in use. This lets your parent see your last location and your 7-day route, set rules for places such as school, and find you in an emergency.\n\nYour location is not shared with anyone else."');
+    say('Prominent disclosure on the child\'s phone, before the permission is requested. In English:\n\n"Dijital Sağlık collects location data even when the app is closed or not in use. This lets your parent see your last location and your 7-day route, set rules for places such as school, and find you in an emergency.\n\nYour location is not shared with anyone else."');
     await sleep(8);
     await touch(CHILD, 'Kabul ediyorum');
     say('The permission is given in two steps:\nfirst "While using the app",\nthen "Allow all the time".');
