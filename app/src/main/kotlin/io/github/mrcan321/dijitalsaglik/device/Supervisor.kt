@@ -477,6 +477,7 @@ class Supervisor(private val app: App) {
 
         checkUsageAccess()
         checkLockAccess()
+        checkProfiles()
         val tracker = app.usage.sync(day.start.toEpochMilli(), nowMillis, app.catalog.homePackages)
         val usage = remember(tracker.intervals(day.start.toEpochMilli(), nowMillis), day.start.toEpochMilli(), nowMillis)
 
@@ -682,6 +683,7 @@ class Supervisor(private val app: App) {
             modesWork = if (state.policy.usesModes) app.protection.modes.hasAccess else null,
             lockWorks = app.protection.lockWorks, locationWorks = if (state.sharesLocation) app.protection.locationWorks else null,
             clockWorks = if (app.protection.readClock() == null) null else state.clock.isTrusted,
+            otherProfile = app.protection.hasOtherProfile,
         )
         if (ack != sentAck) {
             sentAck = ack
@@ -750,6 +752,15 @@ class Supervisor(private val app: App) {
             lastUpload = 0
         }
         return clock.isTrusted
+    }
+
+    private fun checkProfiles() {
+        val now = app.protection.hasOtherProfile ?: return
+        if (now == app.store.value.otherProfile) return
+        app.store.update { it.copy(otherProfile = now) }
+        if (!now) return
+        app.scope.launch { runCatching { app.cloud.reportEvent(EventType.OTHER_PROFILE) } }
+        app.notifier.info("alan", "Telefonda ikinci bir alan var", "Gizli Alan, iş profili veya kopya uygulama. Yöneticin bunu görüyor.")
     }
 
     private fun checkLockAccess() {

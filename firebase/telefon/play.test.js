@@ -256,6 +256,35 @@ test('konum izni acilinca ilk konum yoneticiye hemen gider, konum kapaninca habe
   await until('konum kapatılınca sunucudan silinmeli', async () => await manager.location() === undefined, 60);
 });
 
+test('gizli alan acilinca ve misafir kullaniciya gecilince yoneticinin haberi olur', async () => {
+  const createUser = async (options) => {
+    const text = await shell(`pm create-user ${options}`);
+    return /created user id (\d+)/.exec(text)?.[1] ?? assert.fail(text);
+  };
+  // Gizli Alan Android 15'te geldi; öncekilerde iş profili denenir.
+  const type = Number(await shell('getprop ro.build.version.sdk')) >= 35 ? '--user-type android.os.usertype.profile.PRIVATE' : '--managed';
+  await until('başta tek alan olmalı', async () => (await manager.status()).ack?.otherProfile === false, 60);
+  const profile = await createUser(`--profileOf 0 ${type} Alan`);
+  try {
+    await until('yönetici ikinci alanı görmeli', async () => (await manager.status()).ack?.otherProfile === true, 60);
+    await until('yöneticiye haber gitmeli', async () => (await manager.events()).includes('OTHER_PROFILE'), 60);
+  } finally {
+    await shell(`pm remove-user ${profile}`);
+  }
+  await until('yönetici alanın kalktığını görmeli', async () => (await manager.status()).ack?.otherProfile === false, 60);
+
+  const guest = await createUser('--guest Misafir');
+  try {
+    await shell(`am switch-user ${guest}`);
+    await until('kullanıcı değişimi haber verilmeli', async () => (await manager.events()).includes('USER_SWITCHED'), 90);
+  } finally {
+    await shell('am switch-user 0');
+    await until('asıl kullanıcıya dönülmeli', async () => (await shell('am get-current-user')).trim() === '0', 60);
+    await shell(`pm remove-user ${guest}`);
+  }
+  await opens(CHROME);
+});
+
 test('denetim bitince her sey acilir ve izin birakilir', async () => {
   await manager.release();
   await until('denetim bitmeli', async () => (await manager.status()).protection === 'released', 60);

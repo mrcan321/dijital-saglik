@@ -33,6 +33,8 @@ Aynı projeden çıkan ayrı bir uygulama. Aile sürümü ([README](../README.md
 |---|---|
 | Erişilebilirlik veya kullanım iznini kapatmak | Kurallar uygulanamaz, ebeveyne haber gider. "Ayar kilidi" açıksa ayarlar da kapalıdır. |
 | Telefonun saatini değiştirmek | Tarih, saat veya saat dilimi elle ayarlanınca uygulamalar kapanır, ebeveyne haber gider. Otomatik saat açılınca, gerekirse internetten doğrulanınca açılırlar. SIM kart takılamayan tablette saat dilimi denetlenmez. |
+| Gizli Alan, iş profili veya kopya uygulama açmak | Oradaki süre sayılmaz, yeni uygulama onay beklemez. Ebeveyn hemen haber alır. "Ayar kilidi" açıkken ayarlardan açılamaz. |
+| Misafir gibi başka bir kullanıcıya geçmek | Orada kural işlemez. Her geçişte ebeveyne haber gider. |
 | Uygulamayı kaldırmak, zorla durdurmak veya verisini silmek | Koruma biter, telefondan haber kesilir ve ebeveyn seçtiği süre sonunda uyarılır. "Ayar kilidi" açıkken ayarlardan ve ana ekrandan kaldırma kapalıdır; Play Store'un kendi kaldırma düğmesi açık kalır. |
 | Güvenli modda açmak, telefonu sıfırlamak | Uygulama çalışmaz, telefondan haber kesilir. |
 | Küçük pencere (resim içinde resim) ve arka planda ses | Video uygulaması zaten küçük penceredeyse kilit onu kapatamaz. |

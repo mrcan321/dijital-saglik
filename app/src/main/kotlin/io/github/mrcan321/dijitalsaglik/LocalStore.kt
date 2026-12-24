@@ -95,6 +95,8 @@ data class LocalState(
     val battery: BatteryWatch = BatteryWatch(),
     /** Play sürümünde telefonun saatine güvenilebilir mi? */
     val clock: ClockWatch = ClockWatch(),
+    /** Telefonda ikinci bir alan olduğu yöneticiye bildirildi. */
+    val otherProfile: Boolean = false,
     /** Son bilinen SIM kartlar. `null`: henüz okunmadı. */
     val sims: Set<String>? = null,
 

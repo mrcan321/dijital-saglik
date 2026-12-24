@@ -63,6 +63,12 @@ class Safety(private val app: App) {
         app.scope.launch { runCatching { app.cloud.reportEvent(EventType.SHUTDOWN) } }
     }
 
+    /** Kurallar yalnızca uygulamanın kurulu olduğu kullanıcıda işler. */
+    fun onUserSwitched() {
+        if (!app.store.value.isSupervised) return
+        app.scope.launch { runCatching { app.cloud.reportEvent(EventType.USER_SWITCHED) } }
+    }
+
     // --- Acil durum ---
 
     fun startSos() {

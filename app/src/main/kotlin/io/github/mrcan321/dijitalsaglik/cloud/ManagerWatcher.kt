@@ -173,6 +173,10 @@ class ManagerWatcher(private val app: App) {
                 "${device.name}: erişilebilirlik izni kapatıldı" to "Kurallar uygulanamıyor. İzin telefonda Dijital Sağlık uygulamasından yeniden açılabilir."
             EventType.CLOCK_CHANGED ->
                 "${device.name}: telefonun saati elle ayarlandı" to "Süre ve saat kuralları şaşmasın diye, otomatik saat açılana kadar uygulamalar kapalı."
+            EventType.OTHER_PROFILE ->
+                "${device.name}: telefonda ikinci bir alan açıldı" to "Gizli Alan, iş profili veya kopya uygulama olabilir. Oradaki uygulamaların süresi sayılmaz."
+            EventType.USER_SWITCHED ->
+                "${device.name}: başka kullanıcıya geçildi" to "${dateTime(event.atMillis)}. Telefon misafir veya başka bir kullanıcıdayken kurallar işlemez."
             EventType.CODE_USED -> "${device.name}: açma kodu kullanıldı" to event.detail
             EventType.BATTERY_LOW ->
                 "${device.name}: pili bitmek üzere" to "${dateTime(event.atMillis)}: ${event.detail}. Kapanırsa kuralları ve konumu göremezsin."

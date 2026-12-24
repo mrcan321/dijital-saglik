@@ -284,6 +284,9 @@ fun LazyListScope.controlTab(
     if (device.ack.clockWorks == false) {
         item { Note("Telefonun saati elle ayarlanmış. Otomatik saat açılıp doğrulanana kadar uygulamalar kapalı, kullanım özeti de güncellenmez.") }
     }
+    if (device.ack.otherProfile == true) {
+        item { Note("Telefonda ikinci bir alan var: Gizli Alan, iş profili veya kopya uygulama. Oradaki uygulamaların süresi sayılmaz, yeni yüklenenler onay beklemez. Telefon ayarlarından kaldırabilir, yeniden açılmaması için kurallardaki ayar kilidini kullanabilirsin.") }
+    }
     if (device.ack.locationWorks == false) {
         item { Note("Konum alınamıyor: telefonda konum izni verilmemiş veya konum kapatılmış.") }
     }

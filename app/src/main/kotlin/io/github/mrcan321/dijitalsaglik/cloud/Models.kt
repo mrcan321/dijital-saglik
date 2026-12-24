@@ -100,6 +100,8 @@ data class Ack(
     val locationWorks: Boolean? = null,
     /** Play sürümünde telefonun saati kendiliğinden ayarlanıyor mu? `null`: kişi saati zaten değiştiremez. */
     val clockWorks: Boolean? = null,
+    /** Play sürümünde Gizli Alan gibi, kuralların işlemediği ikinci bir alan var mı? `null`: olamaz. */
+    val otherProfile: Boolean? = null,
 )
 
 data class Message(val id: String, val fromManager: Boolean, val text: String, val atMillis: Long)
@@ -122,6 +124,12 @@ enum class EventType {
 
     /** Play sürümünde telefonun saati elle ayarlandı, uygulamalar kapandı. */
     CLOCK_CHANGED,
+
+    /** Play sürümünde telefonda Gizli Alan, iş profili veya kopya uygulama açıldı. */
+    OTHER_PROFILE,
+
+    /** Telefonda başka bir kullanıcıya geçildi. */
+    USER_SWITCHED,
 
     /** İnternetsiz açma kodu kullanıldı. */
     CODE_USED,
@@ -159,7 +167,7 @@ internal fun DocumentSnapshot.toDevice() = DeviceDoc(
             (it["opened"] as? List<*>).orEmpty().mapTo(LinkedHashSet()) { id -> "$id" },
             it["sos"] as? String, (it["sosAtMillis"] as? Number)?.toLong(),
             it["internetCut"] as? String, it["filterWorks"] as? Boolean, it["modesWork"] as? Boolean,
-            it["lockWorks"] as? Boolean, it["locationWorks"] as? Boolean, it["clockWorks"] as? Boolean,
+            it["lockWorks"] as? Boolean, it["locationWorks"] as? Boolean, it["clockWorks"] as? Boolean, it["otherProfile"] as? Boolean,
         )
     },
     consent = getLong("consent")?.toInt() ?: 0,
@@ -179,7 +187,7 @@ internal fun Any?.toPowers(): Set<Power> =
 internal fun Ack.toMap() = mapOf(
     "lock" to lock, "ring" to ring, "ringStopped" to ringStopped, "opened" to opened.toList(), "sos" to sos, "sosAtMillis" to sosAtMillis,
     "internetCut" to internetCut, "filterWorks" to filterWorks, "modesWork" to modesWork,
-    "lockWorks" to lockWorks, "locationWorks" to locationWorks, "clockWorks" to clockWorks,
+    "lockWorks" to lockWorks, "locationWorks" to locationWorks, "clockWorks" to clockWorks, "otherProfile" to otherProfile,
 )
 
 /** @param jpeg silinmiş veya hiç gelmemişse `null` */

@@ -13,6 +13,8 @@
     <!-- Bildirim sessizliği ve renksiz ekran -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Gizli Alan'ın açıldığını ebeveyne haber vermek için; içindekiler görülmez. -->
+    <uses-permission android:name="android.permission.ACCESS_HIDDEN_PROFILES" />
     <!-- Google bunu az sayıda uygulamaya bırakıyor; kişi izni pil ayarları listesinden verir. -->
     <uses-permission
         android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"

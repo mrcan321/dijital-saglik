@@ -25,6 +25,9 @@ interface Protection {
     /** Saatin o anki hali. `null`: kişi saati değiştiremez, izlemeye gerek yok. */
     fun readClock(): ClockReading?
 
+    /** Telefonda kuralların işlemediği ikinci bir alan var mı? `null`: kişi böyle bir alan açamaz. */
+    val hasOtherProfile: Boolean?
+
     /** Bildirim sessizliği ve renksiz ekran. */
     val modes: QuietModes
 

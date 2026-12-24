@@ -30,6 +30,7 @@ class OwnerProtection(private val app: App) : Protection {
     override val lockWorks: Boolean? get() = null
     override val locationWorks: Boolean? get() = null
     override fun readClock(): ClockReading? = null
+    override val hasOtherProfile: Boolean? get() = null
     override val modes: QuietModes get() = owner.modes
     override val internetCut: Boolean get() = web.internetCut
     override val filterWorks: Boolean? get() = web.filterWorks

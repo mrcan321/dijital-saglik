@@ -6,6 +6,7 @@ import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.SystemClock
+import android.os.UserManager
 import android.provider.Settings
 import io.github.mrcan321.dijitalsaglik.App
 import io.github.mrcan321.dijitalsaglik.core.AppEntry
@@ -48,6 +49,9 @@ class PlayProtection(private val app: App) : Protection {
             zone = TimeZone.getDefault().id,
         )
     }
+
+    /** Gizli Alan, iş profili veya kopya uygulama. Oradaki kullanım bu uygulamaya görünmez. */
+    override val hasOtherProfile: Boolean get() = app.getSystemService(UserManager::class.java).userProfiles.size > 1
 
     override val internetCut: Boolean get() = false
     override val filterWorks: Boolean? get() = null

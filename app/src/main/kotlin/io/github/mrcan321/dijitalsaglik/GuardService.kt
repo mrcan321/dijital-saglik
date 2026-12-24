@@ -31,6 +31,7 @@ class GuardService : Service() {
         override fun onReceive(context: Context, intent: Intent) = when (intent.action) {
             Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> supervisor.onUserPresent()
             Intent.ACTION_SHUTDOWN -> supervisor.safety.onShutdown()
+            Intent.ACTION_USER_BACKGROUND -> supervisor.safety.onUserSwitched()
             ACTION_SIM_STATE_CHANGED -> supervisor.safety.onSimChanged()
             else -> supervisor.wake()
         }
@@ -69,6 +70,7 @@ class GuardService : Service() {
                 addAction(Intent.ACTION_TIMEZONE_CHANGED)
                 addAction(Intent.ACTION_TIME_CHANGED)
                 addAction(Intent.ACTION_SHUTDOWN)
+                addAction(Intent.ACTION_USER_BACKGROUND)
                 addAction(ACTION_SIM_STATE_CHANGED)
             },
         )
