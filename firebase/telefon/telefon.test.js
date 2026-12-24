@@ -107,7 +107,26 @@ test('gri ekran tekrari', async () => {
     return [0, 1, 2, 3].every((c) => m[c] === m[4 + c] && m[c] === m[8 + c]);
   };
   const results = [];
-  for (let i = 1; i <= 18; i += 1) {
+  const toggle = async (name) => {
+    const [hour, minute] = (await shell('date +%H:%M')).trim().split(':').map(Number);
+    const now = hour * 60 + minute;
+    for (const [on, rules] of [[true, { grayHours: { startMinute: (now + 1380) % 1440, endMinute: (now + 60) % 1440 } }], [false, {}]]) {
+      const start = Date.now();
+      await manager.policy(rules);
+      let ok = await until('gri', async () => await gray() === on, 30).then(() => true, () => false);
+      if (!ok) {
+        await record(`gri-${name}-${on}`);
+        ok = await until('gri', async () => await gray() === on, 60).then(() => 'geç', () => 'hiç');
+        await record(`gri-${name}-${on}-sonra`);
+      }
+      results.push(`${name} ${on}: ${ok} ${Math.round((Date.now() - start) / 100) / 10} sn`);
+      if (ok !== true || Date.now() - start > 6000) console.log(results.at(-1), JSON.stringify((await manager.status()).ack));
+    }
+  };
+  for (let i = 1; i <= 9; i += 1) {
+    await manager.policy({ web: { adultFilter: true } });
+    await sleep(3);
+    await manager.policy({});
     const id = await manager.lock();
     await until('kilit', async () => (await manager.status()).ack?.lock === id);
     await until('Chrome', () => isSuspended(CHROME));
@@ -115,26 +134,16 @@ test('gri ekran tekrari', async () => {
     await sleep(15);
     await adb('wait-for-device');
     await until('açılış', async () => (await shell('getprop sys.boot_completed')).trim() === '1', 180);
+    await until('Chrome', () => isSuspended(CHROME), 60);
     await until('kilit ekranı', async () => {
       await shell('input keyevent WAKEUP; wm dismiss-keyguard');
       return (await front()).includes('LockActivity');
     }, 90);
+    await doesNotOpen(MAPS);
     await manager.command({ lock: null });
     await until('açılma', async () => !await isSuspended(CHROME), 120);
-    const [hour, minute] = (await shell('date +%H:%M')).trim().split(':').map(Number);
-    const now = hour * 60 + minute;
-    const start = Date.now();
-    await manager.policy({ grayHours: { startMinute: (now + 1380) % 1440, endMinute: (now + 60) % 1440 } });
-    let ok = await until('gri', gray, 30).then(() => true, () => false);
-    if (!ok) {
-      await record(`gri-${i}`);
-      ok = await until('gri', gray, 60).then(() => 'geç', () => false);
-      await record(`gri-${i}-sonra`);
-    }
-    results.push(`${i}: ${ok} ${Math.round((Date.now() - start) / 100) / 10} sn, ack ${JSON.stringify((await manager.status()).ack?.modesWork)}`);
-    console.log(results.at(-1));
-    await manager.policy({});
-    await until('renk', async () => !await gray()).catch(() => console.log(`${i}: renk dönmedi`));
+    for (let k = 1; k <= 14; k += 1) await toggle(`${i}.${k}`);
+    console.log(`${i}. tur bitti, en yavaş ${Math.max(...results.map((it) => Number(/ ([\d.]+) sn/.exec(it)[1])))} sn`);
   }
-  assert.ok(results.every((it) => / true /.test(it)), results.join('\n'));
+  assert.ok(results.every((it) => /: true /.test(it)), results.join('\n'));
 });

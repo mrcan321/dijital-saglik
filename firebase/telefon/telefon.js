@@ -171,7 +171,9 @@ export async function record(name, target = APP) {
   writeFileSync(`${OUTPUT}${name}.png`, stdout);
   const labels = await screen().then((items) => items.map((it) => it.label).join(' | '), (e) => `ekran okunamadı: ${e.message}`);
   const app = await shell(`P=$(pidof ${target}); echo "süreç: $P"; [ -n "$P" ] && logcat -d --pid=$(echo $P | cut -d' ' -f1) | tail -80; dumpsys gfxinfo ${target} | grep -E "Total frames|Pipeline|Janky frames:"`);
-  writeFileSync(`${OUTPUT}${name}.txt`, `ekran: ${labels}\n${app}\n` + await shell('dumpsys activity activities | grep -E "Resumed|Hist"; dumpsys notification --noredact | grep -A2 "NotificationRecord("; logcat -d -s DijitalSaglik ActivityTaskManager AndroidRuntime:E | tail -200; logcat -d -t 1500; dumpsys color_display; dumpsys notification | sed -n "/Zen Mode:/,/Condition providers:/p"'));
+  writeFileSync(`${OUTPUT}${name}.txt`, `ekran: ${labels}\n${app}\n` + await shell('dumpsys activity activities | grep -E "Resumed|Hist"; dumpsys notification --noredact | grep -A2 "NotificationRecord("; logcat -d -s DijitalSaglik ActivityTaskManager AndroidRuntime:E | tail -200; logcat -d -t 1500; dumpsys color_display; dumpsys notification | sed -n "/Zen Mode:/,/Condition providers:/p"')
+    // Telefonun bildiği kurallar: sunucudan gelmemiş mi, gelip uygulanmamış mı?
+    + await shell(`run-as ${target} cat files/durum.json`));
 }
 
 // --- Chrome ---
