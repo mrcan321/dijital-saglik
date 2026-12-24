@@ -516,8 +516,10 @@ fun EarnTaskScreen(app: App, nav: Navigator, ruleId: String) {
     val rule = remember(ruleId) { app.store.value.policy.earn.rule(ruleId) }
     val context = LocalContext.current
     val evaluation by app.supervisor.evaluation.collectAsStateWithLifecycle()
-    var allowed by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+    val allowed by rememberLive { context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED }
+    // Ekran açılınca bir kez kendiliğinden sorulur; ayarlar yalnızca düğmeye basılınca açılır.
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val askAgain = rememberPermissionButton(Manifest.permission.CAMERA)
     var photo by remember { mutableStateOf<Bitmap?>(null) }
     var note by rememberSaveable { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
@@ -555,7 +557,7 @@ fun EarnTaskScreen(app: App, nav: Navigator, ruleId: String) {
                 allowed -> Section { CameraBox { photo = it } }
                 else -> Section {
                     Text("Fotoğraf çekmek için kamera izni gerekiyor. Uygulama yalnızca sen bu ekrandayken ve düğmeye basınca fotoğraf çeker.")
-                    Button(onClick = { ask.launch(Manifest.permission.CAMERA) }) { Text("İzin ver") }
+                    Button(onClick = askAgain) { Text("İzin ver") }
                 }
             }
         }

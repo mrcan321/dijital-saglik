@@ -245,7 +245,7 @@ Her gönderimde GitHub Actions'da çalışan birim testleri: kural motoru (`core
 - Sessiz saat kilidinde Android'in "Rahatsız Etme" durumuna geçmesi, saat bitince çıkması
 - Kilitliyken normal ve acil ADB çıkışı, yöneticiye giden haber, sonrasında uygulamanın kaldırılabilmesi
 
-Aynı işin ikinci bölümü Play sürümünü Android 12 ve 16'da sınar (`play.test.js`): rol seçimi, izin adımları ve eşleşme; toplam süre, uygulama süresi, uygulamaya özel saat, açma hakkı, zorunlu mola ve anlık kilit; yeni uygulama onayı; yer kuralı; fotoğraflı görev; telefonu çaldırma ve acil çağrı; mesajlaşma ve güvenlik hatırlatması; ayar kilidi ve internetsiz açma kodu; izin, saat, konum ve misafir kullanıcı kaçışları; renksiz ekran ve bildirim sessizliği; denetimi bitirme ve kayıtları silme.
+Aynı işin ikinci bölümü Play sürümünü Android 12 ve 16'da sınar (`play.test.js`): rol seçimi, izin adımları ve eşleşme; toplam süre, uygulama süresi, grup sınırı, uygulamaya özel saat, saat kilidi, açma hakkı, zorunlu mola, anlık kilit ve şimdilik kapatma; süre bitmeden uyarı, ek süre ve bonus süre; yeni uygulama onayı; yer kuralı; soru çözerek ve fotoğraflı görevle süre kazanma; iki kez reddedilen izin; telefonu çaldırma ve acil çağrı; mesajlaşma ve güvenlik hatırlatması; ayar kilidi ve internetsiz açma kodu; izin, saat, konum ve misafir kullanıcı kaçışları; renksiz ekran ve bildirim sessizliği; denetimi bitirme ve kayıtları silme.
 
 **Elle**, Android 15 emülatöründe, yerel Firebase emülatörüyle:
 

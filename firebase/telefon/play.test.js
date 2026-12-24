@@ -17,6 +17,8 @@ const APK = process.env.PLAY_APK ?? new URL('../../app/build/outputs/apk/play/de
 const NEW_APP = 'com.ornek.yeni';
 /** Açma hakkı sayılan uygulama; önceki testlerde hiç açılmamış olmalı. */
 const GAME = 'com.ornek.oyun';
+/** Süre kazanılan ve süre verilen uygulama; verilen süre gün boyu kaldığı için başka testte kullanılmaz. */
+const PUZZLE = 'com.ornek.bulmaca';
 const MAPS = 'com.google.android.apps.maps';
 const CHROME = 'com.android.chrome';
 const SETTINGS = 'com.android.settings';
@@ -30,7 +32,7 @@ before(async () => {
   manager = await Manager.signIn();
   await shell('settings put global auto_time 1; settings put global auto_time_zone 1');
   await shell('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; svc power stayon true; locksettings set-disabled true');
-  await shell(`pm uninstall ${APP}; pm uninstall ${NEW_APP}; pm uninstall ${GAME}`);
+  await shell(`pm uninstall ${APP}; pm uninstall ${NEW_APP}; pm uninstall ${GAME}; pm uninstall ${PUZZLE}`);
   dialer = await handlerOf('android.intent.action.DIAL -d tel:123');
   messages = await handlerOf('android.intent.action.SENDTO -d smsto:123');
 });
@@ -38,7 +40,7 @@ after(() => manager.close());
 afterEach(async (context) => {
   if (context.passed) return;
   await record(`play-${context.name.replace(/\W+/g, '-')}`, APP).catch(() => {});
-  if (manager.device) await Promise.allSettled([manager.command({ lock: null }), manager.policy({})]);
+  if (manager.device) await Promise.allSettled([manager.command({ lock: null, blocks: '[]' }), manager.policy({})]);
 });
 
 /** Yazıyı alana yazar. Yavaş telefonda ilk harf, alan daha odaklanmadan gidip kaybolabilir; o zaman silip yeniden yazar. */
@@ -51,6 +53,8 @@ const type = async (field, text) => {
     return false;
   });
 };
+/** Açılan izin sorusuna hayır der. */
+const refuse = () => until('izin sorusu çıkmalı', () => tap(/^(Don.t allow|Deny)$/).then(() => true));
 const lockShown = async () => (await front()).includes('.ui.LockActivity');
 const allowLock = (on) => shell(on
   ? `settings put secure enabled_accessibility_services ${SERVICE}; settings put secure accessibility_enabled 1`
@@ -106,9 +110,19 @@ test('rol secilir, izinler acilir ve telefon eslesir', async () => {
   await until('uygulama kendiliğinden geri gelmeli', async () => (await front()).startsWith(`${APP}/`));
   await until('kullanım erişimi istenmeli', async () => (await screen()).some((it) => it.label === 'Kullanım erişimi gerekli'));
   // Ekran, verilen izni uygulamadan çıkıp girmeden görmeli.
-  await shell(`appops set ${APP} GET_USAGE_STATS allow; pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
+  await shell(`appops set ${APP} GET_USAGE_STATS allow`);
   await sees('Yöneticinle eşleş');
   await pair();
+  if (await sdk() >= 33) {
+    // Android iki retten sonra izni bir daha sormaz; düğme o zaman ayarı açmalı.
+    await until('bildirim izni istenmeli', () => tap('Bildirimlere izin ver').then(() => true));
+    await refuse();
+    await until('izin yeniden istenmeli', () => tap('Bildirimlere izin ver').then(() => true));
+    await refuse();
+    await until('bildirim ayarı açılmalı', async () => (await front()).startsWith(SETTINGS));
+    await shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
+    await home();
+  }
   await until('kilitleme izni açık görünmeli', async () => (await manager.status()).ack?.lockWorks !== false);
 });
 
@@ -222,6 +236,71 @@ test('uygulama yalnizca saatinde ve hakki kadar acilir, kapaliyken dokunmak hakt
   }
 });
 
+test('saat kilidi, grup siniri ve simdilik kapatma uygulamayi kapatir, sebebi ekranda yazar', async () => {
+  await manager.policy({ windows: [{ id: 'ders', name: 'Ders', days: [1, 2, 3, 4, 5, 6, 7], ...await hoursAroundNow() }] });
+  await applied(CHROME, true);
+  await sees(/^Ders kilidi saat .* olunca biter\.$/);
+  await opens(dialer);
+  await manager.policy({ groups: [{ id: 'internet', name: 'İnternet', packages: [CHROME], limit: { minutes: Array(7).fill(0) } }] });
+  await applied(MAPS, false);
+  await isCovered(CHROME);
+  await sees('İnternet grubu bugün kapalı.');
+  await manager.policy({});
+  await applied(CHROME, false);
+  await manager.closeApps(CHROME);
+  await applied(CHROME, true);
+  await sees(/^Yöneticin şimdilik kapattı\./);
+  await opens(MAPS);
+  await manager.closeApps();
+  await applied(CHROME, false);
+});
+
+test('cocuk soru cozerek sure kazanir, bitmeden uyarilir, ek sure ve bonus da kilidi acar', async () => {
+  await manager.policy({
+    approvedApps: [PUZZLE],
+    appLimits: { [PUZZLE]: { minutes: Array(7).fill(0) } },
+    warnMinutes: [1],
+    earn: { rules: [{ id: 'mat', kind: 'MATH', name: 'Matematik', minutes: 2, target: { type: 'APP', id: PUZZLE } }] },
+  });
+  await adb('install', await emptyApp(PUZZLE, 'Bulmaca'));
+  try {
+    await applied(PUZZLE, true);
+    await sees('Süre kazan');
+    await tap('Süre kazan');
+    await sees('Matematik');
+    await tap('Soruları çöz');
+    for (let number = 1; number <= 10; number += 1) {
+      const [, a, sign, b] = await until(`${number}. soru görünmeli`, async () => {
+        const labels = (await screen()).map((it) => it.label);
+        return labels.includes(`Soru ${number} / 10`) && labels.map((it) => /^(\d+) ([+−]) (\d+)$/.exec(it)).find(Boolean);
+      });
+      await type('Cevabın', `${sign === '+' ? Number(a) + Number(b) : a - b}`);
+      await tap('Cevapla');
+      await sees('Doğru.');
+      await tap(number < 10 ? 'Sonraki soru' : 'Sonucu gör');
+    }
+    await sees('2 dk kazandın.');
+    await applied(PUZZLE, false);
+    await until('süre bitmeden uyarılmalı', async () => /Bulmaca: .* kaldı/.test(await shell('dumpsys notification --noredact')), 100);
+    await until('kazanılan süre bitince kapanmalı', lockShown, 100);
+
+    await tap('Ek süre iste');
+    await sees('Ne kadar?');
+    await scrollAndTap('Ödevim için');
+    await scrollAndTap('Gönder');
+    const request = await until('istek yöneticiye ulaşmalı', async () =>
+      (await manager.requests()).find((it) => it.kind === 'EXTRA_TIME' && it.status === 'PENDING'));
+    await manager.approve(request.id, { grantedMinutes: 1 });
+    await applied(PUZZLE, false);
+    await until('verilen süre bitince kapanmalı', lockShown, 100);
+    await manager.bonus(PUZZLE, 5);
+    await applied(PUZZLE, false);
+  } finally {
+    await manager.policy({});
+    await shell(`pm uninstall ${PUZZLE}`);
+  }
+});
+
 test('zorunlu molada arama acik kalir, mola kendiliginden biter', async () => {
   await manager.policy({ breaks: { afterMinutes: 1, minutes: 1 } });
   await home();
@@ -273,7 +352,7 @@ test('yazismayi yonetici acar, cocuk ilk yazisindan once guvenlik hatirlatmasini
   assert.ok(!shows(await scrollTo('Ödevim için'), 'Yöneticine yazacağın sebep'), 'serbest yazı alanı olmamalı');
   await tap('Ödevim için');
   await scrollAndTap('Gönder');
-  const request = await until('istek yöneticiye ulaşmalı', async () => (await manager.requests()).find((it) => it.kind === 'EXTRA_TIME'));
+  const request = await until('istek yöneticiye ulaşmalı', async () => (await manager.requests()).find((it) => it.kind === 'EXTRA_TIME' && it.status === 'PENDING'));
   assert.equal(request.reason, 'Ödevim için');
   await manager.deny(request.id);
   await sees('Ek süre iste');
@@ -450,6 +529,8 @@ test('gorevin fotografi yoneticiye gider, onaylaninca kazanilan sure islemeye ba
     await sees('Odanı topla');
     await tap('Yaptım, fotoğraf çek');
     // Kamera izni ancak burada istenir. Kilit sürerken de izin penceresi kapanmamalı.
+    await refuse();
+    await until('kamera izni yeniden istenebilmeli', () => tap('İzin ver').then(() => true));
     await until('kamera izni istenmeli', () => tap(/^While using the app$/i).then(() => true));
     await until('fotoğraf çekilmeli', async () => {
       const nodes = await screen();

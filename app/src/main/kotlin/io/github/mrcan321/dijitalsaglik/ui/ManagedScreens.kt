@@ -7,8 +7,6 @@ import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -259,14 +257,14 @@ internal fun DeliveryCard(withoutNotifications: String) {
         refresh()
         onPauseOrDispose {}
     }
-    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
+    val askPermission = rememberPermissionButton(Manifest.permission.POST_NOTIFICATIONS, ::refresh)
     if (notifications && battery) return
     Section("Bildirimler gecikebilir", highlight = true) {
         if (!notifications) {
             Text("Bildirim izni kapalı. $withoutNotifications")
             Button(onClick = {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    askPermission()
                 } else {
                     context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
                 }

@@ -575,8 +575,10 @@ fun reasonText(reason: BlockReason): String = when (reason) {
     is BlockReason.AppLimit ->
         if (reason.limitMinutes == 0) "Bugün kapalı." else "Bugünkü ${formatMinutes(reason.limitMinutes)} süresi doldu."
     is BlockReason.OpeningLimit -> if (reason.allowed == 0) "Bugün kapalı." else "Bugünkü ${reason.allowed} açma hakkı doldu."
-    is BlockReason.GroupLimit -> "${reason.name} grubunun bugünkü ${formatMinutes(reason.limitMinutes)} süresi doldu."
-    is BlockReason.TotalLimit -> "Bugünkü toplam ${formatMinutes(reason.limitMinutes)} ekran süresi doldu."
+    is BlockReason.GroupLimit ->
+        if (reason.limitMinutes == 0) "${reason.name} grubu bugün kapalı." else "${reason.name} grubunun bugünkü ${formatMinutes(reason.limitMinutes)} süresi doldu."
+    is BlockReason.TotalLimit ->
+        if (reason.limitMinutes == 0) "Bugün ekran süresi yok." else "Bugünkü toplam ${formatMinutes(reason.limitMinutes)} ekran süresi doldu."
     is BlockReason.AtPlace -> "${reason.name} bölgesinde kapalı."
     is BlockReason.Window -> "${reason.name} kilidi saat ${clock(reason.until)} olunca biter."
     is BlockReason.OutsideHours ->

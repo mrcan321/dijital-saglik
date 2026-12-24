@@ -121,6 +121,21 @@ export class Manager extends Peer {
     });
   }
 
+  /** İstenmeden verilen süre. */
+  bonus(packageName, minutes) {
+    return setDoc(doc(this.db, `devices/${this.device}/bonuses/bonus-${Date.now()}`), {
+      targetType: 'APP', targetId: packageName, label: packageName, minutes, note: '', by: 'Ayşe', at: serverTimestamp(),
+    });
+  }
+
+  /** "Şimdilik kapat". Boş liste hepsini açar. */
+  closeApps(...packages) {
+    const now = Date.now();
+    return this.command({
+      blocks: JSON.stringify(packages.map((id) => ({ id: `kapat-${now}-${id}`, target: { type: 'APP', id }, label: id, sentAtMillis: now }))),
+    });
+  }
+
   /** @returns görevin fotoğrafı, JPEG olarak */
   async photo(requestId) {
     return (await getDoc(doc(this.db, `devices/${this.device}/photos/${requestId}`))).data()?.jpeg.toUint8Array();
