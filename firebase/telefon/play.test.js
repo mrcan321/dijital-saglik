@@ -41,6 +41,16 @@ afterEach(async (context) => {
   if (manager.device) await Promise.allSettled([manager.command({ lock: null }), manager.policy({})]);
 });
 
+/** Yazıyı alana yazar. Yavaş telefonda ilk harf, alan daha odaklanmadan gidip kaybolabilir; o zaman silip yeniden yazar. */
+const type = async (field, text) => {
+  await tap(field);
+  await until(`"${text}" yazılmalı`, async () => {
+    await shell(`input text ${text}`);
+    if ((await screen()).some((it) => it.label === text)) return true;
+    await shell(`input keyevent MOVE_END; input keyevent ${Array(2 * text.length).fill('DEL').join(' ')}`);
+    return false;
+  });
+};
 const lockShown = async () => (await front()).includes('.ui.LockActivity');
 const allowLock = (on) => shell(on
   ? `settings put secure enabled_accessibility_services ${SERVICE}; settings put secure accessibility_enabled 1`
@@ -309,8 +319,7 @@ test('internetsiz acma kodu anlik kilidi ve kilitli ayarlari acar', async () => 
     await isCovered(MAPS);
     await until('kod ekranı açılabilmeli', () => tap('Açma kodu gir').then(() => true));
     await sees('Telefon internetsizse yöneticini ara. Söylediği 6 rakamı buraya yaz.');
-    await tap('Kod');
-    await shell(`input text ${code}`);
+    await type('Kod', code);
     await scrollAndTap('Aç');
     await until('kod kabul edilmeli', async () => (await screen()).some((it) => /^Kilit açıldı\. Ayarlar \d+ dakika açık\.$/.test(it.label)));
     for (const name of [MAPS, SETTINGS]) await opens(name);
@@ -550,7 +559,7 @@ test('denetim bitince her sey acilir ve izin birakilir', async () => {
   await until('denetim bitmeli', async () => (await manager.status()).protection === 'released', 60);
   await until('erişilebilirlik izni bırakılmalı', async () => !(await setting('secure', 'enabled_accessibility_services')).includes(APP));
   // Çocuk hangi ekranda olursa olsun, artık karşılığı olmayan o ekranda kalmamalı.
-  await sees('Yöneticinle eşleş');
+  await sees(/^Denetim bitti/);
   await opens(CHROME);
 });
 
@@ -582,9 +591,7 @@ test('ebeveyn telefonu kodla eslesir, denetim bitince kayitlari siler', async ()
       await sees('Bu telefonu kim kullanıyor?');
       await tap('Ebeveyn');
       await sees('Hangi yıl doğdun?');
-      await tap('Doğum yılı');
-      await shell(`input text ${year}`);
-      await sees(`${year}`);
+      await type('Doğum yılı', `${year}`);
       await tap('Devam');
     };
     // Çocuk ebeveyn olamaz, hemen başka bir yıl da deneyemez.
@@ -602,10 +609,8 @@ test('ebeveyn telefonu kodla eslesir, denetim bitince kayitlari siler', async ()
     await sees('Henüz telefon yok');
     await tap('Telefon ekle');
     await sees('Karşı tarafta görünecek adın');
-    await tap('Kod');
-    await shell(`input text ${code}`);
-    await tap('Karşı tarafta görünecek adın');
-    await shell('input text Anne');
+    await type('Kod', code);
+    await type('Karşı tarafta görünecek adın', 'Anne');
     await scrollAndTap('Eşleş');
     await until('eşleşme tamamlanmalı', async () => (await child.read()).managerName === 'Anne');
 
