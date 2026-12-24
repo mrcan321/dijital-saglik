@@ -2,6 +2,7 @@ package io.github.mrcan321.dijitalsaglik.device
 
 import android.media.AudioManager
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import io.github.mrcan321.dijitalsaglik.App
 import io.github.mrcan321.dijitalsaglik.GuardService
@@ -69,6 +70,7 @@ import java.time.ZoneId
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -125,6 +127,12 @@ class Supervisor(private val app: App) {
     @Volatile
     private var userPresent = false
 
+    @Volatile
+    private var repaintDue = false
+
+    /** Telefon açılırken renkleri geri açan sistem parçaları işini bitirince bir kez daha uygulanır. */
+    private var bootRepaintDue = SystemClock.elapsedRealtime() < BOOT_SETTLE_MILLIS
+
     fun wake() {
         wakeUp.trySend(Unit)
     }
@@ -135,6 +143,13 @@ class Supervisor(private val app: App) {
         wake()
     }
 
+    /** Ekran kapandı: renksiz ekran, kimse görmeden yeniden uygulanır. */
+    fun onScreenOff() {
+        if (_evaluation.value?.grayscale != true) return
+        repaintDue = true
+        wake()
+    }
+
     fun onAppsChanged() {
         appsChanged = true
         wake()
@@ -142,6 +157,7 @@ class Supervisor(private val app: App) {
 
     suspend fun run() {
         while (true) {
+            if (isRepaintDue() && rulesLock.withLock { app.protection.modes.beginRepaint() }) delay(QuietModes.REPAINT_MILLIS)
             val wait = try {
                 rulesLock.withLock { tick() }
             } catch (e: Exception) {
@@ -150,6 +166,14 @@ class Supervisor(private val app: App) {
             }
             withTimeoutOrNull(wait) { wakeUp.receive() }
         }
+    }
+
+    private fun isRepaintDue(): Boolean {
+        val booted = bootRepaintDue && SystemClock.elapsedRealtime() >= BOOT_SETTLE_MILLIS
+        if (booted) bootRepaintDue = false
+        val due = repaintDue || booted
+        repaintDue = false
+        return due
     }
 
     /** Sunucudaki telefon belgesi değişti: eşleşme tamamlandı veya yönetici denetimi bitirdi. */
@@ -871,6 +895,7 @@ class Supervisor(private val app: App) {
         /** Kilitli ayarlar açma koduyla bu kadar açılır. */
         const val SETTINGS_OPEN_MINUTES = 10
         private const val MIN_TICK_MILLIS = 500L
+        private const val BOOT_SETTLE_MILLIS = 120_000L
         private const val TICK_SCREEN_ON_MILLIS = 10_000L
         private const val TICK_SOS_MILLIS = 5_000L
         private const val TICK_CLOCK_MILLIS = 5_000L

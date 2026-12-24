@@ -41,6 +41,21 @@ class QuietModes(private val context: Context) {
         guarded("renksiz ekran") { ZenRules(context, manager).gray(gray) }
     }
 
+    /**
+     * Telefonun başka bir parçası, örneğin Google'ın Dijital Denge'si, bizden sonra renkleri geri açabilir. Android
+     * bunu kurala yansıtmaz: kural açık, ekran renkli kalır. Tek çare kuralı kapatıp yeniden açmaktır.
+     * Bu işlev kapatır, bir sonraki [keep] açar.
+     *
+     * @return kural kapatıldıysa `true`. O zaman [keep] öncesinde [REPAINT_MILLIS] beklenmeli; Android arka arkaya
+     * gelen kapatma ve açmayı hiç değişiklik olmamış sayar.
+     */
+    fun beginRepaint(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM || shown?.second != true || !hasAccess) return false
+        shown = null
+        guarded("renksiz ekran") { ZenRules(context, manager).gray(false) }
+        return true
+    }
+
     /** Uygulamanın eklediği bütün kuralları siler. */
     fun clear() = guarded("silme") {
         shown = null
@@ -55,8 +70,9 @@ class QuietModes(private val context: Context) {
         }
     }
 
-    private companion object {
-        const val CHECK_MILLIS = 30_000L
+    companion object {
+        const val REPAINT_MILLIS = 1_000L
+        private const val CHECK_MILLIS = 30_000L
     }
 }
 

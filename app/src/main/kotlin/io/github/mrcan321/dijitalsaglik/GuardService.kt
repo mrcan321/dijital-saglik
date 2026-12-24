@@ -30,6 +30,7 @@ class GuardService : Service() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = when (intent.action) {
             Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> supervisor.onUserPresent()
+            Intent.ACTION_SCREEN_OFF -> supervisor.onScreenOff()
             Intent.ACTION_SHUTDOWN -> supervisor.safety.onShutdown()
             Intent.ACTION_USER_BACKGROUND -> supervisor.safety.onUserSwitched()
             ACTION_SIM_STATE_CHANGED -> supervisor.safety.onSimChanged()
@@ -66,6 +67,7 @@ class GuardService : Service() {
             screenReceiver,
             IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_USER_PRESENT)
                 addAction(Intent.ACTION_TIMEZONE_CHANGED)
                 addAction(Intent.ACTION_TIME_CHANGED)

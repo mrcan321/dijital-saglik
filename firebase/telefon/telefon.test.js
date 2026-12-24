@@ -251,7 +251,17 @@ test('renksiz ekran saatinde Android ekrani grilestirir, saat bitince renkleri g
   const [hour, minute] = (await shell('date +%H:%M')).trim().split(':').map(Number);
   const now = hour * 60 + minute;
   await manager.policy({ grayHours: { startMinute: (now + 1380) % 1440, endMinute: (now + 60) % 1440 } });
-  await until('ekran grileşmeli', isGray);
+  // Android açılırken renkleri bizden sonra geri açabilir. Uygulama bunu en geç telefon açıldıktan iki dakika sonra düzeltir.
+  await until('ekran grileşmeli', isGray, 150);
+
+  // Telefonun başka bir parçası renkleri geri açarsa ekran bir kez kapanınca düzelir.
+  await shell('cmd color_display set-saturation 100');
+  await until('renkler geri açılmalı', async () => !await isGray());
+  await shell('input keyevent SLEEP');
+  await sleep(4);
+  await shell('input keyevent WAKEUP; wm dismiss-keyguard');
+  await until('ekran yeniden grileşmeli', isGray);
+
   await manager.policy({});
   await until('renkler dönmeli', async () => !await isGray());
 });
