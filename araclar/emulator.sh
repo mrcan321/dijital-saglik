@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Telefon testleri için Android emülatörü kurar ve açar. İçinde Telefon, Mesajlar, Haritalar, Ayarlar ve Chrome vardır.
-#   ./araclar/emulator.sh [API]    varsayılan 35 (Android 15)
+#   ./araclar/emulator.sh [API] [KAPI]    varsayılan 35 (Android 15) ve 5554. İkinci telefon için ayrı bir kapı ver.
 # ANDROID_HOME ayarlı olmalı. İlk seferde yaklaşık 2 GB indirir.
 set -euo pipefail
 
 : "${ANDROID_HOME:?ANDROID_HOME ayarlı değil}"
 API=${1:-35}
+KAPI=${2:-5554}
+export ANDROID_SERIAL=emulator-$KAPI
 IMAJ="system-images;android-$API;google_apis;x86_64"
 AD=dijital-saglik-$API
+[[ $KAPI == 5554 ]] || AD+=-$KAPI
 ARACLAR=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | sort | tail -1)
 export PATH=$PATH:$ARACLAR:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator
-GUNLUK=${TMPDIR:-/tmp}/dijital-saglik-emulator.log
+GUNLUK=${TMPDIR:-/tmp}/dijital-saglik-emulator-$KAPI.log
 
 (yes || true) | sdkmanager --install platform-tools emulator "$IMAJ" >/dev/null
 if ! avdmanager list avd -c | grep -qx "$AD"; then
@@ -28,7 +31,7 @@ bekle() {
 
 # Emülatör ara sıra ağsız açılıyor ve kendiliğinden düzelmiyor, o zaman bir kez daha açılır.
 for deneme in 1 2; do
-    nohup emulator -avd "$AD" -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect \
+    nohup emulator -avd "$AD" -port "$KAPI" -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect \
         -memory 4096 -cores 4 >"$GUNLUK" 2>&1 &
     emulator=$!
     echo "Açılıyor, günlük: $GUNLUK"

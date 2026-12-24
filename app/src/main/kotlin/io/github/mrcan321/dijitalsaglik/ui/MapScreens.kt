@@ -152,7 +152,7 @@ fun MapScreen(app: App, nav: Navigator, deviceId: String, ownPhoneLocked: Boolea
         if (!policy.locationOn) {
             item {
                 Section("Konum kapalı") {
-                    Text("Açınca telefonun son yerini ve $ROUTE_DAYS günün rotasını görürsün, yerlere bağlı kurallar koyabilirsin. Kişi konumunu kapatamaz.")
+                    Text("Açınca telefonun son yerini ve $ROUTE_DAYS günün rotasını görürsün, yerlere bağlı kurallar koyabilirsin. ${if (BuildConfig.PLAY) "Çocuğun telefonunda izin verilmesi gerekir; konum sonradan kapatılırsa burada görürsün." else "Kişi konumunu kapatamaz."}")
                     if (device.consent < LocalState.CONSENT_LOCATION) {
                         Note("Kişi eşleşirken konumu kabul etmemişti. Açtığında telefonunda bir onay çıkar, kabul edene kadar konum alınmaz.")
                     }

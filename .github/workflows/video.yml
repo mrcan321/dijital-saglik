@@ -1,0 +1,56 @@
+# Google Play'in beyan formları için istediği üç videoyu iki emülatörde çeker.
+# Elle başlatılır; çekim betiği değişince de denenir.
+name: Beyan videoları
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths:
+      - firebase/telefon/video.js
+      - .github/workflows/video.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: video
+  cancel-in-progress: true
+
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ANDROID_USER_HOME: /home/runner/.android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: firebase/package-lock.json
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :app:assemblePlayDebug -PfirebaseEmulator=10.0.2.2
+      - run: npm ci
+        working-directory: firebase
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+      - name: Donanım hızlandırmasını aç
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: ./araclar/emulator.sh 36
+      - run: ./araclar/emulator.sh 36 5556
+      - run: npm run video
+        working-directory: firebase
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: beyan-videolari
+          path: firebase/telefon-ciktisi/video
+          retention-days: 7
