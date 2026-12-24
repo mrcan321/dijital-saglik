@@ -4,7 +4,10 @@
 // Ekran dökümü alınırken Android erişilebilirlik hizmetlerini kısa süre durdurur; o yüzden kilit, öndeki etkinliğe bakılarak sınanır.
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
-import { adb, front, handlerOf, home, launch, record, screen, scrollAndTap, scrollTo, setting, shell, sleep, suspendedApps, tap, until } from './telefon.js';
+import {
+  adb, blink, front, handlerOf, home, hoursAroundNow, isGray, isQuiet, launch, record, restoreColors, screen, scrollAndTap, scrollTo,
+  setting, shell, sleep, suspendedApps, tap, until,
+} from './telefon.js';
 import { Child, Manager } from './yonetici.js';
 
 const APP = 'io.github.mrcan321.dijitalsaglik.ebeveyn';
@@ -329,6 +332,43 @@ test('gizli alan acilinca ve misafir kullaniciya gecilince yoneticinin haberi ol
   await applied(CHROME, true);
   await manager.policy({});
   await applied(CHROME, false);
+});
+
+test('renksiz ekran ve bildirim sessizligi izin verilince calisir, izin kapaninca yonetici gorur', async () => {
+  const gray = { grayHours: await hoursAroundNow() };
+  const quiet = { windows: [{ id: 'ders', name: 'Ders', days: [1, 2, 3, 4, 5, 6, 7], ...await hoursAroundNow(), quiet: true }] };
+  await manager.policy(gray);
+  await until('yönetici iznin kapalı olduğunu görmeli', async () => (await manager.status()).ack?.modesWork === false, 60);
+  await home();
+  await launch(APP);
+  // Uygulamanın kendi kuralını açıp kapatabilmesi Android 15'te geldi. Öncekilerde izin istenmez, yönetici çalışmadığını görür.
+  if (Number(await shell('getprop ro.build.version.sdk')) < 35) {
+    await sees('Ek süre iste');
+    assert.ok(!(await screen()).some((it) => it.label === 'Rahatsız Etme erişimi gerekli'), 'işe yaramayacak izin istenmemeli');
+    await manager.policy({});
+    return;
+  }
+  await sees('Rahatsız Etme erişimi gerekli');
+  assert.equal(await isGray(), false);
+
+  await shell(`cmd notification allow_dnd ${APP}`);
+  await until('yönetici iznin açıldığını görmeli', async () => (await manager.status()).ack?.modesWork === true, 60);
+  await until('ekran grileşmeli', isGray, 60);
+  await restoreColors();
+  await blink();
+  await until('ekran yeniden grileşmeli', isGray);
+
+  await manager.policy(quiet);
+  await until('renkler dönmeli', async () => !await isGray());
+  await until('bildirimler susmalı', isQuiet);
+  await manager.policy(gray);
+  await until('bildirimler geri gelmeli', async () => !await isQuiet());
+  await until('ekran grileşmeli', isGray);
+
+  await shell(`cmd notification disallow_dnd ${APP}`);
+  await until('izin kapanınca renkler dönmeli', async () => !await isGray());
+  await until('yönetici iznin kapandığını görmeli', async () => (await manager.status()).ack?.modesWork === false, 60);
+  await manager.policy({});
 });
 
 test('denetim bitince her sey acilir ve izin birakilir', async () => {

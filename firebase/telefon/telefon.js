@@ -164,6 +164,41 @@ export async function tapGreen() {
   await shell(`input tap ${Math.round(x / count)} ${Math.round(y / count)}`);
 }
 
+/** Android ekranı renksiz mi gösteriyor? Ekran görüntüsü bu ayardan önce alındığı için ayarın kendisine bakılır. */
+export async function isGray() {
+  const matrix = /colorTransformMatrix=((?:\[+[\d.,-]+\]+)+)/.exec(await shell('dumpsys SurfaceFlinger'));
+  assert.ok(matrix, 'ekranın renk ayarı okunamadı');
+  const [red, green, blue] = matrix[1].match(/[\d.-]+/g).map(Number).reduce((rows, value, i) => {
+    (rows[i >> 2] ??= []).push(value);
+    return rows;
+  }, []);
+  // Üç renk de aynı karışımdan oluşuyorsa ekran gridir.
+  return String(red) === String(green) && String(green) === String(blue);
+}
+
+/** Başka bir uygulama, örneğin Google'ın Dijital Denge'si, renkleri geri açmış gibi yapar. */
+export async function restoreColors() {
+  await shell('cmd color_display set-saturation 100');
+  await until('renkler geri açılmalı', async () => !await isGray());
+}
+
+/** Ekranı kısa süre kapatıp açar. */
+export async function blink() {
+  await shell('input keyevent SLEEP');
+  await sleep(4);
+  await shell('input keyevent WAKEUP; wm dismiss-keyguard');
+}
+
+/** Android'in "Rahatsız Etme" durumu: bildirimler susuyor mu? Aramalar ve alarmlar bu durumda da duyulur. */
+export const isQuiet = async () => (await setting('global', 'zen_mode')) === '1';
+
+/** Bir saat önce başlayıp bir saat sonra biten aralık. */
+export async function hoursAroundNow() {
+  const [hour, minute] = (await shell('date +%H:%M')).trim().split(':').map(Number);
+  const now = hour * 60 + minute;
+  return { startMinute: (now + 1380) % 1440, endMinute: (now + 60) % 1440 };
+}
+
 /** Bir test düştüğünde ne olduğunu anlamak için. */
 export async function record(name, target = APP) {
   mkdirSync(OUTPUT, { recursive: true });

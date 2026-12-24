@@ -241,6 +241,7 @@ Her gönderimde GitHub Actions'da çalışan birim testleri: kural motoru (`core
 - Gerçek Chrome'da engellenen site, izin listesi ve Google güvenli arama
 - Yetişkin filtresinin Cloudflare'e bağlanması, deneme sitesinin açılmaması, kişinin DNS ayarını değiştirememesi
 - Renksiz ekran saatinde Android'in ekrana gri renk ayarı vermesi, başka bir uygulama renkleri geri açarsa yeniden uygulanması ve saat bitince geri alınması
+- Sessiz saat kilidinde Android'in "Rahatsız Etme" durumuna geçmesi, saat bitince çıkması
 - Kilitliyken normal ve acil ADB çıkışı, yöneticiye giden haber, sonrasında uygulamanın kaldırılabilmesi
 
 **Elle**, Android 15 emülatöründe, yerel Firebase emülatörüyle:

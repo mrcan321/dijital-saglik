@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
 import {
-  adb, APP, Chrome, front, home, isEnabled, isSuspended, launch, record, screen, script, scrollAndTap, setting, shell, sleep,
-  suspendedApps, tap, tapGreen, until, userRestrictions,
+  adb, APP, blink, Chrome, front, home, hoursAroundNow, isEnabled, isGray, isQuiet, isSuspended, launch, record, restoreColors, screen,
+  script, scrollAndTap, setting, shell, sleep, suspendedApps, tap, tapGreen, until, userRestrictions,
 } from './telefon.js';
 import { Manager } from './yonetici.js';
 
@@ -236,28 +236,12 @@ test('anlik kilit telefon yeniden baslayinca surer', async () => {
 });
 
 test('renksiz ekran saatinde Android ekrani grilestirir, saat bitince renkleri geri getirir', async () => {
-  const isGray = async () => {
-    const matrix = /colorTransformMatrix=((?:\[+[\d.,-]+\]+)+)/.exec(await shell('dumpsys SurfaceFlinger'));
-    assert.ok(matrix, 'ekranın renk ayarı okunamadı');
-    const [red, green, blue] = matrix[1].match(/[\d.-]+/g).map(Number).reduce((rows, value, i) => {
-      (rows[i >> 2] ??= []).push(value);
-      return rows;
-    }, []);
-    // Üç renk de aynı karışımdan oluşuyorsa ekran gridir.
-    return String(red) === String(green) && String(green) === String(blue);
-  };
   assert.equal(await isGray(), false);
 
-  const [hour, minute] = (await shell('date +%H:%M')).trim().split(':').map(Number);
-  const now = hour * 60 + minute;
-  await manager.policy({ grayHours: { startMinute: (now + 1380) % 1440, endMinute: (now + 60) % 1440 } });
+  await manager.policy({ grayHours: await hoursAroundNow() });
   // Google'ın Dijital Denge'si telefon açılırken renkleri bizden sonra geri açabilir; bekleme payı bunun için.
   await until('ekran grileşmeli', isGray, 150);
 
-  const restoreColors = async () => {
-    await shell('cmd color_display set-saturation 100');
-    await until('renkler geri açılmalı', async () => !await isGray());
-  };
   // Uygulama bunu telefon açıldıktan iki dakika sonra kendiliğinden düzeltir. Yavaş emülatörde o an geçmiş olur.
   if (Number((await shell('cat /proc/uptime')).split(' ')[0]) < 100) {
     await restoreColors();
@@ -265,13 +249,21 @@ test('renksiz ekran saatinde Android ekrani grilestirir, saat bitince renkleri g
   }
   // Daha sonra olursa ekran bir kez kapanınca düzelir.
   await restoreColors();
-  await shell('input keyevent SLEEP');
-  await sleep(4);
-  await shell('input keyevent WAKEUP; wm dismiss-keyguard');
+  await blink();
   await until('ekran yeniden grileşmeli', isGray);
 
   await manager.policy({});
   await until('renkler dönmeli', async () => !await isGray());
+});
+
+test('sessiz saat kilidinde bildirimler susar, saat bitince geri gelir', async () => {
+  assert.equal(await isQuiet(), false);
+  await manager.policy({ windows: [{ id: 'ders', name: 'Ders', days: [1, 2, 3, 4, 5, 6, 7], ...await hoursAroundNow(), quiet: true }] });
+  await until('bildirimler susmalı', isQuiet);
+  await until('Chrome kilitlenmeli', () => isSuspended(CHROME));
+  await manager.policy({});
+  await until('bildirimler geri gelmeli', async () => !await isQuiet());
+  await until('Chrome açılmalı', async () => !await isSuspended(CHROME));
 });
 
 test('normal ADB cikisi kilitliyken her seyi acar ve yoneticiye haber verir', async () => {
