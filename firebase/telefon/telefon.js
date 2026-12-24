@@ -1,7 +1,9 @@
 // Emülatördeki telefonu ADB ile, Chrome'u DevTools ile kullanır; testlerin eli ve gözüdür.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
@@ -33,6 +35,31 @@ export async function script(...args) {
     maxBuffer: 64 << 20, env: { ...process.env, ADB },
   });
   return (stdout + stderr).replaceAll('\r', '');
+}
+
+/** Simgesi olan boş bir uygulama yapar. @returns APK'nın yolu */
+export async function emptyApp(name, label) {
+  const sdkRoot = process.env.ANDROID_HOME;
+  assert.ok(sdkRoot, 'ANDROID_HOME gerekli');
+  const newest = (folder) => join(sdkRoot, folder, readdirSync(join(sdkRoot, folder)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1));
+  const tools = newest('build-tools');
+  const folder = mkdtempSync(join(tmpdir(), 'uygulama-'));
+  const [manifest, apk] = [join(folder, 'AndroidManifest.xml'), join(folder, 'uygulama.apk')];
+  writeFileSync(manifest, `<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="${name}" android:versionCode="1">
+    <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="35"/>
+    <application android:label="${label}" android:hasCode="false">
+      <activity android:name="android.app.Activity" android:exported="true">
+        <intent-filter>
+          <action android:name="android.intent.action.MAIN"/>
+          <category android:name="android.intent.category.LAUNCHER"/>
+        </intent-filter>
+      </activity>
+    </application>
+  </manifest>`);
+  await run(join(tools, 'aapt2'), ['link', '-o', apk, '--manifest', manifest, '-I', join(newest('platforms'), 'android.jar')]);
+  const keys = join(process.env.ANDROID_USER_HOME ?? join(homedir(), '.android'), 'debug.keystore');
+  await run(join(tools, 'apksigner'), ['sign', '--ks', keys, '--ks-pass', 'pass:android', apk]);
+  return apk;
 }
 
 /** [probe] doğru bir değer dönene kadar bekler ve o değeri verir. */
@@ -91,6 +118,8 @@ export async function launch(name) {
   assert.match(found, /\//, `${name} açılamıyor: ${found}`);
   await shell(`am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10000000 -n '${found}'`);
 }
+
+export const sdk = async () => Number(await shell('getprop ro.build.version.sdk'));
 
 export const setting = async (table, key) => (await shell(`settings get ${table} ${key}`)).trim();
 
@@ -192,9 +221,16 @@ export async function blink() {
 /** Android'in "Rahatsız Etme" durumu: bildirimler susuyor mu? Aramalar ve alarmlar bu durumda da duyulur. */
 export const isQuiet = async () => (await setting('global', 'zen_mode')) === '1';
 
-/** Sessizken "Rahatsız Etme"yi kapatır; hızlı ayarlardaki düğme gibi, o an açık olan kuralları da durdurur. */
+/** Bildirim sessizliğini kişinin yapacağı gibi Android'den kapatır. */
 export async function endQuiet() {
-  await shell('cmd notification set_dnd off');
+  if (await sdk() >= 36) {
+    // Android 16'da her modun kendi sayfası ve düğmesi vardır.
+    const [, id] = /ZenRule\[id=(\w+),[^[]*?name=Bildirim sessizliği,/.exec(await shell('dumpsys notification --zen'));
+    await shell(`am start -a android.settings.AUTOMATIC_ZEN_RULE_SETTINGS --es android.provider.extra.AUTOMATIC_ZEN_RULE_ID ${id}`);
+    await until('kapatma düğmesi görünmeli', () => tap('Turn off').then(() => true));
+  } else {
+    await shell('cmd notification set_dnd off');
+  }
   await until('bildirimler duyulmalı', async () => !await isQuiet());
 }
 

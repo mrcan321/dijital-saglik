@@ -5,17 +5,16 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
 import {
-  adb, blink, endQuiet, front, handlerOf, home, hoursAroundNow, isGray, isQuiet, launch, record, restoreColors, screen, scrollAndTap, scrollTo,
-  setting, shell, sleep, suspendedApps, tap, until,
+  adb, blink, emptyApp, endQuiet, front, handlerOf, home, hoursAroundNow, isGray, isQuiet, launch, record, restoreColors, screen, scrollAndTap, scrollTo,
+  sdk, setting, shell, sleep, suspendedApps, tap, until,
 } from './telefon.js';
 import { Child, Manager } from './yonetici.js';
 
 const APP = 'io.github.mrcan321.dijitalsaglik.ebeveyn';
 const SERVICE = `${APP}/io.github.mrcan321.dijitalsaglik.device.LockService`;
 const APK = process.env.PLAY_APK ?? new URL('../../app/build/outputs/apk/play/debug/app-play-debug.apk', import.meta.url).pathname;
-/** Sonradan yüklenen, simgesi olan herhangi bir uygulama; burada aile sürümünün yönetici uygulaması. */
-const NEW_APP = 'io.github.mrcan321.dijitalsaglik';
-const NEW_APK = process.env.YENI_APK ?? new URL('../../app/build/outputs/apk/yonetici/debug/app-yonetici-debug.apk', import.meta.url).pathname;
+/** Sonradan yüklenen uygulama. */
+const NEW_APP = 'com.ornek.yeni';
 const MAPS = 'com.google.android.apps.maps';
 const CHROME = 'com.android.chrome';
 const SETTINGS = 'com.android.settings';
@@ -164,9 +163,11 @@ test('uygulama kendi suresi dolunca kapanir, digerleri acik kalir', async () => 
 });
 
 test('yeni yuklenen uygulama onaylanana kadar kapalidir', async () => {
-  await adb('install', NEW_APK);
+  await adb('install', await emptyApp(NEW_APP, 'Yeni oyun'));
   try {
     await applied(NEW_APP, true);
+    const request = await until('onay isteği yöneticiye gitmeli', async () => (await manager.requests()).find((it) => it.packageName === NEW_APP));
+    assert.equal(request.kind, 'APP_APPROVAL');
     await opens(CHROME);
     await manager.policy({ approvedApps: [NEW_APP] });
     await applied(NEW_APP, false);
@@ -216,7 +217,7 @@ test('yazismayi yonetici acar, cocuk ilk yazisindan once guvenlik hatirlatmasini
   assert.ok(!shows(await scrollTo('Ödevim için'), 'Yöneticine yazacağın sebep'), 'serbest yazı alanı olmamalı');
   await tap('Ödevim için');
   await scrollAndTap('Gönder');
-  const request = await until('istek yöneticiye ulaşmalı', async () => (await manager.requests())[0]);
+  const request = await until('istek yöneticiye ulaşmalı', async () => (await manager.requests()).find((it) => it.kind === 'EXTRA_TIME'));
   assert.equal(request.reason, 'Ödevim için');
   await manager.deny(request.id);
   await sees('Ek süre iste');
@@ -363,7 +364,7 @@ test('gizli alan acilinca ve misafir kullaniciya gecilince yoneticinin haberi ol
     return /created user id (\d+)/.exec(text)?.[1] ?? assert.fail(text);
   };
   // Gizli Alan Android 15'te geldi; öncekilerde iş profili denenir.
-  const type = Number(await shell('getprop ro.build.version.sdk')) >= 35 ? '--user-type android.os.usertype.profile.PRIVATE' : '--managed';
+  const type = await sdk() >= 35 ? '--user-type android.os.usertype.profile.PRIVATE' : '--managed';
   await until('başta tek alan olmalı', async () => (await manager.status()).ack?.otherProfile === false, 60);
   const profile = await createUser(`--profileOf 0 ${type} Alan`);
   try {
@@ -399,7 +400,7 @@ test('renksiz ekran ve bildirim sessizligi izin verilince calisir, izin kapaninc
   await home();
   await launch(APP);
   // Uygulamanın kendi kuralını açıp kapatabilmesi Android 15'te geldi. Öncekilerde izin istenmez, yönetici çalışmadığını görür.
-  if (Number(await shell('getprop ro.build.version.sdk')) < 35) {
+  if (await sdk() < 35) {
     await sees('Ek süre iste');
     assert.ok(!(await screen()).some((it) => it.label === 'Rahatsız Etme erişimi gerekli'), 'işe yaramayacak izin istenmemeli');
     await manager.policy({});

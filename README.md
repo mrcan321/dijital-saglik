@@ -203,7 +203,7 @@ Uygulamayı emülatörde baştan sona sınamak için (GitHub Actions da her gön
 cd firebase && npm run telefon
 ```
 
-Play sürümü için `:app:assemblePlayDebug :app:assembleYoneticiDebug` ile derle (ikincisi, sonradan yüklenen uygulama yerine geçer), testi `npm run telefon:play` ile çalıştır. `./araclar/emulator.sh 31` ve `36`, desteklenen en eski ve en yeni Android'i açar.
+Play sürümü için `:app:assemblePlayDebug` ile derle, testi `npm run telefon:play` ile çalıştır. `./araclar/emulator.sh 31` ve `36`, desteklenen en eski ve en yeni Android'i açar.
 
 - `core/`: kural motoru. Android'e bağlı değildir, bütün süre ve kilit kararları buradadır.
 - `app/`: Android uygulaması.

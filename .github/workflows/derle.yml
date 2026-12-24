@@ -49,8 +49,8 @@ jobs:
       matrix:
         include:
           - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon }
-          - { surum: play, api: 31, derle: 'assemblePlayDebug :app:assembleYoneticiDebug', test: 'telefon:play' }
-          - { surum: play, api: 36, derle: 'assemblePlayDebug :app:assembleYoneticiDebug', test: 'telefon:play' }
+          - { surum: play, api: 31, derle: assemblePlayDebug, test: 'telefon:play' }
+          - { surum: play, api: 36, derle: assemblePlayDebug, test: 'telefon:play' }
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
