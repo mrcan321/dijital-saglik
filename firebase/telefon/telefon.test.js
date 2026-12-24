@@ -20,8 +20,8 @@ before(async () => {
   // Testler telefonu kilitler, yeniden başlatır ve uygulamayı siler; gerçek telefonda çalışmasın.
   assert.equal((await shell('getprop ro.boot.qemu')).trim(), '1', 'bağlı cihaz emülatör değil');
   manager = await Manager.signIn();
-  // Kilit ekranı ve animasyonlar testleri yavaşlatmasın.
-  await shell('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; svc power stayon true; locksettings set-disabled true');
+  // Kilit ekranı ve animasyonlar testleri yavaşlatmasın, Android'in "tam ekran" ipucu gelen aramanın düğmelerini örtmesin.
+  await shell('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; svc power stayon true; locksettings set-disabled true; settings put secure immersive_mode_confirmations confirmed');
 });
 after(() => manager.close());
 afterEach(async (context) => {
@@ -53,7 +53,22 @@ async function hangUp() {
   await until('arama bitmeli', async () => (await callState()) === IDLE);
 }
 
-/** Arama yapılabiliyor, gelen arama çalıyor ve açılıyor, SMS geliyor ve gidiyor. */
+/** Arama, ekran kapalıysa veya önceki aramanın ekranı henüz kapanmadıysa tam ekran, yoksa üstten inen bildirimle gelir. */
+async function receiveCall() {
+  await adb('emu', 'gsm', 'call', NUMBER);
+  await until('telefon çalmalı', async () => (await callState()) === RINGING);
+  await until('arama açılmalı', async () => {
+    if ((await callState()) === RINGING) {
+      if ((await front()).startsWith(DIALER)) await tap('Answer');
+      else await tapGreen();
+      await sleep(2);
+    }
+    return (await callState()) === IN_CALL;
+  });
+  await hangUp();
+}
+
+/** Arama yapılabiliyor, gelen arama ekran açıkken de kapalıyken de çalıyor ve açılıyor, SMS geliyor ve gidiyor. */
 async function phoneAndSmsWork() {
   await home();
   await shell(`am start -a android.intent.action.DIAL -d tel:${NUMBER}`);
@@ -63,14 +78,9 @@ async function phoneAndSmsWork() {
   await until('arama başlamalı', async () => (await callState()) === IN_CALL);
   await hangUp();
 
-  await adb('emu', 'gsm', 'call', NUMBER);
-  await until('telefon çalmalı', async () => (await callState()) === RINGING);
-  await until('cevapla düğmesi görünmeli', async () => {
-    await tapGreen();
-    return true;
-  });
-  await until('arama açılmalı', async () => (await callState()) === IN_CALL);
-  await hangUp();
+  await receiveCall();
+  await shell('input keyevent SLEEP');
+  await receiveCall();
 
   const text = `merhaba${Date.now()}`;
   await adb('emu', 'sms', 'send', NUMBER, text);
