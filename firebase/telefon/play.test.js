@@ -425,7 +425,10 @@ test('renksiz ekran ve bildirim sessizligi izin verilince calisir, izin kapaninc
   await until('bildirimler geri gelmeli', async () => !await isQuiet());
   await until('ekran grileşmeli', isGray);
 
-  await shell(`cmd notification disallow_dnd ${APP}`);
+  // İzin ayarlardan kapatılınca Android uygulamanın kurallarını kendisi siler. ADB ile kapatmak silmez, o yüzden ekrandan kapatılır.
+  await shell(`am start -a android.settings.NOTIFICATION_POLICY_ACCESS_DETAIL_SETTINGS -d package:${APP}`);
+  await until('izin ayarı açılmalı', () => tap(/^Allow /).then(() => true));
+  await until('onay sorulmalı', () => tap(/^OK$/i).then(() => true));
   await until('izin kapanınca renkler dönmeli', async () => !await isGray());
   await until('yönetici iznin kapandığını görmeli', async () => (await manager.status()).ack?.modesWork === false, 60);
   await manager.policy({});
