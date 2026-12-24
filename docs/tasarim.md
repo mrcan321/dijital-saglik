@@ -164,7 +164,7 @@ Konumu Android'in kendi `LocationManager` hizmeti verir; Device Owner yetkisi iz
 
 ### Telefon ayarları
 
-- **Bildirim sessizliği ve renksiz ekran** Android'in "Rahatsız Etme" kurallarıyla yapılır. Android bu erişimi Device Owner'a kendiliğinden vermez; `telefon.sh` kurulumda ADB ile verir. Kişi erişimi ayarlardan kapatabilir. O zaman telefonunda bir kart çıkar, yönetici de "çalışmıyor" notunu görür. Sessizlikte aramalar, alarmlar ve müzik duyulur; renksiz ekran hiçbir bildirimi susturmaz.
+- **Bildirim sessizliği ve renksiz ekran** Android'in "Rahatsız Etme" kurallarıyla yapılır. Android bu erişimi Device Owner'a kendiliğinden vermez; `telefon.sh` kurulumda ADB ile verir. Kişi erişimi ayarlardan kapatabilir. O zaman telefonunda bir kart çıkar, yönetici de "çalışmıyor" notunu görür. Sessizlikte aramalar, alarmlar ve müzik duyulur; renksiz ekran hiçbir bildirimi susturmaz. Google'ın Dijital Denge'si de aynı renk ayarını kullanır ve bizimkini kural açık görünürken bozabilir; bu yüzden ayar, ekran her kapandığında ve telefon açıldıktan iki dakika sonra yeniden uygulanır.
 - **Uygulama türü** (oyun, sosyal, video) önce bilinen paketlerden, sonra uygulamanın kendi bildirdiği türden okunur. WhatsApp gibi mesajlaşma uygulamaları sosyal medya sayılmaz. Yanlış gruba düşen uygulama gruptan çıkarılabilir.
 - **Simge gizleme.** Android gizli uygulamanın kilidini değiştirmeye izin vermez. Bu yüzden uygulama önce kilitlenir sonra gizlenir, geri getirirken sıra tersine döner. İki ADB çıkışı da gizli uygulamaları geri getirir.
 - **Yüklemeyi kapatmak** `adb install` komutunu da durdurur. `telefon.sh guncelle` önce yalnızca ADB'nin çağırabildiği `AllowUpdateReceiver` ile kapıyı aralar; yeni sürüm açılınca kısıtlama geri gelir.
@@ -240,7 +240,7 @@ Her gönderimde GitHub Actions'da çalışan birim testleri: kural motoru (`core
 - Uygulamanın kaldırılamaması: kaldırma isteği reddedilir, Ayarlar'daki "Kaldır" ve "Durmaya zorla" düğmeleri kapalıdır
 - Gerçek Chrome'da engellenen site, izin listesi ve Google güvenli arama
 - Yetişkin filtresinin Cloudflare'e bağlanması, deneme sitesinin açılmaması, kişinin DNS ayarını değiştirememesi
-- Renksiz ekran saatinde Android'in ekrana gri renk ayarı vermesi ve saat bitince geri alması
+- Renksiz ekran saatinde Android'in ekrana gri renk ayarı vermesi, başka bir uygulama renkleri geri açarsa yeniden uygulanması ve saat bitince geri alınması
 - Kilitliyken normal ve acil ADB çıkışı, yöneticiye giden haber, sonrasında uygulamanın kaldırılabilmesi
 
 **Elle**, Android 15 emülatöründe, yerel Firebase emülatörüyle:

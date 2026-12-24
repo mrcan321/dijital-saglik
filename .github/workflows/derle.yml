@@ -43,30 +43,20 @@ jobs:
 
   # Uygulamayı gerçek bir Android'de, baştan sona sınar. Play sürümü desteklenen en eski ve en yeni Android'de koşar.
   telefon:
-    name: telefon (${{ matrix.surum }}, API ${{ matrix.api }}, ${{ matrix.tekrar }})
+    name: telefon (${{ matrix.surum }}, API ${{ matrix.api }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon, tekrar: 1 }
-          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon, tekrar: 2 }
-          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon, tekrar: 3 }
-          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon, tekrar: 4 }
-          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon, tekrar: 5 }
-          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon, tekrar: 6 }
-          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon, tekrar: 7 }
-          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon, tekrar: 8 }
+          - { surum: denetlenen, api: 35, derle: assembleDenetlenenDebug, test: telefon }
+          - { surum: play, api: 31, derle: assemblePlayDebug, test: 'telefon:play' }
+          - { surum: play, api: 36, derle: assemblePlayDebug, test: 'telefon:play' }
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       ANDROID_USER_HOME: /home/runner/.android
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Düzeltmesiz uygulamayla karşılaştır
-        if: matrix.tekrar > 6
-        run: git checkout 9af5134 -- app/src
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -86,27 +76,13 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - run: ./araclar/emulator.sh ${{ matrix.api }}
-      - name: Renkleri kim değiştirebiliyor
-        run: |
-          A=$ANDROID_HOME/platform-tools/adb
-          $A shell dumpsys package packages | awk '/Package \[/{p=$2} /CONTROL_DISPLAY_(SATURATION|COLOR_TRANSFORMS): granted=true/{print "izinli:",p,$1}' | sort -u
-          $A logcat -d -b all | grep -B25 'Setting saturation level' | grep -vE 'ColorDisplayService:  ' | cut -c1-220 | tail -120
-      - name: Aynı testleri üç kez çalıştır
+      - run: npm run ${{ matrix.test }}
         working-directory: firebase
-        run: |
-          P=io.github.mrcan321.dijitalsaglik; SONUC=0
-          for i in 1 2 3; do
-            echo "=== tekrar $i"
-            npm run ${{ matrix.test }} || { SONUC=1; mv telefon-ciktisi telefon-ciktisi-$i; }
-            $ANDROID_HOME/platform-tools/adb shell dpm remove-active-admin $P/.AdminReceiver || true
-            $ANDROID_HOME/platform-tools/adb uninstall $P || true
-          done
-          exit $SONUC
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: telefon-ciktisi-${{ matrix.tekrar }}
-          path: firebase/telefon-ciktisi*
+          name: telefon-ciktisi-${{ matrix.surum }}-${{ matrix.api }}
+          path: firebase/telefon-ciktisi
           retention-days: 7
 
   # main'in son halini kuruluma hazır iki APK olarak koyar, öncekileri siler.

@@ -251,12 +251,20 @@ test('renksiz ekran saatinde Android ekrani grilestirir, saat bitince renkleri g
   const [hour, minute] = (await shell('date +%H:%M')).trim().split(':').map(Number);
   const now = hour * 60 + minute;
   await manager.policy({ grayHours: { startMinute: (now + 1380) % 1440, endMinute: (now + 60) % 1440 } });
-  // Android açılırken renkleri bizden sonra geri açabilir. Uygulama bunu en geç telefon açıldıktan iki dakika sonra düzeltir.
+  // Google'ın Dijital Denge'si telefon açılırken renkleri bizden sonra geri açabilir; bekleme payı bunun için.
   await until('ekran grileşmeli', isGray, 150);
 
-  // Telefonun başka bir parçası renkleri geri açarsa ekran bir kez kapanınca düzelir.
-  await shell('cmd color_display set-saturation 100');
-  await until('renkler geri açılmalı', async () => !await isGray());
+  const restoreColors = async () => {
+    await shell('cmd color_display set-saturation 100');
+    await until('renkler geri açılmalı', async () => !await isGray());
+  };
+  // Uygulama bunu telefon açıldıktan iki dakika sonra kendiliğinden düzeltir. Yavaş emülatörde o an geçmiş olur.
+  if (Number((await shell('cat /proc/uptime')).split(' ')[0]) < 100) {
+    await restoreColors();
+    await until('ekran kendiliğinden yeniden grileşmeli', isGray, 150);
+  }
+  // Daha sonra olursa ekran bir kez kapanınca düzelir.
+  await restoreColors();
   await shell('input keyevent SLEEP');
   await sleep(4);
   await shell('input keyevent WAKEUP; wm dismiss-keyguard');
