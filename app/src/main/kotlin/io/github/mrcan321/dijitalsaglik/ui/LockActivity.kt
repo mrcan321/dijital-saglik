@@ -38,6 +38,7 @@ import io.github.mrcan321.dijitalsaglik.app
 import io.github.mrcan321.dijitalsaglik.core.AppEntry
 import io.github.mrcan321.dijitalsaglik.core.AppKind
 import io.github.mrcan321.dijitalsaglik.core.BlockReason
+import io.github.mrcan321.dijitalsaglik.core.Evaluation
 import io.github.mrcan321.dijitalsaglik.core.TargetType
 import io.github.mrcan321.dijitalsaglik.core.TimeTarget
 import io.github.mrcan321.dijitalsaglik.core.isAlwaysOpen
@@ -70,7 +71,12 @@ class LockActivity : ComponentActivity() {
     private fun Content(pkg: String) {
         // Play sürümünde kapalı uygulama bu ekranın hemen altındadır; geri tuşu ona dönmemeli.
         BackHandler(onBack = ::goHome)
-        val evaluation by app.supervisor.evaluation.collectAsStateWithLifecycle()
+        val current by app.supervisor.evaluation.collectAsStateWithLifecycle()
+        val closed = current.closes(pkg)
+        // Kilit kalkınca ekran kapanana kadar son halini korur; yoksa bir an nedensiz bir "kapandı" yazısı görünür.
+        val kept = remember(pkg) { arrayOfNulls<Evaluation>(1) }
+        if (closed) kept[0] = current
+        val evaluation = kept[0] ?: current
         val apps by app.supervisor.apps.collectAsStateWithLifecycle()
         val label = apps.firstOrNull { it.packageName == pkg }?.label ?: "Uygulama"
         val state by app.store.state.collectAsStateWithLifecycle()
@@ -78,9 +84,8 @@ class LockActivity : ComponentActivity() {
         val lock = evaluation?.lock?.takeIf { evaluation?.lockActive == true }
         val reasons = evaluation?.decisions?.get(pkg)?.takeIf { it.blocked }?.reasons.orEmpty()
         // Neden ortadan kalkınca ekran kendiliğinden kapanır: anlık kilit açılınca, mola bitince, ek süre gelince,
-        // denetim ADB ile kaldırılınca (o zaman evaluation yeniden null olur).
-        val closed = if (pkg.isEmpty()) lock != null else wholePhone != null || reasons.isNotEmpty()
-        val ready = evaluation != null
+        // denetim ADB ile kaldırılınca (o zaman current yeniden null olur).
+        val ready = current != null
         var wasReady by remember { mutableStateOf(false) }
         LaunchedEffect(ready, closed) {
             if (ready) wasReady = true
@@ -191,6 +196,13 @@ class LockActivity : ComponentActivity() {
                 .putExtra(EXTRA_PACKAGE, packageName)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
+}
+
+/** Şu an [pkg] uygulamasının üstünde kilit ekranı durmalı mı? Boş ad, anlık kilidin kendi ekranıdır. */
+internal fun Evaluation?.closes(pkg: String): Boolean = when {
+    this == null -> false
+    pkg.isEmpty() -> lockActive && lock != null
+    else -> wholePhoneReason != null || decisions[pkg]?.blocked == true
 }
 
 fun reasonTitle(reason: BlockReason): String = when (reason) {

@@ -82,7 +82,7 @@ async function film(name, phones, work) {
   for (const phone of phones) {
     on(phone);
     await shell(`rm -f /sdcard/${name}.mp4`);
-    const recorder = spawn(ADB, ['shell', 'screenrecord', '--bit-rate', '6000000', '--time-limit', '180', `/sdcard/${name}.mp4`], { stdio: 'inherit' });
+    const recorder = spawn(ADB, ['shell', 'screenrecord', '--size', '720x1600', '--bit-rate', '4000000', '--time-limit', '180', `/sdcard/${name}.mp4`], { stdio: 'inherit' });
     recorders.push({ phone, done: new Promise((end) => recorder.once('exit', end)) });
     await until('çekim başlamalı', async () => (await shell(`stat -c %s /sdcard/${name}.mp4`)).trim().match(/^\d+$/));
     scene.phones[phone.name] = { startedAt: time() };
@@ -93,6 +93,14 @@ async function film(name, phones, work) {
   scene.endedAt = time();
   for (const { phone, done } of recorders) {
     on(phone);
+    // Kodlayıcı geriden gelir; hemen durdurulursa son saniyeler kaybolur. Dosya büyümeyi bırakınca hepsi yazılmıştır.
+    let size = '';
+    await until('kayıt yazılmalı', async () => {
+      await sleep(4);
+      const last = size;
+      size = await shell(`stat -c %s /sdcard/${name}.mp4`);
+      return size === last;
+    }, 60);
     await shell('pkill -INT screenrecord');
     await done;
     await adb('pull', `/sdcard/${name}.mp4`, `${OUTPUT}${name}-${phone.name}.mp4`);
@@ -190,18 +198,18 @@ async function location() {
   await find('Konumu aç');
   await film('2a', [CHILD, PARENT], async () => {
     say('Location is off by default.\nThe parent turns it on for the child\'s phone.');
-    await touch(PARENT, 'Konumu aç', { before: 2, after: 3 });
+    await touch(PARENT, 'Konumu aç', { before: 1.5, after: 2 });
     on(CHILD);
     await find('Konum izni gerekli');
     say('Prominent disclosure on the child\'s phone, before the permission is requested. In English:\n\n"Dijital Sağlık collects location data even when the app is closed or not in use. This lets your parent see your last location and your 7-day route, set rules for places such as school, and find you in an emergency.\n\nYour location is not shared with anyone else."');
-    await sleep(8);
+    await sleep(7);
     await touch(CHILD, 'Kabul ediyorum');
     say('The permission is given in two steps:\nfirst "While using the app",\nthen "Allow all the time".');
     await touch(CHILD, /^while using the app$/i, { after: 1.5 });
     await touch(CHILD, /^allow all the time$/i, { after: 1.5 });
-    await shell('input keyevent BACK');
-    await sleep(2);
   });
+  on(CHILD);
+  await shell('input keyevent BACK');
 
   const move = (lng, lat) => adb('emu', 'geo', 'fix', `${lng}`, `${lat}`);
   on(CHILD);
@@ -216,12 +224,12 @@ async function location() {
   await sleep(8);
   await film('2b', [CHILD, PARENT], async () => {
     say('The app is closed on the child\'s phone.\n\nThe parent still sees the last location on the map. Place alerts, rules for places and the SOS button need the same background access.');
-    await sleep(5);
+    await sleep(4);
     say('The parent asks for the current location. The child\'s phone answers in the background.');
     on(CHILD);
     await move(32.8560, 39.9225);
     await touch(PARENT, 'Şimdi sor', { after: 0 });
-    await sleep(6);
+    await sleep(5);
   });
 }
 
@@ -235,6 +243,8 @@ async function foreground() {
   await home();
   await launch(CHROME);
   await sleep(4);
+  // Chrome'un kendi sorusu ekranı örtmesin.
+  if ((await screen()).some((it) => it.label === 'No thanks')) await touch(CHILD, 'No thanks');
   await film('3', [CHILD, PARENT], async () => {
     say('The child is using the phone.\n\nA foreground service keeps the connection to the parent\'s phone and applies the rules on time.');
     await sleep(4);
@@ -270,7 +280,7 @@ const wrap = (text, width) => text.split('\n').map((line) => line.split(' ').red
   if (lines.length > 0 && `${lines.at(-1)} ${word}`.length <= width) lines[lines.length - 1] += ` ${word}`;
   else lines.push(word);
   return lines;
-}, []).join('\n')).join('\n');
+}, []).join('\n')).join('\n').split('\n');
 
 async function join({ title, file, scenes }) {
   const parts = [];
@@ -301,8 +311,13 @@ async function join({ title, file, scenes }) {
     }
     shot.captions.forEach(({ at: from, text }, i) => {
       const until = shot.captions[i + 1]?.at ?? shot.endedAt + 1;
-      write(`yazi${i}`, wrap(text, 44), `fontfile=${FONT}.ttf:fontsize=30:line_spacing=12:fontcolor=0x2B2140:x=70:y=250:` +
-        `enable='gte(t,${at(from).toFixed(3)})*lt(t,${at(until).toFixed(3)})'`);
+      // Her satır ayrı yazılır: bazı ffmpeg sürümleri satır sonunu kutucuk olarak çizer.
+      wrap(text, 44).forEach((line, k) => {
+        if (line) {
+          write(`yazi${i}-${k}`, line, `fontfile=${FONT}.ttf:fontsize=30:fontcolor=0x2B2140:x=70:y=${250 + k * 46}-ascent+30:` +
+            `enable='gte(t,${at(from).toFixed(3)})*lt(t,${at(until).toFixed(3)})'`);
+        }
+      });
     });
     shot.taps.forEach(({ phone, at: when, x, y }, i) => {
       const scale = HEIGHT / 2400;

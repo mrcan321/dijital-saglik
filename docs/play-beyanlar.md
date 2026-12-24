@@ -87,25 +87,22 @@ Hiçbirinde "geçici olarak işleniyor" seçilmez. Sağlık ve form bilgisi seç
 
 > The app is a parental control tool. On the child's phone it uses the AccessibilityService API only to detect that an app which the parent has blocked, or whose time limit is used up, has come to the foreground, and to show the app's own lock screen in its place. It listens only to TYPE_WINDOW_STATE_CHANGED and reads the package and activity name. canRetrieveWindowContent is false, so it cannot read screen content, typed text or passwords. It performs no actions in other apps. No data obtained through this API leaves the device. Before the permission is requested, a separate dialog explains this use and requires an affirmative tap ("Kabul ediyorum"). The permission can be turned off at any time; the parent is then notified.
 
-**Video (yaklaşık 40 saniye):**
-1. Çocuğun telefonunda uygulamayı aç, **İzni aç**'a dokun. Açıklama penceresi okunacak kadar ekranda kalsın.
-2. **Kabul ediyorum**'a dokun, ayarlardan izni aç. Uygulama kendiliğinden geri gelir.
-3. Ebeveyn telefonunda bir uygulamaya 0 dakika sınır koy ve kaydet.
-4. Çocuğun telefonunda o uygulamayı aç: yerine kilit ekranı gelir. Sınırı olmayan başka bir uygulamanın açıldığını da göster.
+**Video:** `erisilebilirlik.mp4`. Açıklama penceresi, onay, ayarlardan izin, ebeveynin Chrome'u kapatması, Chrome'un yerine gelen kilit ekranı ve açık kalan Mesajlar görünür.
 
 ## Arka planda konum beyanı
 
 > Core feature: family safety. When the parent turns on location for the child's phone and it is accepted on that phone, the parent can see the child's last location and the last 7 days of routes, get arrival and departure alerts for places such as school, apply rules by place, and receive an SOS with live location. These must work while the app is closed, because the child is not using the app when arriving at school or going home. Location is off by default. A prominent disclosure is shown before the permission request, and data is visible only to the paired parent.
 
-**Video (en çok 30 saniye):**
-1. Ebeveyn telefonunda konumu aç.
-2. Çocuğun telefonunda çıkan açıklamayı ve ardından **Her zaman izin ver** adımını göster.
-3. Uygulamayı kapat, ebeveyn telefonunda haritadaki son konumu göster.
+**Video:** `arka-planda-konum.mp4`. Ebeveynin konumu açması, çocuğun telefonundaki açıklama, **Her zaman izin ver** adımı ve uygulama kapalıyken haritaya gelen konum görünür. Google en çok 30 saniye öneriyor.
 
 ## Ön plan hizmeti beyanı (special use)
 
 > While supervision is active on the child's phone, a foreground service keeps the time counters running, applies limits and schedules at the exact minute, and receives lock, unlock and extra-time commands from the parent. If it were deferred or stopped, limits would not be enforced on time and the parent's lock command would arrive late. The user always sees an ongoing notification. On the parent's phone the same service, if the parent keeps it on, delivers the child's requests and SOS immediately.
 
-**Video:** kilit komutunu gösteren kısa bir çekim. Ebeveyn telefonunda **Hemen kilitle**'ye dokun, çocuğun telefonunda kilit ekranını ve sürekli duran bildirimi göster.
+**Video:** `on-plan-hizmeti.mp4`. Ebeveynin **Hemen kilitle** komutu, çocuğun telefonunda gelen kilit ekranı ve sürekli duran bildirim görünür.
 
-Üç videoyu YouTube'a "liste dışı" yükleyip bağlantılarını formlara yapıştır. Videolarda gerçek bir çocuğun adı, konumu veya mesajları görünmesin.
+## Videolar
+
+Üç video, uygulama iki emülatörde gerçekten çalıştırılarak çekilir (`firebase/telefon/video.js`). İçlerinde gerçek bir çocuğun adı, konumu veya mesajı yoktur; açıklamalar inceleyenler için İngilizcedir. Uygulamanın bu ekranları değişirse GitHub'da **Actions > Beyan videoları > Run workflow** yeniden çeker, dosyalar koşunun `beyan-videolari` çıktısındadır.
+
+Videoları YouTube'a **liste dışı** (Unlisted) yükle ve bağlantılarını ilgili formlara yapıştır.
