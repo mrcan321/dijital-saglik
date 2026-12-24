@@ -279,10 +279,15 @@ test('gizli alan acilinca ve misafir kullaniciya gecilince yoneticinin haberi ol
     await until('kullanıcı değişimi haber verilmeli', async () => (await manager.events()).includes('USER_SWITCHED'), 90);
   } finally {
     await shell('am switch-user 0');
-    await until('asıl kullanıcıya dönülmeli', async () => (await shell('am get-current-user')).trim() === '0', 60);
+    // Android, geçiş ekranı daha kalkmadan yeni kullanıcıyı bildirir; öndeki ekranın kimin olduğuna bakılır.
+    await until('asıl kullanıcıya dönülmeli', async () =>
+      /ResumedActivity[=:] ?ActivityRecord\{\S+ u0 /.test(await shell('dumpsys activity activities')), 90);
     await shell(`pm remove-user ${guest}`);
   }
-  await opens(CHROME);
+  await manager.policy({ totalLimit: { minutes: Array(7).fill(0) } });
+  await applied(CHROME, true);
+  await manager.policy({});
+  await applied(CHROME, false);
 });
 
 test('denetim bitince her sey acilir ve izin birakilir', async () => {
