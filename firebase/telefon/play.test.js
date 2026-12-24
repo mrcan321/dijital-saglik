@@ -95,9 +95,8 @@ test('rol secilir, izinler acilir ve telefon eslesir', async () => {
 });
 
 test('App Check kaydi yokken de uygulama calisir', async () => {
-  // Test projesi App Check'e kayıtlı değildir, yani kanıt hiç alınamaz. Önceki testte eşleşme yine de tamamlandı.
-  await until('App Check denenmiş olmalı', async () =>
-    (await shell('logcat -d -s Firestore:W')).includes('Error getting App Check token; using placeholder token'), 60);
+  // Test projesi App Check'e kayıtlı değildir, yani kanıt hiç alınamaz. Bunu kayda Auth yazar; Firestore sessizce sürer.
+  assert.match(await shell('logcat -d -s LocalRequestInterceptor:W'), /Error getting App Check token; using placeholder token/);
   await manager.policy({ totalLimit: { minutes: Array(7).fill(0) } });
   await applied(CHROME, true);
   await manager.policy({});
