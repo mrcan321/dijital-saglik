@@ -203,7 +203,7 @@ test('internetsiz acma kodu anlik kilidi ve kilitli ayarlari acar', async () => 
     await until('kod ekranı açılabilmeli', () => tap('Açma kodu gir').then(() => true));
     await sees('Telefon internetsizse yöneticini ara. Söylediği 6 rakamı buraya yaz.');
     await tap('Kod');
-    await shell(`input text ${code}; input keyevent ESCAPE`);
+    await shell(`input text ${code}`);
     await scrollAndTap('Aç');
     await until('kod kabul edilmeli', async () => (await screen()).some((it) => /^Kilit açıldı\. Ayarlar \d+ dakika açık\.$/.test(it.label)));
     for (const name of [MAPS, SETTINGS]) await opens(name);
@@ -389,7 +389,7 @@ test('ebeveyn telefonu kodla eslesir, denetim bitince kayitlari siler', async ()
     await tap('Kod');
     await shell(`input text ${code}`);
     await tap('Karşı tarafta görünecek adın');
-    await shell('input text Anne; input keyevent ESCAPE');
+    await shell('input text Anne');
     await scrollAndTap('Eşleş');
     await until('eşleşme tamamlanmalı', async () => (await child.read()).managerName === 'Anne');
 

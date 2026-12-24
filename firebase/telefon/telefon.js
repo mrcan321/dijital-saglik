@@ -133,10 +133,11 @@ export const scrollAndTap = async (match) => tap(match, await scrollTo(match));
 
 /** @returns yazının göründüğü ekran */
 export async function scrollTo(match) {
-  for (let i = 0; i < 8; i += 1) {
+  for (let i = 0; i < 10; i += 1) {
     const nodes = await screen();
     if (nodes.some((it) => it.label === match)) return nodes;
-    await shell('input swipe 540 1700 540 700 800');
+    // Klavye açıksa onun üstünde kalan yerden kaydırılır.
+    await shell('input swipe 540 1400 540 600 800');
     await sleep(1);
   }
   assert.fail(`ekranda bulunamadı: ${match}. Görünenler: ${(await screen()).map((it) => it.label).filter(Boolean).join(' | ')}`);
