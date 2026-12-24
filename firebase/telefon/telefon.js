@@ -136,8 +136,11 @@ const decode = (text) => text.replace(/&(#\d+|\w+);/g, (all, name) =>
 
 /** Ekrandaki yazılar ve düğmeler. */
 export async function screen() {
+  let tries = 0;
   const xml = await until('ekran okunmalı', async () => {
-    const text = await shell(`rm -f /sdcard/ekran.xml; uiautomator dump /sdcard/ekran.xml >/dev/null; cat /sdcard/ekran.xml`);
+    // Android 12, hızlı geçişlerden sonra etkin pencereyi unutabiliyor ve ekran bir daha okunamıyor. O zaman bütün pencereler okunur.
+    const windows = (tries += 1) > 4 ? '--windows' : '';
+    const text = await shell(`rm -f /sdcard/ekran.xml; uiautomator dump ${windows} /sdcard/ekran.xml >/dev/null; cat /sdcard/ekran.xml`);
     return text.startsWith('<?xml') && text;
   }, 60);
   return [...xml.matchAll(/<node ([^>]*)>/g)].map(([, attributes]) => {
