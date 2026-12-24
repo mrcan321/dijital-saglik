@@ -37,6 +37,26 @@ class OpeningsTest {
     }
 
     @Test
+    fun `bir an gorunup kapanan uygulama acilmis sayilmaz`() {
+        assertEquals(0, openingsOf(0 to 1))
+        assertEquals(1, openingsOf(0 to 1, 100 to 102, 200 to 201))
+        // İlk ekran kısa sürüp yerini uygulamanın kendisine bırakırsa ikisi tek açmadır.
+        assertEquals(1, openingsOf(0 to 1, 1 to 30))
+    }
+
+    @Test
+    fun `kapali uygulamaya dokunmak hakki ne eksiltir ne geri getirir`() {
+        fun tap(at: Instant) = UsageInterval(INSTA, at.toEpochMilli(), at.toEpochMilli() + 800)
+        val taps = List(5) { tap(at(MON, "11:00").plusSeconds(it * 60L)) }
+        val noon = at(MON, "12:00")
+        assertEquals(2, evaluate(noon, opened(2) + taps).openings.getValue(INSTA).used)
+        assertEquals(emptySet(), evaluate(noon, opened(2) + taps).blockedPackages)
+        // Hak bitmişken dokunulursa 30 saniyelik dönüş süresi yeniden başlamaz.
+        val again = tap(noon)
+        assertEquals(setOf(INSTA), evaluate(Instant.ofEpochMilli(again.endMillis + 1_000), opened(3) + again).blockedPackages)
+    }
+
+    @Test
     fun `acma hakki bitince uygulama kapanir`() {
         val noon = at(MON, "12:00")
         assertEquals(emptySet(), evaluate(noon, opened(2)).blockedPackages)

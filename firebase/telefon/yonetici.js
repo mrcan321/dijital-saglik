@@ -114,6 +114,18 @@ export class Manager extends Peer {
     return updateDoc(doc(this.db, `devices/${this.device}/requests/${requestId}`), { status: 'DENIED', decidedAt: serverTimestamp(), decidedBy: 'Ayşe' });
   }
 
+  /** @param granted verilen süre veya hak: `{ grantedMinutes }` ya da `{ grantedOpenings }` */
+  approve(requestId, granted) {
+    return updateDoc(doc(this.db, `devices/${this.device}/requests/${requestId}`), {
+      status: 'APPROVED', ...granted, decidedAt: serverTimestamp(), decidedBy: 'Ayşe',
+    });
+  }
+
+  /** @returns görevin fotoğrafı, JPEG olarak */
+  async photo(requestId) {
+    return (await getDoc(doc(this.db, `devices/${this.device}/photos/${requestId}`))).data()?.jpeg.toUint8Array();
+  }
+
   async messages() {
     const mine = query(collection(this.db, `devices/${this.device}/messages`), where('managerUid', '==', this.uid));
     return (await getDocs(mine)).docs.map((it) => it.data().text);

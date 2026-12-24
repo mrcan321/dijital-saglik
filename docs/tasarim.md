@@ -20,7 +20,7 @@ Bu belge neyin neden böyle yapıldığını anlatır. Kurulum için [README](..
 | Yeni uygulama | Yönetici onaylayana kadar kilitli. |
 | Her zaman açık | Arama, SMS, rehber, saat (alarm çalabilsin), ayarlar, klavye. Harita ve banka da varsayılan olarak açıktır, yönetici çıkarabilir. WhatsApp varsayılan olarak açık değildir. |
 | Anlık kilit | Yönetici açana veya seçtiği süre dolana kadar. Hiçbir ek süre açmaz. Açık kalacakların listesi ayrıdır. |
-| Açma sınırı | Uygulama başına günlük açma sayısı, her gün ayrı. Son açılış çıkana kadar sürer. 30 saniye içinde geri dönmek yeni açma sayılmaz. |
+| Açma sınırı | Uygulama başına günlük açma sayısı, her gün ayrı. Son açılış çıkana kadar sürer. 30 saniye içinde geri dönmek yeni açma sayılmaz, 2 saniyeden kısa süren açma da sayılmaz. |
 | Uygulamaya özel saat | Uygulama yalnızca seçilen saatlerde açılır. Dışında ancak yöneticinin o uygulamaya verdiği süre açar. |
 | Zorunlu mola | Aralıksız kullanım dolunca her zaman açık olanlar dışında her şey kısa süre kapanır. Mola kadar süren bir ara, molanın yerine geçer. Ek süre molayı açmaz. |
 | Tatil | Seçilen günlerde süre ve saat kuralları durur ya da süreler uzar. Gece kilidi başladığı günün kuralına uyar. Anlık kilit, kapalı uygulamalar, yer kuralları ve yeni uygulama onayı tatilde de geçerlidir. |
@@ -55,6 +55,7 @@ Bunlar varsayımdır, değiştirilebilir.
 | Arama, SMS, harita ve banka | Toplam süreye sayılmaz | `RuleEngine.kt` |
 | Kilit açık listesinin başlangıcı | Arama, SMS, rehber | Yönetici, kurallar ekranı |
 | Yeni açma sayılması için geçmesi gereken süre | 30 saniye | `Openings.kt` |
+| Açma sayılması için ekranda kalınacak en kısa süre | 2 saniye | `Openings.kt` |
 | Özette "dikkat çeken" sayılma | Günde 15 açma, %30 artış ve 15 dk, gece 15 dk | `Activity.kt` |
 | Açma kodunun geçerliliği | En az 5 dakika, bir kez. 5 yanlıştan sonra 5 dakika bekleme | `OfflineCode.kt`, `Supervisor.kt` |
 | 5 dakikanın saat ve yer kilidinde açılmaması | Evet | `AutoGrant.kt` |

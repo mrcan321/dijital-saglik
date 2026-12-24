@@ -15,6 +15,8 @@ const SERVICE = `${APP}/io.github.mrcan321.dijitalsaglik.device.LockService`;
 const APK = process.env.PLAY_APK ?? new URL('../../app/build/outputs/apk/play/debug/app-play-debug.apk', import.meta.url).pathname;
 /** Sonradan yüklenen uygulama. */
 const NEW_APP = 'com.ornek.yeni';
+/** Açma hakkı sayılan uygulama; önceki testlerde hiç açılmamış olmalı. */
+const GAME = 'com.ornek.oyun';
 const MAPS = 'com.google.android.apps.maps';
 const CHROME = 'com.android.chrome';
 const SETTINGS = 'com.android.settings';
@@ -28,7 +30,7 @@ before(async () => {
   manager = await Manager.signIn();
   await shell('settings put global auto_time 1; settings put global auto_time_zone 1');
   await shell('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; svc power stayon true; locksettings set-disabled true');
-  await shell(`pm uninstall ${APP}; pm uninstall ${NEW_APP}`);
+  await shell(`pm uninstall ${APP}; pm uninstall ${NEW_APP}; pm uninstall ${GAME}`);
   dialer = await handlerOf('android.intent.action.DIAL -d tel:123');
   messages = await handlerOf('android.intent.action.SENDTO -d smsto:123');
 });
@@ -75,7 +77,8 @@ async function pair() {
   await until('koruma başlamalı', async () => (await manager.status()).protection === 'active', 60);
 }
 
-const sees = (label) => until(`ekranda "${label}" olmalı`, async () => (await screen()).some((it) => it.label === label));
+const sees = (label) => until(`ekranda "${label}" olmalı`, async () =>
+  (await screen()).some((it) => (label instanceof RegExp ? label.test(it.label) : it.label === label)));
 
 test('rol secilir, izinler acilir ve telefon eslesir', async () => {
   await adb('install', '-r', APK);
@@ -176,6 +179,49 @@ test('yeni yuklenen uygulama onaylanana kadar kapalidir', async () => {
   } finally {
     await shell(`pm uninstall ${NEW_APP}`);
   }
+});
+
+test('uygulama yalnizca saatinde ve hakki kadar acilir, kapaliyken dokunmak haktan dusmez', async () => {
+  const { startMinute, endMinute } = await hoursAroundNow();
+  const rules = { approvedApps: [GAME], openingLimits: { [GAME]: { minutes: Array(7).fill(1) } } };
+  await manager.policy({ ...rules, appHours: { [GAME]: [{ startMinute: endMinute, endMinute: startMinute }] } });
+  await adb('install', await emptyApp(GAME, 'Eski oyun'));
+  try {
+    await applied(GAME, true);
+    await sees(/^Yalnızca belirli saatlerde açılıyor\. .* olunca açılır\.$/);
+    // Yarım dakika içindeki dönüşler tek açma sayılır; burada ayrı açmalar olması isteniyor.
+    await home();
+    await sleep(35);
+    await manager.policy(rules);
+    await applied(GAME, false);
+    await home();
+    await sleep(35);
+    await isCovered(GAME);
+    await sees('Bugünkü 1 açma hakkı doldu.');
+
+    await tap('Ek açma iste');
+    await sees('Eski oyun kaç kez daha açılsın?');
+    await scrollAndTap('Ödevim için');
+    await scrollAndTap('Gönder');
+    const request = await until('istek yöneticiye ulaşmalı', async () => (await manager.requests()).find((it) => it.kind === 'EXTRA_OPENINGS'));
+    await manager.approve(request.id, { grantedOpenings: 1 });
+    await applied(GAME, false);
+  } finally {
+    await manager.policy({});
+    await shell(`pm uninstall ${GAME}`);
+  }
+});
+
+test('zorunlu molada arama acik kalir, mola kendiliginden biter', async () => {
+  await manager.policy({ breaks: { afterMinutes: 1, minutes: 1 } });
+  await home();
+  await launch(CHROME);
+  await until('bir dakika kullanınca mola başlamalı', lockShown, 100);
+  await sees('Mola zamanı');
+  await opens(dialer);
+  await isCovered(CHROME);
+  await until('mola bitince kilit ekranı kalkmalı', async () => !await lockShown(), 90);
+  await manager.policy({});
 });
 
 test('yonetici telefonu caldirir, cocuk acil durum cagrisi yapar', async () => {
@@ -356,6 +402,57 @@ test('konum izni acilinca ilk konum yoneticiye hemen gider, konum kapaninca habe
   await shell('cmd location set-location-enabled true');
   await manager.policy({});
   await until('konum kapatılınca sunucudan silinmeli', async () => await manager.location() === undefined, 60);
+});
+
+test('bir yere girince oranin kurali baslar, ayrilinca biter', async () => {
+  await shell(`cmd location set-location-enabled true; for P in FINE COARSE BACKGROUND; do pm grant ${APP} android.permission.ACCESS_\${P}_LOCATION; done`);
+  await manager.policy({
+    locationOn: true,
+    places: [{ id: 'okul', name: 'Okul', area: { points: [{ lat: 39.92, lng: 32.85 }], radiusMeters: 200 }, closedApps: [CHROME] }],
+  });
+  /** Telefonu taşır ve yöneticinin "Şimdi sor" düğmesiyle konumu yeniletir. */
+  const moveTo = (lng, lat, event) => until(`${event} haberi yöneticiye gitmeli`, async () => {
+    await adb('emu', 'geo', 'fix', lng, lat);
+    await manager.command({ locate: { id: `konum-${Date.now()}`, sentAtMillis: Date.now() } });
+    await sleep(5);
+    return (await manager.events()).includes(event);
+  }, 120);
+  await moveTo('32.85', '39.92', 'PLACE_ENTER');
+  await applied(CHROME, true);
+  await sees('Okul bölgesinde kapalı.');
+  await opens(MAPS);
+  await moveTo('32.95', '39.98', 'PLACE_EXIT');
+  await applied(CHROME, false);
+  await manager.policy({});
+});
+
+test('gorevin fotografi yoneticiye gider, onaylaninca kazanilan sure islemeye baslar', async () => {
+  await manager.policy({
+    totalLimit: { minutes: Array(7).fill(0) },
+    earn: { rules: [{ id: 'oda', kind: 'TASK', name: 'Odanı topla', minutes: 10 }] },
+  });
+  await applied(CHROME, true);
+  await sees('Süre kazan');
+  await tap('Süre kazan');
+  await sees('Odanı topla');
+  await tap('Yaptım, fotoğraf çek');
+  // Kamera izni ancak burada istenir. Kilit sürerken de izin penceresi kapanmamalı.
+  await until('kamera izni istenmeli', () => tap(/^While using the app$/i).then(() => true));
+  await until('fotoğraf çekilmeli', async () => {
+    const nodes = await screen();
+    if (nodes.some((it) => it.label === 'Çektiğin fotoğraf')) return true;
+    await tap('Fotoğraf çek', nodes);
+    await sleep(3);
+    return false;
+  }, 60);
+  await scrollAndTap('Gönder');
+  const task = await until('görev yöneticiye ulaşmalı', async () => (await manager.requests()).find((it) => it.kind === 'TASK'));
+  const photo = await until('fotoğraf yöneticiye ulaşmalı', () => manager.photo(task.id));
+  assert.deepEqual([...photo.subarray(0, 2)], [0xff, 0xd8], 'JPEG olmalı');
+  await isCovered(CHROME);
+  await manager.approve(task.id, { grantedMinutes: 10 });
+  await applied(CHROME, false);
+  await manager.policy({});
 });
 
 test('gizli alan acilinca ve misafir kullaniciya gecilince yoneticinin haberi olur', async () => {

@@ -8,17 +8,28 @@ import java.time.Instant
  */
 const val SAME_OPENING_MILLIS = 30_000L
 
+/**
+ * Toplamda bundan kısa süren açma sayılmaz. Play sürümünde kapalı uygulama, üstüne kilit ekranı gelene kadar bir an
+ * ekranda görünür; o sırada denemek, uygulama açılınca kullanılacak haktan düşmemeli.
+ */
+const val SHORTEST_OPENING_MILLIS = 2_000L
+
 /** Uygulamaların ekrana geldiği anlar, eskiden yeniye. */
 fun Iterable<UsageInterval>.openings(): Map<String, List<Long>> =
-    groupBy { it.packageName }.mapValues { (_, intervals) ->
-        var lastEnd: Long? = null
-        buildList {
-            for (interval in intervals.sortedBy { it.startMillis }) {
-                if (lastEnd.let { it == null || interval.startMillis - it > SAME_OPENING_MILLIS }) add(interval.startMillis)
-                lastEnd = maxOf(lastEnd ?: Long.MIN_VALUE, interval.endMillis)
-            }
-        }
+    groupBy { it.packageName }.mapValues { (_, intervals) -> intervals.sessions().map { it.startMillis } }
+
+/** Tek bir uygulamanın açmaları, ilk girişten son çıkışa kadar. */
+private fun List<UsageInterval>.sessions(): List<UsageInterval> {
+    val sessions = ArrayList<MutableList<UsageInterval>>()
+    var lastEnd = Long.MIN_VALUE
+    for (interval in sortedBy { it.startMillis }) {
+        if (sessions.isEmpty() || interval.startMillis - lastEnd > SAME_OPENING_MILLIS) sessions += ArrayList<UsageInterval>()
+        sessions.last() += interval
+        lastEnd = maxOf(lastEnd, interval.endMillis)
     }
+    return sessions.filter { it.unionMillis() >= SHORTEST_OPENING_MILLIS }
+        .map { own -> UsageInterval(own.first().packageName, own.first().startMillis, own.maxOf { it.endMillis }) }
+}
 
 /** Yöneticinin verdiği ek açma hakkı. */
 data class ExtraOpenings(val packageName: String, val count: Int, val grantedAtMillis: Long)
@@ -52,12 +63,12 @@ internal fun countOpenings(
     nowMillis: Long,
     extras: List<ExtraOpenings>,
 ): OpeningCount {
-    val own = today.filter { it.packageName == packageName }
+    val sessions = today.filter { it.packageName == packageName }.sessions()
     // Gün değişirken zaten açık olan uygulama yeni günün hakkından düşmez.
-    val opened = own.openings()[packageName].orEmpty().filter { it > dayStartMillis }
+    val opened = sessions.map { it.startMillis }.filter { it > dayStartMillis }
     val allowed = extras.filter { it.packageName == packageName }.sortedBy { it.grantedAtMillis }
         // Sınır sonradan düşürülmüş olabilir; verilen hak her durumda o andan sonrası için geçerlidir.
         .fold(limit) { allowed, extra -> maxOf(allowed, opened.count { it <= extra.grantedAtMillis }) + extra.count }
-    val until = own.maxOfOrNull { it.endMillis }?.plus(SAME_OPENING_MILLIS)?.takeIf { nowMillis <= it }
+    val until = sessions.lastOrNull()?.endMillis?.plus(SAME_OPENING_MILLIS)?.takeIf { nowMillis <= it }
     return OpeningCount(opened.size, allowed, until)
 }

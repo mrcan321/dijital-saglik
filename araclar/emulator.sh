@@ -32,6 +32,7 @@ bekle() {
 # Emülatör ara sıra ağsız açılıyor ve kendiliğinden düzelmiyor, o zaman bir kez daha açılır.
 for deneme in 1 2; do
     nohup emulator -avd "$AD" -port "$KAPI" -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect \
+        -camera-back emulated -camera-front emulated \
         -memory 4096 -cores 4 >"$GUNLUK" 2>&1 &
     emulator=$!
     echo "Açılıyor, günlük: $GUNLUK"
