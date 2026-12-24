@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { promisify } from 'node:util';
-import { adb, front, handlerOf, home, launch, record, screen, shell, sleep, until } from './telefon.js';
+import { adb, front, handlerOf, home, launch, record, screen, shell, sleep, tap, until } from './telefon.js';
 
 const run = promisify(execFile);
 const ADB = process.env.ANDROID_HOME ? `${process.env.ANDROID_HOME}/platform-tools/adb` : 'adb';
@@ -168,6 +168,9 @@ async function accessibility() {
 
   on(CHILD);
   const messages = await handlerOf('android.intent.action.SENDTO -d smsto:123');
+  // İlk açılışı uzun sürüyor, çekimden önce bir kez açılır.
+  await launch(messages);
+  await sleep(10);
   await home();
   await film('1b', [CHILD, PARENT], async () => {
     say('The two phones are paired. The parent closes one app, Chrome, on the child\'s phone.');
@@ -211,25 +214,35 @@ async function location() {
   on(CHILD);
   await shell('input keyevent BACK');
 
-  const move = (lng, lat) => adb('emu', 'geo', 'fix', `${lng}`, `${lat}`);
+  const move = async (lng, lat) => {
+    on(CHILD);
+    const answer = await adb('emu', 'geo', 'fix', `${lng}`, `${lat}`);
+    assert.match(answer, /OK/, `konum verilemedi: ${answer}`);
+  };
   on(CHILD);
   await home();
-  await until('ilk konum ulaşmalı', async () => {
-    on(CHILD);
+  // Emülatör ilk soruda kendi başlangıç konumunu verebiliyor; verdiğimiz yere gelene kadar sorulur.
+  await until('konum yerine oturmalı', async () => {
     await move(32.8543, 39.9208);
     on(PARENT);
-    return (await screen()).some((it) => /yaklaşık \d+ m/.test(it.label) && !it.label.startsWith('Harita'));
+    await tap('Şimdi sor').catch(() => {});
+    await sleep(6);
+    on(CHILD);
+    const places = [...(await shell('dumpsys location')).matchAll(/last location=Location\[(\w+) (\S+)/g)].map((it) => `${it[1]} ${it[2]}`);
+    console.log(`telefondaki konum: ${places.join(' | ')}`);
+    return places.some((it) => it.includes(' 39.92'));
   }, 240);
+  on(PARENT);
+  await until('konum yöneticiye ulaşmalı', async () => (await screen()).some((it) => it.label === 'Şimdi sor'), 60);
   // Harita parçaları insin.
   await sleep(8);
   await film('2b', [CHILD, PARENT], async () => {
     say('The app is closed on the child\'s phone.\n\nThe parent still sees the last location on the map. Place alerts, rules for places and the SOS button need the same background access.');
     await sleep(4);
     say('The parent asks for the current location. The child\'s phone answers in the background.');
-    on(CHILD);
-    await move(32.8560, 39.9225);
+    await move(32.8610, 39.9180);
     await touch(PARENT, 'Şimdi sor', { after: 0 });
-    await sleep(5);
+    await sleep(6);
   });
 }
 
