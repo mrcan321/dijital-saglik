@@ -362,7 +362,7 @@ fun EarnScreen(app: App, nav: Navigator) {
     val day = evaluation?.day
     Page("Süre kazan", onBack = nav::back) {
         if (day == null) {
-            item { LoadingNote() }
+            item { LoadingNote(fromServer = false) }
             return@Page
         }
         val earned = state.earnedOn(day)

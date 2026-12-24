@@ -264,6 +264,10 @@ private fun Content(app: App, nav: Navigator) {
     BackHandler(enabled = nav.stack.size > 1) { nav.back() }
     val evaluation by app.supervisor.evaluation.collectAsStateWithLifecycle()
     val locked = evaluation?.lockActive == true
+    val state by app.store.state.collectAsStateWithLifecycle()
+    // Denetim bitince istek, görev veya özet ekranında kalan kişi, artık hiç dolmayacak bir ekrana bakmasın.
+    val leftover = !state.isSupervised && nav.stack.first() == Screen.MyTime && nav.stack.size > 1
+    LaunchedEffect(leftover) { if (leftover) nav.root(Screen.MyTime) }
     // Kendi telefonu kilitli olan da acil durumda karşısındakinin yerini görebilmeli.
     if (locked && nav.stack.first() == Screen.Managed && nav.current !is Screen.Map) {
         ManagingLockedScreen(nav)

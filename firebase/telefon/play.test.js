@@ -427,32 +427,41 @@ test('bir yere girince oranin kurali baslar, ayrilinca biter', async () => {
 });
 
 test('gorevin fotografi yoneticiye gider, onaylaninca kazanilan sure islemeye baslar', async () => {
+  // Kazanılan süre gün boyu geçerlidir; sonraki testlerdeki toplam süreyi uzatmasın diye tek uygulamaya verilir.
   await manager.policy({
-    totalLimit: { minutes: Array(7).fill(0) },
-    earn: { rules: [{ id: 'oda', kind: 'TASK', name: 'Odanı topla', minutes: 10 }] },
+    approvedApps: [GAME],
+    appLimits: { [GAME]: { minutes: Array(7).fill(0) } },
+    earn: { rules: [{ id: 'oda', kind: 'TASK', name: 'Odanı topla', minutes: 10, target: { type: 'APP', id: GAME } }] },
   });
-  await applied(CHROME, true);
-  await sees('Süre kazan');
-  await tap('Süre kazan');
-  await sees('Odanı topla');
-  await tap('Yaptım, fotoğraf çek');
-  // Kamera izni ancak burada istenir. Kilit sürerken de izin penceresi kapanmamalı.
-  await until('kamera izni istenmeli', () => tap(/^While using the app$/i).then(() => true));
-  await until('fotoğraf çekilmeli', async () => {
-    const nodes = await screen();
-    if (nodes.some((it) => it.label === 'Çektiğin fotoğraf')) return true;
-    await tap('Fotoğraf çek', nodes);
-    await sleep(3);
-    return false;
-  }, 60);
-  await scrollAndTap('Gönder');
-  const task = await until('görev yöneticiye ulaşmalı', async () => (await manager.requests()).find((it) => it.kind === 'TASK'));
-  const photo = await until('fotoğraf yöneticiye ulaşmalı', () => manager.photo(task.id));
-  assert.deepEqual([...photo.subarray(0, 2)], [0xff, 0xd8], 'JPEG olmalı');
-  await isCovered(CHROME);
-  await manager.approve(task.id, { grantedMinutes: 10 });
-  await applied(CHROME, false);
-  await manager.policy({});
+  await adb('install', await emptyApp(GAME, 'Eski oyun'));
+  try {
+    await applied(GAME, true);
+    await sees('Süre kazan');
+    await tap('Süre kazan');
+    await sees('Odanı topla');
+    await tap('Yaptım, fotoğraf çek');
+    // Kamera izni ancak burada istenir. Kilit sürerken de izin penceresi kapanmamalı.
+    await until('kamera izni istenmeli', () => tap(/^While using the app$/i).then(() => true));
+    await until('fotoğraf çekilmeli', async () => {
+      const nodes = await screen();
+      if (nodes.some((it) => it.label === 'Çektiğin fotoğraf')) return true;
+      await tap('Fotoğraf çek', nodes);
+      await sleep(3);
+      return false;
+    }, 60);
+    await scrollAndTap('Gönder');
+    const task = await until('görev yöneticiye ulaşmalı', async () => (await manager.requests()).find((it) => it.kind === 'TASK'));
+    const photo = await until('fotoğraf yöneticiye ulaşmalı', () => manager.photo(task.id));
+    assert.deepEqual([...photo.subarray(0, 2)], [0xff, 0xd8], 'JPEG olmalı');
+    await sees('Yöneticinin onayını bekliyor');
+    await tap('Geri');
+    await isCovered(GAME);
+    await manager.approve(task.id, { grantedMinutes: 10 });
+    await applied(GAME, false);
+  } finally {
+    await manager.policy({});
+    await shell(`pm uninstall ${GAME}`);
+  }
 });
 
 test('gizli alan acilinca ve misafir kullaniciya gecilince yoneticinin haberi olur', async () => {
@@ -532,9 +541,16 @@ test('renksiz ekran ve bildirim sessizligi izin verilince calisir, izin kapaninc
 });
 
 test('denetim bitince her sey acilir ve izin birakilir', async () => {
+  await home();
+  await launch(APP);
+  await sees('Ek süre iste');
+  await tap('Ek süre iste');
+  await sees('Ne kadar?');
   await manager.release();
   await until('denetim bitmeli', async () => (await manager.status()).protection === 'released', 60);
   await until('erişilebilirlik izni bırakılmalı', async () => !(await setting('secure', 'enabled_accessibility_services')).includes(APP));
+  // Çocuk hangi ekranda olursa olsun, artık karşılığı olmayan o ekranda kalmamalı.
+  await sees('Yöneticinle eşleş');
   await opens(CHROME);
 });
 
